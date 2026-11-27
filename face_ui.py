@@ -2134,6 +2134,23 @@ class FSKR_PT_f1_canvas(_SpritePanel, bpy.types.Panel):
                     hb9.operator("fskr.canvas_target_head", icon='BONE_DATA',
                                  text=_tr("머리 뼈에 붙이기 (%s)")
                                  % (guess_head_bone(s) or "-")).uid = st.uid
+                nw9 = unweighted_count(tg9) if tg9 is not None else 0
+                if nw9:
+                    ub = col.box().column(align=True)
+                    ub.alert = True
+                    ub.label(text=_tr("얼굴 메시 '%s'에 웨이트 없는 점 %d개")
+                             % (tg9.name, nw9), icon='ERROR')
+                    ug = ub.column(align=True)
+                    ug.alert = False
+                    ug.scale_y = 0.85
+                    ug.label(text=_tr("이 점들은 뼈를 안 따라가서, 고개를 돌리면 "
+                                      "얼굴이 찢어져요"))
+                    ur = ub.row()
+                    ur.alert = False
+                    ur.scale_y = 1.3
+                    ur.operator("fskr.face_fix_weights",
+                                icon='MOD_VERTEX_WEIGHT',
+                                text=_tr("웨이트 없는 점 고치기")).uid = st.uid
                 if tg9 is not None and tg9.hide_get() and \
                         not tg9.hide_render:
                     hr9 = col.row()
@@ -5163,6 +5180,128 @@ def follows_rig(ob, rig):
     return False
 
 
+_UNW = {}
+
+
+def _unweighted(ob):
+    """아마추어 모디파이어가 있는 메시에서, 변형 뼈 웨이트가 전혀 없는 점."""
+    arm = next((m.object for m in ob.modifiers
+                if m.type == 'ARMATURE' and m.object is not None), None)
+    if arm is None or ob.type != 'MESH':
+        return [], None
+    bones = {b.name for b in arm.data.bones if b.use_deform}
+    gi = {g.index for g in ob.vertex_groups if g.name in bones}
+    out = []
+    for v in ob.data.vertices:
+        if not any(g.group in gi and g.weight > 1e-5 for g in v.groups):
+            out.append(v.index)
+    return out, arm
+
+
+def unweighted_count(ob):
+    """패널용: 1초 캐시 (그릴 때마다 전부 세지 않게)."""
+    import time
+    if ob is None or ob.type != 'MESH' or ob.mode != 'OBJECT':
+        return 0
+    k = ob.name
+    c = _UNW.get(k)
+    now = time.time()
+    if c is not None and now - c[0] < 1.0:
+        return c[1]
+    try:
+        n = len(_unweighted(ob)[0])
+    except Exception:
+        n = 0
+    _UNW[k] = (now, n)
+    return n
+
+
+def fix_unweighted(ob, fallback=""):
+    """웨이트 없는 점에 이웃 점들의 웨이트 평균을 줌 (이웃도 없으면 한 칸씩
+    퍼뜨림, 끝까지 없으면 fallback 뼈 1.0). 고친 점 수."""
+    bad, arm = _unweighted(ob)
+    if not bad:
+        return 0
+    me = ob.data
+    bones = {b.name for b in arm.data.bones if b.use_deform}
+    gname = {g.index: g.name for g in ob.vertex_groups if g.name in bones}
+    W = {}
+    for v in me.vertices:
+        d = {gname[g.group]: g.weight for g in v.groups
+             if g.group in gname and g.weight > 1e-5}
+        if d:
+            W[v.index] = d
+    nb = {i: set() for i in bad}
+    for e in me.edges:
+        a, b = e.vertices
+        if a in nb:
+            nb[a].add(b)
+        if b in nb:
+            nb[b].add(a)
+    todo = set(bad)
+    new = {}
+    for _i in range(64):
+        got = {}
+        for i in todo:
+            acc, n = {}, 0
+            for j in nb[i]:
+                d = W.get(j)
+                if d is None:
+                    continue
+                n += 1
+                for k9, w9 in d.items():
+                    acc[k9] = acc.get(k9, 0.0) + w9
+            if n:
+                tot = sum(acc.values()) or 1.0
+                got[i] = {k9: w9 / tot for k9, w9 in acc.items()}
+        if not got:
+            break
+        W.update(got)
+        new.update(got)
+        todo -= set(got)
+        if not todo:
+            break
+    if todo and fallback and fallback in arm.data.bones:
+        for i in todo:
+            new[i] = {fallback: 1.0}
+    for i, d in new.items():
+        for k9, w9 in d.items():
+            vg = ob.vertex_groups.get(k9) or ob.vertex_groups.new(name=k9)
+            vg.add([i], float(w9), 'REPLACE')
+    _UNW.pop(ob.name, None)
+    me.update()
+    ob.update_tag()
+    return len(new)
+
+
+class FSKR_OT_face_fix_weights(bpy.types.Operator):
+    bl_idname = "fskr.face_fix_weights"
+    bl_label = "웨이트 없는 점 고치기"
+    bl_description = ("얼굴 메시에서 어떤 뼈의 웨이트도 없는 점에 이웃 점들의 "
+                      "웨이트 평균을 넣습니다. 다른 점의 웨이트는 그대로 둬요")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        s = context.scene.fskr
+        st = EY._find(s, self.uid)
+        ob = bpy.data.objects.get(st.target) if st else None
+        fm = ob.modifiers.get(EY._FOLLOW_MOD) if ob else None
+        tg = fm.target if fm is not None else None
+        if tg is None:
+            return {'CANCELLED'}
+        if context.mode != 'OBJECT':
+            try:
+                bpy.ops.object.mode_set(mode='OBJECT')
+            except Exception:
+                pass
+        n = fix_unweighted(tg, guess_head_bone(s))
+        self.report({'INFO'}, _tr("웨이트 없는 점 %d개를 고쳤어요") % n)
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
 def _has_arm_mod(o):
     return any(m.type == 'ARMATURE' and m.object is not None
                for m in o.modifiers)
@@ -5263,4 +5402,5 @@ class FSKR_OT_canvas_target_hide_render(bpy.types.Operator):
 
 
 face_classes = face_classes + (FSKR_OT_canvas_target_head,
-                               FSKR_OT_canvas_target_hide_render)
+                               FSKR_OT_canvas_target_hide_render,
+                               FSKR_OT_face_fix_weights)

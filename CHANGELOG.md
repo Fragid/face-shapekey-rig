@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.247
+
+### Added
+- The canvas panel warns when the face mesh has points with no bone weights
+  at all. Such points stay behind when the head turns, tearing the face and
+  the eye drawings that follow it. "Fix Unweighted Points" gives them the
+  average weights of their neighbors and leaves all other weights alone.
+
 ## v1.0.246
 
 ### Fixed
