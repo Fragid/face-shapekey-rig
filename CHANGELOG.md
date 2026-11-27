@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.246
+
+### Fixed
+- "Attach to Head Bone" (v1.0.245) only parented the helper face mesh. Surface
+  Deform follows the target's mesh deformation but not its object transform,
+  so the canvas slid over the surface and tore when the head turned. The
+  canvas (and its over-hair copy) is now parented to the same bone, and the
+  warning also appears for files already half-fixed by v1.0.245.
+
 ## v1.0.245
 
 ### Added

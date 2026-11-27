@@ -2118,16 +2118,16 @@ class FSKR_PT_f1_canvas(_SpritePanel, bpy.types.Panel):
                 # 소용없음 (보조 구체 등): 머리 뼈에 붙이기 버튼
                 tg9 = fm.target if fm is not None else None
                 if tg9 is not None and s.rig is not None and \
-                        not follows_rig(tg9, s.rig):
+                        canvas_needs_head(ob9, tg9, s.rig):
                     wb = col.box().column(align=True)
                     wb.alert = True
-                    wb.label(text=_tr("얼굴 메시 '%s'가 리그를 따라가지 "
-                                      "않아요") % tg9.name, icon='ERROR')
+                    wb.label(text=_tr("캔버스가 고개를 제대로 못 따라가요 "
+                                      "(%s)") % tg9.name, icon='ERROR')
                     gg9 = wb.column(align=True)
                     gg9.alert = False
                     gg9.scale_y = 0.85
-                    gg9.label(text=_tr("부모도 아마추어 모디파이어도 없어서, "
-                                       "바인드해도 캔버스가 제자리에 남아요"))
+                    gg9.label(text=_tr("얼굴 메시와 캔버스를 같은 머리 뼈에 "
+                                       "붙여야 고개를 따라와요"))
                     hb9 = wb.row()
                     hb9.alert = False
                     hb9.scale_y = 1.3
@@ -5163,6 +5163,25 @@ def follows_rig(ob, rig):
     return False
 
 
+def _has_arm_mod(o):
+    return any(m.type == 'ARMATURE' and m.object is not None
+               for m in o.modifiers)
+
+
+def canvas_needs_head(ob, tg, rig):
+    """캔버스가 고개를 제대로 못 따라가는 구성인지.
+    - 얼굴 메시가 리그를 아예 안 따라감, 또는
+    - 얼굴 메시가 뼈 부모로만 움직이는데(메시 변형이 아님) 캔버스는 같은
+      부모가 아님. Surface Deform은 대상의 '메시 변형'만 따라가고 오브젝트
+      이동은 안 따라가서, 캔버스도 같은 부모여야 함."""
+    if not follows_rig(tg, rig):
+        return True
+    if _has_arm_mod(tg):
+        return False
+    return (ob.parent, ob.parent_type, ob.parent_bone) != \
+        (tg.parent, tg.parent_type, tg.parent_bone)
+
+
 def guess_head_bone(s):
     rig = s.rig
     if rig is None or rig.type != 'ARMATURE':
@@ -5195,13 +5214,27 @@ class FSKR_OT_canvas_target_head(bpy.types.Operator):
         if tg is None or s.rig is None or not bn:
             self.report({'WARNING'}, _tr("머리 뼈를 찾지 못했어요"))
             return {'CANCELLED'}
-        mw = tg.matrix_world.copy()
-        tg.parent = s.rig
-        tg.parent_type = 'BONE'
-        tg.parent_bone = bn
+        if not follows_rig(tg, s.rig):
+            mw = tg.matrix_world.copy()
+            tg.parent = s.rig
+            tg.parent_type = 'BONE'
+            tg.parent_bone = bn
+            context.view_layer.update()
+            tg.matrix_world = mw
+            context.view_layer.update()
+        # 캔버스(와 머리카락 위 복제)도 얼굴 메시와 같은 부모로: Surface
+        # Deform은 대상 오브젝트의 이동·회전을 따라가지 않기 때문
+        for o9 in (ob, bpy.data.objects.get(EY._over_name(st))):
+            if o9 is None or o9 is tg:
+                continue
+            mw = o9.matrix_world.copy()
+            o9.parent = tg.parent
+            o9.parent_type = tg.parent_type
+            o9.parent_bone = tg.parent_bone
+            context.view_layer.update()
+            o9.matrix_world = mw
         context.view_layer.update()
-        tg.matrix_world = mw
-        context.view_layer.update()
+        bn = tg.parent_bone or bn
         self.report({'INFO'}, _tr("'%s'를 %s 뼈에 붙였어요") % (tg.name, bn))
         _redraw_ui(context)
         return {'FINISHED'}
