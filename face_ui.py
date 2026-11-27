@@ -2114,6 +2114,34 @@ class FSKR_PT_f1_canvas(_SpritePanel, bpy.types.Panel):
                         g9.active = False
                         g9.label(text=_tr("캔버스(%s)를 선택하면 켜집니다")
                                  % ob9.name, icon='INFO')
+                # 캔버스가 붙는 얼굴 메시 자체가 리그를 안 따라가면 바인드해도
+                # 소용없음 (보조 구체 등): 머리 뼈에 붙이기 버튼
+                tg9 = fm.target if fm is not None else None
+                if tg9 is not None and s.rig is not None and \
+                        not follows_rig(tg9, s.rig):
+                    wb = col.box().column(align=True)
+                    wb.alert = True
+                    wb.label(text=_tr("얼굴 메시 '%s'가 리그를 따라가지 "
+                                      "않아요") % tg9.name, icon='ERROR')
+                    gg9 = wb.column(align=True)
+                    gg9.alert = False
+                    gg9.scale_y = 0.85
+                    gg9.label(text=_tr("부모도 아마추어 모디파이어도 없어서, "
+                                       "바인드해도 캔버스가 제자리에 남아요"))
+                    hb9 = wb.row()
+                    hb9.alert = False
+                    hb9.scale_y = 1.3
+                    hb9.operator("fskr.canvas_target_head", icon='BONE_DATA',
+                                 text=_tr("머리 뼈에 붙이기 (%s)")
+                                 % (guess_head_bone(s) or "-")).uid = st.uid
+                if tg9 is not None and tg9.hide_get() and \
+                        not tg9.hide_render:
+                    hr9 = col.row()
+                    hr9.alert = True
+                    hr9.operator("fskr.canvas_target_hide_render",
+                                 icon='RESTRICT_RENDER_ON',
+                                 text=_tr("'%s'가 렌더에 보여요 · 렌더에서 숨기기")
+                                 % tg9.name).uid = st.uid
                 rr = col.row()
                 rr.alert = bad
                 rr.operator("fskr.canvas_follow",
@@ -5101,3 +5129,105 @@ face_classes = face_classes + (FSKR_OT_part_transform,
                                FSKR_OT_part_transform_key,
                                FSKR_OT_pin_reset, FSKR_OT_pin_key,
                                FSKR_OT_pin_tool)
+
+
+
+# ------------------------------------------------------------------
+# 캔버스가 붙는 얼굴 메시가 리그를 따라가는지
+# ------------------------------------------------------------------
+
+_HEAD_BONES = ("head.x", "head", "Head", "DEF-head", "DEF-spine.006",
+               "mixamorig:Head", "J_Bip_C_Head", "c_head.x")
+
+
+def follows_rig(ob, rig):
+    """ob(또는 부모들)가 리그 부모·아마추어 모디파이어·제약으로 움직이는지."""
+    o = ob
+    for _i in range(64):
+        if o is None:
+            return False
+        if o.parent is not None and o.parent.type == 'ARMATURE':
+            return True
+        if any(m.type == 'ARMATURE' and m.object is not None
+               for m in getattr(o, "modifiers", ())):
+            return True
+        if any(getattr(c, "target", None) is not None and
+               getattr(c.target, "type", "") == 'ARMATURE'
+               for c in o.constraints):
+            return True
+        if any(m.type == 'SURFACE_DEFORM' and m.target is not None
+               and m.target is not o and follows_rig(m.target, rig)
+               for m in getattr(o, "modifiers", ())):
+            return True
+        o = o.parent
+    return False
+
+
+def guess_head_bone(s):
+    rig = s.rig
+    if rig is None or rig.type != 'ARMATURE':
+        return ""
+    hb = getattr(s, "mocap_head_bone", "")
+    if hb and hb in rig.pose.bones:
+        return hb
+    for n in _HEAD_BONES:
+        if n in rig.pose.bones:
+            return n
+    return ""
+
+
+class FSKR_OT_canvas_target_head(bpy.types.Operator):
+    bl_idname = "fskr.canvas_target_head"
+    bl_label = "머리 뼈에 붙이기"
+    bl_description = ("캔버스가 붙어 있는 얼굴 메시를 리그의 머리 뼈 자식으로 "
+                      "붙입니다 (제자리 그대로). 고개를 돌리면 캔버스도 따라와요")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        s = context.scene.fskr
+        st = EY._find(s, self.uid)
+        ob = bpy.data.objects.get(st.target) if st else None
+        fm = ob.modifiers.get(EY._FOLLOW_MOD) if ob else None
+        tg = fm.target if fm is not None else None
+        bn = guess_head_bone(s)
+        if tg is None or s.rig is None or not bn:
+            self.report({'WARNING'}, _tr("머리 뼈를 찾지 못했어요"))
+            return {'CANCELLED'}
+        mw = tg.matrix_world.copy()
+        tg.parent = s.rig
+        tg.parent_type = 'BONE'
+        tg.parent_bone = bn
+        context.view_layer.update()
+        tg.matrix_world = mw
+        context.view_layer.update()
+        self.report({'INFO'}, _tr("'%s'를 %s 뼈에 붙였어요") % (tg.name, bn))
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+class FSKR_OT_canvas_target_hide_render(bpy.types.Operator):
+    bl_idname = "fskr.canvas_target_hide_render"
+    bl_label = "렌더에서 숨기기"
+    bl_description = ("뷰포트에서 숨겨 둔 보조 얼굴 메시가 렌더에는 그대로 "
+                      "나와요. 렌더에서도 숨깁니다 (캔버스는 그대로 따라감)")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        s = context.scene.fskr
+        st = EY._find(s, self.uid)
+        ob = bpy.data.objects.get(st.target) if st else None
+        fm = ob.modifiers.get(EY._FOLLOW_MOD) if ob else None
+        tg = fm.target if fm is not None else None
+        if tg is None:
+            return {'CANCELLED'}
+        tg.hide_render = True
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+face_classes = face_classes + (FSKR_OT_canvas_target_head,
+                               FSKR_OT_canvas_target_hide_render)

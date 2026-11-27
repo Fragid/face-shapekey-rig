@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.245
+
+### Added
+- The canvas panel now warns when the face mesh a canvas sticks to doesn't
+  follow the rig (no armature parent, Armature modifier or constraint), which
+  leaves the canvas behind when the head turns even after rebinding.
+  "Attach to Head Bone" parents that mesh to the head bone (e.g. ARP
+  `head.x`) without moving it.
+- If that helper mesh is hidden in the viewport but still visible in renders,
+  a "Hide in Render" button appears.
+
 ## v1.0.244
 
 ### Fixed
