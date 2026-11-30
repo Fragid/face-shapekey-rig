@@ -1321,6 +1321,10 @@ FSKR_Settings.__annotations__["show_no_overlay"] = bpy.props.BoolProperty(
                 "등)를 보이게 합니다. 화면 표시용이며 렌더에는 "
                 "나오지 않습니다")
 
+# 오버레이를 꺼서 글자를 숨긴 상태 (드라이버가 읽음, 내부용)
+FSKR_Settings.__annotations__["labels_ovl_hide"] = bpy.props.BoolProperty(
+    default=False, options={'HIDDEN', 'SKIP_SAVE'})
+
 _EN.update({
     "오버레이 꺼도 표시": "Show without overlays",
 })
@@ -1400,13 +1404,42 @@ def _labels_want_visible():
     return False
 
 
+def _label_driver_patch(ob, scene):
+    """글자의 hide_viewport 드라이버(ON/OFF 토글·전역 라벨 토글)에
+    '오버레이 꺼서 숨김' 조건을 더함. 드라이버가 있으면 True."""
+    ad = ob.animation_data
+    if ad is None:
+        return False
+    fc = next((f for f in ad.drivers if f.data_path == "hide_viewport"), None)
+    if fc is None:
+        return False
+    d = fc.driver
+    if not any(v.name == "oh" for v in d.variables):
+        v = d.variables.new()
+        v.name = "oh"
+        v.type = 'SINGLE_PROP'
+        t = v.targets[0]
+        t.id_type = 'SCENE'
+        t.id = scene
+        t.data_path = "fskr.labels_ovl_hide"
+    if "oh" not in d.expression:
+        d.expression = "(%s) or (oh>0.5)" % d.expression
+    return True
+
+
 def _labels_apply():
     _LBLHIDE["pending"] = False
     want = _labels_want_visible()
     _LBLHIDE["want"] = want
     try:
+        scene = bpy.context.scene
         for ob in bpy.data.objects:
             if not (ob.name.startswith("FPLBL") and ob.type == 'FONT'):
+                continue
+            # 드라이버로 보이기를 정하는 글자는 드라이버에 조건을 더하고,
+            # 아닌 글자는 직접 숨김
+            if _label_driver_patch(ob, scene):
+                ob.update_tag()
                 continue
             if not want:
                 if not ob.hide_viewport:
@@ -1415,6 +1448,18 @@ def _labels_apply():
             elif ob.get("fskr_ovl_hidden"):
                 ob.hide_viewport = False
                 del ob["fskr_ovl_hidden"]
+        # 드라이버에 변수를 막 더한 직후에도 반영되도록: 관계를 먼저 갱신한
+        # 뒤에 값을 바꿈
+        try:
+            bpy.context.view_layer.update()
+        except Exception:
+            pass
+        scene.fskr.labels_ovl_hide = not want
+        scene.update_tag()
+        for win in bpy.context.window_manager.windows:
+            for area in win.screen.areas:
+                if area.type == 'VIEW_3D':
+                    area.tag_redraw()
     except Exception as e:
         print("FSKR label overlay:", e)
     return None

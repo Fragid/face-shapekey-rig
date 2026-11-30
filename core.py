@@ -3933,6 +3933,16 @@ def _text_toggle_driver(scene, rig, ob):
     tg.id_type = 'SCENE'
     tg.id = scene
     tg.data_path = "fskr.labels_visible"
+    # 오버레이를 꺼서 숨기는 조건 (atlas_vp._labels_apply 가 값을 바꿈)
+    if hasattr(scene.fskr, "labels_ovl_hide"):
+        d.expression = "(%s) or (oh>0.5)" % d.expression
+        var = d.variables.new()
+        var.name = "oh"
+        var.type = 'SINGLE_PROP'
+        tg = var.targets[0]
+        tg.id_type = 'SCENE'
+        tg.id = scene
+        tg.data_path = "fskr.labels_ovl_hide"
 
 
 def _ensure_root(context, s, rig):

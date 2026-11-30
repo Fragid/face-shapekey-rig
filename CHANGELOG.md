@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.249
+
+### Fixed
+- v1.0.248 did not actually hide the controller labels: their visibility is
+  driven by a driver (controller on/off toggle and the global label toggle),
+  which overrode the value being set. The overlay-off condition is now part
+  of that driver, and existing labels are patched automatically.
+
 ## v1.0.248
 
 ### Fixed
