@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.248
+
+### Fixed
+- With viewport overlays off and "Show without overlays" also off, the
+  controller wireframes disappeared but their text labels stayed, because the
+  labels are real text objects. The labels are now hidden in that state and
+  restored when overlays or "Show without overlays" are turned back on.
+
 ## v1.0.247
 
 ### Added

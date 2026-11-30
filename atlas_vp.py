@@ -1303,6 +1303,10 @@ from .core import FSKR_Settings  # noqa: E402
 
 def _nov_update(self, context):
     try:
+        _labels_apply()
+    except Exception:
+        pass
+    try:
         for win in context.window_manager.windows:
             for area in win.screen.areas:
                 if area.type == 'VIEW_3D':
@@ -1376,7 +1380,59 @@ def _shape_matrix(ob, pb):
     return m
 
 
+_LBLHIDE = {"want": None, "pending": False}
+
+
+def _labels_want_visible():
+    """컨트롤러 글자(FPLBL 텍스트 오브젝트)를 보여야 하는지:
+    오버레이가 켜진 3D 뷰포트가 하나라도 있거나 '오버레이 꺼도 표시'가 켜짐.
+    글자는 실제 오브젝트라 오버레이를 꺼도 남으므로 직접 숨겨 준다."""
+    try:
+        if bpy.context.scene.fskr.show_no_overlay:
+            return True
+        for win in bpy.context.window_manager.windows:
+            for area in win.screen.areas:
+                if area.type == 'VIEW_3D' and \
+                        area.spaces.active.overlay.show_overlays:
+                    return True
+    except Exception:
+        return True
+    return False
+
+
+def _labels_apply():
+    _LBLHIDE["pending"] = False
+    want = _labels_want_visible()
+    _LBLHIDE["want"] = want
+    try:
+        for ob in bpy.data.objects:
+            if not (ob.name.startswith("FPLBL") and ob.type == 'FONT'):
+                continue
+            if not want:
+                if not ob.hide_viewport:
+                    ob.hide_viewport = True
+                    ob["fskr_ovl_hidden"] = 1
+            elif ob.get("fskr_ovl_hidden"):
+                ob.hide_viewport = False
+                del ob["fskr_ovl_hidden"]
+    except Exception as e:
+        print("FSKR label overlay:", e)
+    return None
+
+
+def _labels_check():
+    """그리기 중에는 데이터를 못 바꾸므로, 상태가 바뀌면 타이머로 적용."""
+    want = _labels_want_visible()
+    if want != _LBLHIDE["want"] and not _LBLHIDE["pending"]:
+        _LBLHIDE["pending"] = True
+        bpy.app.timers.register(_labels_apply, first_interval=0.0)
+
+
 def _nov_draw():
+    try:
+        _labels_check()
+    except Exception:
+        pass
     ctx = bpy.context
     try:
         sd = ctx.space_data
