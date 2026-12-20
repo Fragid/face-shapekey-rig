@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.253
+
+### Added
+- Bangs Shadow (① Face Canvas panel). Select the bangs mesh and press
+  "Make Bangs Shadow": a shadow object that follows the hair's evaluated
+  shape is placed right behind it, offset down/sideways/back in head space.
+  Because it sits at the hair's depth, no gap opens between hair and shadow
+  when the camera turns. The color multiplies whatever is behind it
+  (skin, eyes, brows); a slider switches to a solid color instead.
+
 ## v1.0.252
 
 ### Changed

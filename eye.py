@@ -6906,6 +6906,317 @@ class FSKR_OT_head_flatten_remove(bpy.types.Operator):
         return {'FINISHED'}
 
 
+# ---------------------------------------------------------------------------
+# 앞머리 그림자: 고른 앞머리 메시를 그대로 따라가는 얇은 그림자 메시를
+# 머리카락 바로 뒤에 둠. 얼굴에 그린 그림자와 달리 머리카락과 깊이가 거의
+# 같아서, 카메라가 돌아도 머리카락 윤곽에서 떨어지지 않음.
+# ---------------------------------------------------------------------------
+HSH_GROUP = "FSKR_HairShadow"
+HSH_MOD = "FSKR_HairShadow"
+HSH_MAT = "FSKR_HairShadow"
+HSH_SUFFIX = "_FSKR_Shadow"
+HSH_VALUES = ("Down", "Side", "Back")
+
+
+def hsh_objects():
+    return [o for o in bpy.data.objects
+            if o.type == 'MESH' and o.modifiers.get(HSH_MOD) is not None
+            and o.get("fskr_hsh")]
+
+
+def hsh_source(ob):
+    return bpy.data.objects.get(ob.get("fskr_hsh", ""))
+
+
+def hsh_value(name):
+    ng = bpy.data.node_groups.get(HSH_GROUP)
+    n = ng.nodes.get(name) if ng is not None else None
+    return n.outputs[0] if n is not None else None
+
+
+def hsh_material():
+    mat = bpy.data.materials.get(HSH_MAT)
+    if mat is not None and mat.node_tree is not None and \
+            mat.node_tree.nodes.get("Color") is not None:
+        return mat
+    if mat is None:
+        mat = bpy.data.materials.new(HSH_MAT)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    # 곱하기(뒤에 있는 것을 어둡게): 투명 BSDF 의 색 = 뒤 색에 곱해짐.
+    # 겹침 끄기 = 이 오브젝트의 맨 앞 한 겹만 그림 → 머리카락 가닥이 겹쳐도
+    # 그림자가 두 번 어두워지지 않음.
+    for attr, val in (("surface_render_method", 'BLENDED'),
+                      ("blend_method", 'BLEND'),
+                      ("use_transparency_overlap", False),
+                      ("show_transparent_back", False),
+                      ("use_backface_culling", False)):
+        try:
+            setattr(mat, attr, val)
+        except Exception:
+            pass
+    N, Lk = nt.nodes, nt.links
+    col = N.new("ShaderNodeRGB")
+    col.name = col.label = "Color"
+    col.location = (-400, 0)
+    col.outputs[0].default_value = (0.86, 0.62, 0.62, 1.0)
+    sol = N.new("ShaderNodeValue")
+    sol.name = sol.label = "Solid"
+    sol.location = (-400, 200)
+    sol.outputs[0].default_value = 0.0
+    tr = N.new("ShaderNodeBsdfTransparent")
+    tr.location = (-150, 60)
+    em = N.new("ShaderNodeEmission")
+    em.location = (-150, -80)
+    mix = N.new("ShaderNodeMixShader")
+    mix.location = (80, 0)
+    out = N.new("ShaderNodeOutputMaterial")
+    out.location = (280, 0)
+    Lk.new(col.outputs[0], tr.inputs["Color"])
+    Lk.new(col.outputs[0], em.inputs["Color"])
+    Lk.new(sol.outputs[0], mix.inputs[0])
+    Lk.new(tr.outputs[0], mix.inputs[1])
+    Lk.new(em.outputs[0], mix.inputs[2])
+    Lk.new(mix.outputs[0], out.inputs["Surface"])
+    return mat
+
+
+def hsh_mat_value(name):
+    mat = bpy.data.materials.get(HSH_MAT)
+    n = mat.node_tree.nodes.get(name) if mat is not None and \
+        mat.node_tree is not None else None
+    return n.outputs[0] if n is not None else None
+
+
+def _hsh_group():
+    ng = bpy.data.node_groups.get(HSH_GROUP)
+    if ng is not None and ng.nodes.get("Down") is not None:
+        return ng
+    if ng is None:
+        ng = bpy.data.node_groups.new(HSH_GROUP, 'GeometryNodeTree')
+    ng.nodes.clear()
+    ng.interface.clear()
+    ng.interface.new_socket("Geometry", in_out='INPUT',
+                            socket_type='NodeSocketGeometry')
+    ng.interface.new_socket("Hair", in_out='INPUT',
+                            socket_type='NodeSocketObject')
+    ng.interface.new_socket("Geometry", in_out='OUTPUT',
+                            socket_type='NodeSocketGeometry')
+    try:
+        ng.is_modifier = True
+    except Exception:
+        pass
+    N, Lk = ng.nodes, ng.links
+    gi = N.new("NodeGroupInput")
+    gi.location = (-700, 0)
+    oi = N.new("GeometryNodeObjectInfo")
+    oi.location = (-500, 0)
+    oi.transform_space = 'RELATIVE'      # 그림자 오브젝트 기준 좌표로
+    vals = {}
+    for i, nm in enumerate(HSH_VALUES):
+        v = N.new("ShaderNodeValue")
+        v.name = v.label = nm
+        v.location = (-700, -200 - 100 * i)
+        vals[nm] = v
+    neg = N.new("ShaderNodeMath")
+    neg.operation = 'MULTIPLY'
+    neg.inputs[1].default_value = -1.0
+    neg.location = (-500, -260)
+    cmb = N.new("ShaderNodeCombineXYZ")
+    cmb.location = (-320, -260)
+    sp = N.new("GeometryNodeSetPosition")
+    sp.location = (-120, 0)
+    sm = N.new("GeometryNodeSetMaterial")
+    sm.name = "Material"
+    sm.location = (80, 0)
+    go = N.new("NodeGroupOutput")
+    go.location = (280, 0)
+    Lk.new(gi.outputs["Hair"], oi.inputs[0])
+    # 그림자 오브젝트 로컬: X = 옆, -Y = 얼굴 정면(+Y = 뒤), Z = 위
+    Lk.new(vals["Down"].outputs[0], neg.inputs[0])
+    Lk.new(vals["Side"].outputs[0], cmb.inputs[0])
+    Lk.new(vals["Back"].outputs[0], cmb.inputs[1])
+    Lk.new(neg.outputs[0], cmb.inputs[2])
+    Lk.new(oi.outputs["Geometry"], sp.inputs["Geometry"])
+    Lk.new(cmb.outputs[0], sp.inputs["Offset"])
+    Lk.new(sp.outputs[0], sm.inputs["Geometry"])
+    Lk.new(sm.outputs[0], go.inputs[0])
+    sm.inputs["Material"].default_value = hsh_material()
+    return ng
+
+
+def _hsh_head(s, hair):
+    """(아마추어, 머리 본) 또는 (None, "")."""
+    cen = bpy.data.objects.get(FLAT_CENTER)
+    if cen is not None and cen.parent is not None and \
+            cen.parent.type == 'ARMATURE' and \
+            cen.parent_bone in cen.parent.data.bones:
+        return cen.parent, cen.parent_bone
+    arm = _face_armature(hair) or s.rig
+    bone = _guess_head(arm)
+    if arm is not None and arm.type == 'ARMATURE' and \
+            bone in arm.data.bones:
+        return arm, bone
+    return None, ""
+
+
+def hsh_orient(context, s, sh, axis=None):
+    """그림자 오브젝트를 머리 본에 붙이고 로컬 -Y 가 얼굴 정면을 보게 함.
+    원점은 머리카락보다 앞: 반투명끼리는 원점 거리로 그리는 순서가 정해져서,
+    얼굴 캔버스보다 나중에(위에) 그려지게 하려는 것."""
+    hair = hsh_source(sh)
+    if hair is None:
+        return
+    axis = axis or sh.get("fskr_axis") or getattr(s, "face_axis", '-Y')
+    if axis not in _FRONT:
+        axis = '-Y'
+    sh["fskr_axis"] = axis
+    lat, front = (Vector(v) for v in _FRONT[axis])
+    up = Vector((0.0, 0.0, 1.0))
+    rot_w = Matrix((lat, -front, up)).transposed()
+    arm, bone = _hsh_head(s, hair)
+    bb = [hair.matrix_world @ Vector(c) for c in hair.bound_box]
+    mid = sum(bb, Vector()) / 8.0
+    size = max((max(v[i] for v in bb) - min(v[i] for v in bb))
+               for i in range(3))
+    if arm is not None:
+        # 포즈를 잡은 상태에서 눌러도 레스트 기준 방향이 되도록
+        b = arm.data.bones[bone]
+        pb = arm.pose.bones[bone]
+        to_rest = arm.matrix_world @ b.matrix_local @ pb.matrix.inverted() @ \
+            arm.matrix_world.inverted()
+        mid_r = to_rest @ mid
+        rest = Matrix.Translation(mid_r + front * size * 2.0) @ rot_w.to_4x4()
+        sh.parent = arm
+        sh.parent_type = 'BONE'
+        sh.parent_bone = bone
+        context.view_layer.update()
+        sh.matrix_world = to_rest.inverted() @ rest
+    else:
+        sh.parent = None
+        sh.matrix_world = Matrix.Translation(mid + front * size * 2.0) @ \
+            rot_w.to_4x4()
+    return size
+
+
+def hsh_make(context, s, hair):
+    name = hair.name + HSH_SUFFIX
+    sh = bpy.data.objects.get(name)
+    if sh is None or sh.type != 'MESH':
+        sh = bpy.data.objects.new(name, bpy.data.meshes.new(name))
+        (hair.users_collection[0] if hair.users_collection
+         else context.scene.collection).objects.link(sh)
+    sh["fskr_hsh"] = hair.name
+    fresh = bpy.data.node_groups.get(HSH_GROUP) is None
+    ng = _hsh_group()
+    md = sh.modifiers.get(HSH_MOD)
+    if md is None:
+        md = sh.modifiers.new(HSH_MOD, 'NODES')
+    md.node_group = ng
+    from . import puppet as PP
+    PP._mod_set(md, PP._sock_id(ng, "Hair"), hair)
+    size = hsh_orient(context, s, sh) or 1.0
+    if fresh:
+        # 처음 만들 때만 머리 크기에 맞춘 기본값 (그 뒤로는 사용자가 정한 값)
+        arm, bone = _hsh_head(s, hair)
+        down = arm.data.bones[bone].length * arm.matrix_world.to_scale()[2] \
+            * 0.03 if arm is not None else size * 0.04
+        ng.nodes["Down"].outputs[0].default_value = down
+        ng.nodes["Side"].outputs[0].default_value = 0.0
+        ng.nodes["Back"].outputs[0].default_value = down * 0.25
+    sh.hide_select = True
+    sh.hide_render = False
+    for attr in ("visible_shadow",):
+        try:
+            setattr(sh, attr, False)
+        except Exception:
+            pass
+    sh.update_tag()
+    return sh
+
+
+class FSKR_OT_hair_shadow(bpy.types.Operator):
+    bl_idname = "fskr.hair_shadow"
+    bl_label = "앞머리 그림자 만들기"
+    bl_description = ("선택한 앞머리 메시 바로 뒤에, 그 모양을 그대로 따라가는 "
+                      "그림자를 만듭니다. 머리카락과 같이 움직여서 카메라가 "
+                      "돌아도 머리카락과 그림자 사이가 벌어지지 않습니다")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return any(o.type == 'MESH' and not o.get("fskr_hsh")
+                   for o in context.selected_objects)
+
+    def execute(self, context):
+        s = context.scene.fskr
+        hairs = [o for o in context.selected_objects
+                 if o.type == 'MESH' and not o.get("fskr_hsh")]
+        if not hairs:
+            self.report({'ERROR'}, _tr("앞머리 메시를 선택하세요"))
+            return {'CANCELLED'}
+        if context.mode != 'OBJECT':
+            try:
+                bpy.ops.object.mode_set(mode='OBJECT')
+            except Exception:
+                pass
+        for h in hairs:
+            hsh_make(context, s, h)
+        context.view_layer.update()
+        self.report({'INFO'}, _tr("앞머리 그림자: %d개 메시") % len(hairs))
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+class FSKR_OT_hair_shadow_axis(bpy.types.Operator):
+    bl_idname = "fskr.hair_shadow_axis"
+    bl_label = "앞 방향"
+    bl_description = ("캐릭터 얼굴이 보는 방향. 그림자를 내리고 뒤로 미는 "
+                      "기준이 됩니다")
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    axis: bpy.props.EnumProperty(items=[
+        ('-Y', "-Y", ""), ('Y', "+Y", ""), ('X', "+X", ""), ('-X', "-X", "")])
+
+    def execute(self, context):
+        s = context.scene.fskr
+        for sh in hsh_objects():
+            hsh_orient(context, s, sh, self.axis)
+            sh.update_tag()
+        context.view_layer.update()
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+class FSKR_OT_hair_shadow_remove(bpy.types.Operator):
+    bl_idname = "fskr.hair_shadow_remove"
+    bl_label = "앞머리 그림자 지우기"
+    bl_description = "앞머리 그림자를 지웁니다 (머리카락 메시는 그대로)"
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    name: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        obs = hsh_objects()
+        if self.name:
+            obs = [o for o in obs if o.name == self.name]
+        for o in obs:
+            me = o.data
+            bpy.data.objects.remove(o)
+            if me is not None and me.users == 0:
+                bpy.data.meshes.remove(me)
+        if not hsh_objects():
+            ng = bpy.data.node_groups.get(HSH_GROUP)
+            if ng is not None:
+                bpy.data.node_groups.remove(ng)
+            mat = bpy.data.materials.get(HSH_MAT)
+            if mat is not None and mat.users == 0:
+                bpy.data.materials.remove(mat)
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
 def _canvas_cur(s):
     uid = getattr(s, "canvas_uid", "")
     st = _find(s, uid) if uid else None
@@ -8416,6 +8727,7 @@ eye_classes = (
     FSKR_OT_face_canvas, FSKR_OT_fx_canvas, FSKR_OT_head_flatten,
     FSKR_OT_head_flatten_cam, FSKR_OT_head_flatten_box,
     FSKR_OT_head_flatten_apply,
+    FSKR_OT_hair_shadow, FSKR_OT_hair_shadow_axis, FSKR_OT_hair_shadow_remove,
     FSKR_OT_head_flatten_remove, FSKR_OT_eye_add, FSKR_OT_eye_remove, FSKR_OT_eye_build,
     FSKR_OT_eye_layer_add, FSKR_OT_eye_layer_remove,
     FSKR_OT_eye_layer_duplicate, FSKR_OT_eye_pivot_recenter,
