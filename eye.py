@@ -6914,18 +6914,43 @@ class FSKR_OT_head_flatten_remove(bpy.types.Operator):
 HSH_GROUP = "FSKR_HairShadow"
 HSH_MOD = "FSKR_HairShadow"
 HSH_MAT = "FSKR_HairShadow"
-HSH_SUFFIX = "_FSKR_Shadow"
+HSH_OBJ = "FSKR_HairShadow"
+HSH_VER = 2
 HSH_VALUES = ("Down", "Side", "Back")
 
 
-def hsh_objects():
+def hsh_object():
+    o = bpy.data.objects.get(HSH_OBJ)
+    return o if o is not None and o.type == 'MESH' else None
+
+
+def hsh_mods(sh=None):
+    """[(모디파이어, 머리카락 오브젝트)] — 그림자 오브젝트 하나에 머리카락마다
+    모디파이어 하나씩. 한 오브젝트라야 그림자끼리 겹쳐도 두 번 곱해지지 않음."""
+    sh = sh or hsh_object()
+    ng = bpy.data.node_groups.get(HSH_GROUP)
+    if sh is None or ng is None:
+        return []
+    from . import puppet as PP
+    ident = PP._sock_id(ng, "Hair")
+    out = []
+    for m in sh.modifiers:
+        if m.type == 'NODES' and m.node_group is ng:
+            it = PP._mod_input(m, ident)
+            h = it.value if it is not None else m.get(ident)
+            out.append((m, h))
+    return out
+
+
+def hsh_sources():
+    return [h for _m, h in hsh_mods() if h is not None]
+
+
+def hsh_old_objects():
+    """1.0.253 방식: 머리카락마다 따로 만든 그림자 오브젝트."""
     return [o for o in bpy.data.objects
-            if o.type == 'MESH' and o.modifiers.get(HSH_MOD) is not None
-            and o.get("fskr_hsh")]
-
-
-def hsh_source(ob):
-    return bpy.data.objects.get(ob.get("fskr_hsh", ""))
+            if o.type == 'MESH' and o.name != HSH_OBJ and o.get("fskr_hsh")
+            and o.modifiers.get(HSH_MOD) is not None]
 
 
 def hsh_value(name):
@@ -6991,10 +7016,18 @@ def hsh_mat_value(name):
 
 def _hsh_group():
     ng = bpy.data.node_groups.get(HSH_GROUP)
-    if ng is not None and ng.nodes.get("Down") is not None:
+    if ng is not None and ng.nodes.get("Down") is not None and \
+            ng.get("fskr_v", 1) == HSH_VER:
         return ng
+    keep = {}
     if ng is None:
         ng = bpy.data.node_groups.new(HSH_GROUP, 'GeometryNodeTree')
+    else:
+        for nm in HSH_VALUES:          # 사용자가 맞춘 값은 그대로
+            n = ng.nodes.get(nm)
+            if n is not None:
+                keep[nm] = n.outputs[0].default_value
+    ng["fskr_v"] = HSH_VER
     ng.nodes.clear()
     ng.interface.clear()
     ng.interface.new_socket("Geometry", in_out='INPUT',
@@ -7041,8 +7074,16 @@ def _hsh_group():
     Lk.new(oi.outputs["Geometry"], sp.inputs["Geometry"])
     Lk.new(cmb.outputs[0], sp.inputs["Offset"])
     Lk.new(sp.outputs[0], sm.inputs["Geometry"])
-    Lk.new(sm.outputs[0], go.inputs[0])
+    # 앞 모디파이어가 만든 다른 머리카락 그림자와 한 메시로 합침
+    jn = N.new("GeometryNodeJoinGeometry")
+    jn.location = (180, 120)
+    go.location = (380, 0)
+    Lk.new(gi.outputs["Geometry"], jn.inputs[0])
+    Lk.new(sm.outputs[0], jn.inputs[0])
+    Lk.new(jn.outputs[0], go.inputs[0])
     sm.inputs["Material"].default_value = hsh_material()
+    for nm, v in keep.items():
+        ng.nodes[nm].outputs[0].default_value = v
     return ng
 
 
@@ -7065,8 +7106,8 @@ def hsh_orient(context, s, sh, axis=None):
     """그림자 오브젝트를 머리 본에 붙이고 로컬 -Y 가 얼굴 정면을 보게 함.
     원점은 머리카락보다 앞: 반투명끼리는 원점 거리로 그리는 순서가 정해져서,
     얼굴 캔버스보다 나중에(위에) 그려지게 하려는 것."""
-    hair = hsh_source(sh)
-    if hair is None:
+    hairs = hsh_sources()
+    if not hairs:
         return
     axis = axis or sh.get("fskr_axis") or getattr(s, "face_axis", '-Y')
     if axis not in _FRONT:
@@ -7075,11 +7116,12 @@ def hsh_orient(context, s, sh, axis=None):
     lat, front = (Vector(v) for v in _FRONT[axis])
     up = Vector((0.0, 0.0, 1.0))
     rot_w = Matrix((lat, -front, up)).transposed()
-    arm, bone = _hsh_head(s, hair)
-    bb = [hair.matrix_world @ Vector(c) for c in hair.bound_box]
-    mid = sum(bb, Vector()) / 8.0
-    size = max((max(v[i] for v in bb) - min(v[i] for v in bb))
-               for i in range(3))
+    arm, bone = _hsh_head(s, hairs[0])
+    bb = [h.matrix_world @ Vector(c) for h in hairs for c in h.bound_box]
+    lo = Vector([min(v[i] for v in bb) for i in range(3)])
+    hi = Vector([max(v[i] for v in bb) for i in range(3)])
+    mid = (lo + hi) / 2.0
+    size = max(hi - lo)
     if arm is not None:
         # 포즈를 잡은 상태에서 눌러도 레스트 기준 방향이 되도록
         b = arm.data.bones[bone]
@@ -7100,40 +7142,66 @@ def hsh_orient(context, s, sh, axis=None):
     return size
 
 
-def hsh_make(context, s, hair):
-    name = hair.name + HSH_SUFFIX
-    sh = bpy.data.objects.get(name)
-    if sh is None or sh.type != 'MESH':
-        sh = bpy.data.objects.new(name, bpy.data.meshes.new(name))
-        (hair.users_collection[0] if hair.users_collection
+def hsh_make(context, s, hairs):
+    """hairs 를 그림자 오브젝트(하나)에 추가. 반환: 그림자 오브젝트."""
+    from . import puppet as PP
+    sh = hsh_object()
+    if sh is None:
+        sh = bpy.data.objects.new(HSH_OBJ, bpy.data.meshes.new(HSH_OBJ))
+        h0 = hairs[0]
+        (h0.users_collection[0] if h0.users_collection
          else context.scene.collection).objects.link(sh)
-    sh["fskr_hsh"] = hair.name
     fresh = bpy.data.node_groups.get(HSH_GROUP) is None
     ng = _hsh_group()
-    md = sh.modifiers.get(HSH_MOD)
-    if md is None:
+    ident = PP._sock_id(ng, "Hair")
+    have = {h for _m, h in hsh_mods(sh)}
+    for h in hairs:
+        if h in have or h is sh:
+            continue
         md = sh.modifiers.new(HSH_MOD, 'NODES')
-    md.node_group = ng
-    from . import puppet as PP
-    PP._mod_set(md, PP._sock_id(ng, "Hair"), hair)
-    size = hsh_orient(context, s, sh) or 1.0
+        md.node_group = ng
+        PP._mod_set(md, ident, h)
+        md.show_expanded = False
+    hsh_orient(context, s, sh)
     if fresh:
         # 처음 만들 때만 머리 크기에 맞춘 기본값 (그 뒤로는 사용자가 정한 값)
-        arm, bone = _hsh_head(s, hair)
-        down = arm.data.bones[bone].length * arm.matrix_world.to_scale()[2] \
-            * 0.03 if arm is not None else size * 0.04
+        arm, bone = _hsh_head(s, hairs[0])
+        if arm is not None:
+            down = arm.data.bones[bone].length * \
+                arm.matrix_world.to_scale()[2] * 0.03
+        else:
+            down = max(hairs[0].dimensions) * 0.04
         ng.nodes["Down"].outputs[0].default_value = down
         ng.nodes["Side"].outputs[0].default_value = 0.0
         ng.nodes["Back"].outputs[0].default_value = down * 0.25
     sh.hide_select = True
     sh.hide_render = False
-    for attr in ("visible_shadow",):
-        try:
-            setattr(sh, attr, False)
-        except Exception:
-            pass
+    try:
+        sh.visible_shadow = False
+    except Exception:
+        pass
     sh.update_tag()
     return sh
+
+
+def hsh_migrate(context, s):
+    """1.0.253 의 머리카락별 그림자 오브젝트 → 하나로. 반환: 옮긴 개수."""
+    old = hsh_old_objects()
+    hairs, axis = [], None
+    for o in old:
+        h = bpy.data.objects.get(o.get("fskr_hsh", ""))
+        if h is not None and h not in hairs:
+            hairs.append(h)
+        axis = axis or o.get("fskr_axis")
+        me = o.data
+        bpy.data.objects.remove(o)
+        if me is not None and me.users == 0:
+            bpy.data.meshes.remove(me)
+    if hairs:
+        sh = hsh_make(context, s, hairs)
+        if axis:
+            hsh_orient(context, s, sh, axis)
+    return len(hairs)
 
 
 class FSKR_OT_hair_shadow(bpy.types.Operator):
@@ -7144,27 +7212,32 @@ class FSKR_OT_hair_shadow(bpy.types.Operator):
                       "돌아도 머리카락과 그림자 사이가 벌어지지 않습니다")
     bl_options = {'REGISTER', 'UNDO'}
 
-    @classmethod
-    def poll(cls, context):
-        return any(o.type == 'MESH' and not o.get("fskr_hsh")
-                   for o in context.selected_objects)
+    merge: bpy.props.BoolProperty(default=False,
+                                  options={'HIDDEN', 'SKIP_SAVE'})
+
+    @staticmethod
+    def _hairs(context):
+        return [o for o in context.selected_objects
+                if o.type == 'MESH' and o.name != HSH_OBJ
+                and not o.get("fskr_hsh")]
 
     def execute(self, context):
         s = context.scene.fskr
-        hairs = [o for o in context.selected_objects
-                 if o.type == 'MESH' and not o.get("fskr_hsh")]
-        if not hairs:
-            self.report({'ERROR'}, _tr("앞머리 메시를 선택하세요"))
-            return {'CANCELLED'}
         if context.mode != 'OBJECT':
             try:
                 bpy.ops.object.mode_set(mode='OBJECT')
             except Exception:
                 pass
-        for h in hairs:
-            hsh_make(context, s, h)
+        n = hsh_migrate(context, s)
+        hairs = [] if self.merge else self._hairs(context)
+        if not hairs and not n:
+            self.report({'ERROR'}, _tr("앞머리 메시를 선택하세요"))
+            return {'CANCELLED'}
+        if hairs:
+            hsh_make(context, s, hairs)
         context.view_layer.update()
-        self.report({'INFO'}, _tr("앞머리 그림자: %d개 메시") % len(hairs))
+        self.report({'INFO'}, _tr("앞머리 그림자: %d개 메시")
+                    % len(hsh_sources()))
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -7181,9 +7254,11 @@ class FSKR_OT_hair_shadow_axis(bpy.types.Operator):
 
     def execute(self, context):
         s = context.scene.fskr
-        for sh in hsh_objects():
-            hsh_orient(context, s, sh, self.axis)
-            sh.update_tag()
+        sh = hsh_object()
+        if sh is None:
+            return {'CANCELLED'}
+        hsh_orient(context, s, sh, self.axis)
+        sh.update_tag()
         context.view_layer.update()
         _redraw_ui(context)
         return {'FINISHED'}
@@ -7198,15 +7273,22 @@ class FSKR_OT_hair_shadow_remove(bpy.types.Operator):
     name: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
 
     def execute(self, context):
-        obs = hsh_objects()
-        if self.name:
-            obs = [o for o in obs if o.name == self.name]
-        for o in obs:
-            me = o.data
-            bpy.data.objects.remove(o)
-            if me is not None and me.users == 0:
-                bpy.data.meshes.remove(me)
-        if not hsh_objects():
+        sh = hsh_object()
+        if not self.name:
+            for o in hsh_old_objects():
+                bpy.data.objects.remove(o)
+        if sh is not None:
+            for m, h in hsh_mods(sh):
+                if not self.name or h is None or h.name == self.name:
+                    sh.modifiers.remove(m)
+            if not hsh_mods(sh):
+                me = sh.data
+                bpy.data.objects.remove(sh)
+                if me is not None and me.users == 0:
+                    bpy.data.meshes.remove(me)
+            else:
+                sh.update_tag()
+        if hsh_object() is None and not hsh_old_objects():
             ng = bpy.data.node_groups.get(HSH_GROUP)
             if ng is not None:
                 bpy.data.node_groups.remove(ng)

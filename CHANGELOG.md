@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.254
+
+### Fixed
+- Bangs Shadow: shadows of different hair meshes multiplied each other where
+  they overlapped. All shadows now live in one object (`FSKR_HairShadow`,
+  one modifier per hair mesh), so only a single layer is drawn. Shadows made
+  in 1.0.253 show a "Merge into One to Fix" button that converts them and
+  keeps the current values.
+
 ## v1.0.253
 
 ### Added

@@ -1964,11 +1964,25 @@ def _draw_hair_shadow(lay, context, s):
     hr = fb.row(align=True)
     hr.prop(s, "show_hshadow", emboss=False,
             icon='TRIA_DOWN' if s.show_hshadow else 'TRIA_RIGHT')
-    obs = EY.hsh_objects()
-    if obs:
-        hr.label(text="%d" % len(obs), icon='MATSHADERBALL')
+    sh = EY.hsh_object()
+    obs = EY.hsh_sources()
+    old = EY.hsh_old_objects()
+    if obs or old:
+        hr.label(text="%d" % (len(obs) + len(old)), icon='MATSHADERBALL')
     if not s.show_hshadow:
         return
+    if old:
+        # 1.0.253: 머리카락마다 그림자가 따로라 겹친 곳이 두 번 어두워짐
+        ob_ = fb.box().column(align=True)
+        ob_.alert = True
+        ob_.label(text=_tr("그림자끼리 겹친 곳이 더 어둡게 나옵니다"),
+                  icon='ERROR')
+        r = ob_.row()
+        r.scale_y = 1.3
+        r.operator("fskr.hair_shadow", text=_tr("하나로 합쳐서 고치기"),
+                   icon='AUTOMERGE_ON').merge = True
+        if not obs:
+            return
     if not obs:
         _guide(fb, [_tr("앞머리 바로 뒤에 그림자를 만들어, 카메라가 돌아도 "
                         "머리카락과 그림자 사이가 벌어지지 않게 합니다"),
@@ -1994,14 +2008,16 @@ def _draw_hair_shadow(lay, context, s):
         r.prop(sv, "default_value", text=_tr("단색으로 덮기"), slider=True)
     r = fb.row(align=True)
     r.label(text=_tr("앞 방향"))
-    cur = obs[0].get("fskr_axis", '-Y')
+    cur = sh.get("fskr_axis", '-Y')
     for ax, tx in (('-Y', "-Y"), ('Y', "+Y"), ('X', "+X"), ('-X', "-X")):
         r.operator("fskr.hair_shadow_axis", text=tx,
                    depress=(cur == ax)).axis = ax
+    r = fb.row(align=True)
+    r.prop(sh, "hide_viewport", text=_tr("뷰포트에서 숨기기"), toggle=True)
+    r.prop(sh, "hide_render", text=_tr("렌더에서 숨기기"), toggle=True)
     for o in obs:
         r = fb.row(align=True)
-        r.label(text=o.get("fskr_hsh", o.name), icon='OUTLINER_OB_MESH')
-        r.prop(o, "hide_viewport", text="", emboss=False)
+        r.label(text=o.name, icon='OUTLINER_OB_MESH')
         r.operator("fskr.hair_shadow_remove", text="",
                    icon='X').name = o.name
     r = fb.row(align=True)
