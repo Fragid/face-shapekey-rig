@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.252
+
+### Changed
+- Head Flatten now shows the region box first. Pressing the button no longer
+  opens a rig dialog: the head bone is found automatically (a dialog appears
+  only if it can't be found), the fitted box is created and selected, and
+  nothing is flattened until "Apply This Region" is pressed. "Cancel" removes
+  the box. Meshes added later use the current box directly.
+
 ## v1.0.251
 
 ### Changed

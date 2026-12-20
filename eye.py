@@ -6628,9 +6628,7 @@ class FSKR_OT_head_flatten(bpy.types.Operator):
                     obs.append(f)
         return obs
 
-    def invoke(self, context, event):
-        s = context.scene.fskr
-        obs = self._targets(context, s)
+    def _find_bone(self, context, s, obs):
         arm = None
         for o in obs:
             arm = _face_armature(o)
@@ -6638,10 +6636,16 @@ class FSKR_OT_head_flatten(bpy.types.Operator):
                 break
         arm = arm or s.rig
         cen = bpy.data.objects.get(FLAT_CENTER)
-        if cen is not None and cen.parent is not None:
-            arm, self.bone = cen.parent, cen.parent_bone
-        else:
-            self.bone = _guess_head(arm)
+        if cen is not None and cen.parent is not None and \
+                cen.parent.type == 'ARMATURE' and \
+                cen.parent_bone in cen.parent.data.bones:
+            return cen.parent, cen.parent_bone
+        return arm, _guess_head(arm)
+
+    def invoke(self, context, event):
+        s = context.scene.fskr
+        obs = self._targets(context, s)
+        arm, self.bone = self._find_bone(context, s, obs)
         self.arm = arm.name if arm is not None else ""
         # 여기까지의 작업을 되돌리기 지점으로 남김: 이 기능을 Ctrl+Z 해도
         # 그 전에 하던 파츠 작업까지 같이 되돌아가지 않게
@@ -6649,33 +6653,27 @@ class FSKR_OT_head_flatten(bpy.types.Operator):
             bpy.ops.ed.undo_push(message="Before Head Flatten")
         except Exception:
             pass
+        # 머리 본을 찾았으면 묻지 않고 바로 영역 상자부터 띄움
+        if arm is not None and arm.type == 'ARMATURE' and \
+                self.bone in arm.data.bones:
+            return self.execute(context)
         return context.window_manager.invoke_props_dialog(self, width=380)
 
     def draw(self, context):
         col = self.layout.column()
-        obs = self._targets(context, context.scene.fskr)
-        col.label(text=_tr("적용할 메시: ") + (", ".join(o.name for o in obs)
-                                             or "-"), icon='MESH_DATA')
-        g = col.column(align=True)
-        g.scale_y = 0.8
-        g.active = False
-        g.label(text=_tr("얼굴·머리카락·모자 등 같이 눌릴 메시를 선택하고 "
-                         "누르세요"))
-        g.label(text=_tr("캔버스는 얼굴을 따라가므로 고르지 않아도 됩니다"))
+        col.label(text=_tr("머리 본을 찾지 못했습니다. 골라 주세요"),
+                  icon='ERROR')
         col.prop_search(self, "arm", bpy.data, "objects")
         arm = bpy.data.objects.get(self.arm)
         if arm is not None and arm.type == 'ARMATURE':
             col.prop_search(self, "bone", arm.data, "bones")
-        if bpy.data.objects.get(FLAT_CENTER) is not None and flat_is_box():
-            col.prop(self, "refit")
-        if context.scene.camera is None:
-            col.label(text=_tr("카메라가 없어서 지금 뷰포트 시점으로 하나 "
-                               "만듭니다"), icon='CAMERA_DATA')
 
     def execute(self, context):
         s = context.scene.fskr
-        rig = s.rig
         obs = self._targets(context, s)
+        if not self.arm:
+            arm, self.bone = self._find_bone(context, s, obs)
+            self.arm = arm.name if arm is not None else ""
         arm = bpy.data.objects.get(self.arm)
         if not obs:
             self.report({'ERROR'}, _tr("누를 메시를 선택하세요"))
@@ -6689,48 +6687,120 @@ class FSKR_OT_head_flatten(bpy.types.Operator):
                 bpy.ops.object.mode_set(mode='OBJECT')
             except Exception:
                 pass
-        # 카메라가 없으면 지금 뷰포트 시점으로 만듦 (없이 돌리면 엉뚱하게 눌림)
-        cam, cam_new = ensure_camera(
-            context, arm.matrix_world @ arm.pose.bones[self.bone].head)
-        # 영역 상자 (머리 본을 따라감, 얼굴 정면 = 로컬 -Y)
         cen = bpy.data.objects.get(FLAT_CENTER)
-        was_box = flat_is_box()
-        made = cen is None
+        # 이미 영역 상자로 쓰는 중이면: 고른 메시만 바로 추가
+        if cen is not None and flat_is_box() and flat_objects() and \
+                not flat_pending() and not self.refit:
+            msg = flat_apply(context, s, arm, self.bone, obs, cen)
+            self.report({'INFO'}, msg)
+            _redraw_ui(context)
+            return {'FINISHED'}
+        # 1단계: 영역 상자만 먼저 띄움 (아직 아무것도 누르지 않음)
         if cen is None:
             cen = bpy.data.objects.new(FLAT_CENTER, None)
             (obs[0].users_collection[0] if obs[0].users_collection
              else context.scene.collection).objects.link(cen)
-        if made or not was_box or self.refit or cen.parent is not arm \
-                or cen.parent_bone != self.bone:
-            fit = [o for o in flat_objects() if o not in obs] + obs
-            flat_fit_box(context, s, arm, self.bone, fit, cen)
-        ng = _flat_group(cam, cen)
-        # 리그 프로퍼티 → 세기 (키 넣기 가능)
-        for (pn, dv, desc), node in zip(FLAT_PROPS, ("Strength", "Side")):
-            _ensure_float(rig, pn, dv, 0.0, 1.0)
+        fit = [o for o in flat_objects() if o not in obs] + obs
+        flat_fit_box(context, s, arm, self.bone, fit, cen)
+        cen["fskr_pending"] = "\n".join(o.name for o in obs)
+        cen.hide_viewport = False
+        try:
+            cen.hide_set(False)
+            for o in context.selected_objects:
+                o.select_set(False)
+            cen.select_set(True)
+            context.view_layer.objects.active = cen
+        except Exception:
+            pass
+        self.report({'INFO'}, _tr("영역 상자의 크기를 정하고 (G · S · R) "
+                                  "'이 영역으로 적용'을 누르세요"))
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+def flat_pending():
+    """영역 상자만 띄우고 아직 적용 전이면 대상 메시 이름들, 아니면 []."""
+    cen = bpy.data.objects.get(FLAT_CENTER)
+    v = cen.get("fskr_pending") if cen is not None else None
+    return [n for n in str(v).split("\n") if n] if v else []
+
+
+def flat_apply(context, s, arm, bone, obs, cen):
+    """2단계: 지금 영역 상자 그대로 obs 에 납작하게를 건다. 결과 문구."""
+    rig = s.rig
+    # 카메라가 없으면 지금 뷰포트 시점으로 만듦 (없이 돌리면 엉뚱하게 눌림)
+    cam, cam_new = ensure_camera(context, cen.matrix_world.translation)
+    ng = _flat_group(cam, cen)
+    # 리그 프로퍼티 → 세기 (키 넣기 가능)
+    for (pn, dv, desc), node in zip(FLAT_PROPS, ("Strength", "Side")):
+        _ensure_float(rig, pn, dv, 0.0, 1.0)
+        try:
+            rig.id_properties_ui(pn).update(description=desc)
+        except Exception:
+            pass
+        sock = ng.nodes[node].outputs[0]
+        try:
+            sock.driver_remove("default_value")
+        except Exception:
+            pass
+        _drv_vars(sock, None, "v", [("v", rig, '["%s"]' % pn)])
+    for o in obs:
+        _flat_add_mod(o, ng)
+    # 새 드라이버는 의존 관계가 잡힌 뒤 한 번 더 건드려야 살아남
+    context.view_layer.update()
+    if ng.animation_data is not None:
+        for fc in ng.animation_data.drivers:
+            fc.driver.expression = fc.driver.expression
+    rig.update_tag()
+    context.view_layer.update()
+    if "fskr_pending" in cen:
+        del cen["fskr_pending"]
+    msg = _tr("머리 납작하게: %d개 메시") % len(obs)
+    if cam_new:
+        msg += " · " + _tr("카메라를 지금 뷰포트 시점으로 만들었습니다")
+    return msg
+
+
+class FSKR_OT_head_flatten_apply(bpy.types.Operator):
+    bl_idname = "fskr.head_flatten_apply"
+    bl_label = "이 영역으로 적용"
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    cancel: bpy.props.BoolProperty(default=False,
+                                   options={'HIDDEN', 'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, props):
+        if props.cancel:
+            return _tr("영역 정하기를 그만둡니다 (아직 적용 전이면 상자도 지움)")
+        return _tr("지금 영역 상자 안쪽에 머리 납작하게를 적용합니다. "
+                   "적용한 뒤에도 상자는 계속 고칠 수 있습니다")
+
+    def execute(self, context):
+        s = context.scene.fskr
+        cen = bpy.data.objects.get(FLAT_CENTER)
+        names = flat_pending()
+        if cen is None or not names:
+            return {'CANCELLED'}
+        if context.mode != 'OBJECT':
             try:
-                rig.id_properties_ui(pn).update(description=desc)
+                bpy.ops.object.mode_set(mode='OBJECT')
             except Exception:
                 pass
-            sock = ng.nodes[node].outputs[0]
-            try:
-                sock.driver_remove("default_value")
-            except Exception:
-                pass
-            _drv_vars(sock, None, "v", [("v", rig, '["%s"]' % pn)])
-        for o in obs:
-            _flat_add_mod(o, ng)
-        # 새 드라이버는 의존 관계가 잡힌 뒤 한 번 더 건드려야 살아남
-        context.view_layer.update()
-        if ng.animation_data is not None:
-            for fc in ng.animation_data.drivers:
-                fc.driver.expression = fc.driver.expression
-        rig.update_tag()
-        context.view_layer.update()
-        msg = _tr("머리 납작하게: %d개 메시") % len(obs)
-        if cam_new:
-            msg += " · " + _tr("카메라를 지금 뷰포트 시점으로 만들었습니다")
-        self.report({'INFO'}, msg)
+        if self.cancel:
+            del cen["fskr_pending"]
+            if not flat_objects():
+                bpy.data.objects.remove(cen)
+            _redraw_ui(context)
+            return {'FINISHED'}
+        obs = [o for o in (bpy.data.objects.get(n) for n in names)
+               if o is not None and o.type == 'MESH']
+        arm = cen.parent
+        if not obs or arm is None or s.rig is None:
+            self.report({'ERROR'}, _tr("누를 메시를 선택하세요"))
+            return {'CANCELLED'}
+        self.report({'INFO'}, flat_apply(context, s, arm, cen.parent_bone,
+                                         obs, cen))
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -8345,6 +8415,7 @@ eye_classes = (
     FSKR_MT_part_sets,
     FSKR_OT_face_canvas, FSKR_OT_fx_canvas, FSKR_OT_head_flatten,
     FSKR_OT_head_flatten_cam, FSKR_OT_head_flatten_box,
+    FSKR_OT_head_flatten_apply,
     FSKR_OT_head_flatten_remove, FSKR_OT_eye_add, FSKR_OT_eye_remove, FSKR_OT_eye_build,
     FSKR_OT_eye_layer_add, FSKR_OT_eye_layer_remove,
     FSKR_OT_eye_layer_duplicate, FSKR_OT_eye_pivot_recenter,

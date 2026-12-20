@@ -1968,11 +1968,40 @@ def _draw_flatten(lay, context, s):
     if not s.show_flatten:
         return
     rig = s.rig
+    pend = EY.flat_pending()
+    if pend:
+        # 1단계: 영역 상자 크기 정하기 (아직 아무것도 눌리지 않음)
+        pb = fb.box().column(align=True)
+        pb.alert = True
+        pb.label(text=_tr("영역 상자의 크기를 정하세요"), icon='MESH_CUBE')
+        g = pb.column(align=True)
+        g.alert = False
+        g.scale_y = 0.85
+        g.label(text=_tr("뷰포트의 상자를 G 이동 · S 크기 · R 회전"))
+        g.label(text=_tr("상자 안에 있는 부분만 눌립니다"))
+        g.label(text=_tr("적용할 메시: ") + ", ".join(pend))
+        if context.scene.camera is None:
+            g.label(text=_tr("카메라가 없어서 지금 뷰포트 시점으로 하나 "
+                             "만듭니다"), icon='CAMERA_DATA')
+        r = pb.row(align=True)
+        r.alert = False
+        r.operator("fskr.head_flatten_box", text=_tr("상자 고르기"),
+                   icon='RESTRICT_SELECT_OFF').action = 'SELECT'
+        r.operator("fskr.head_flatten_box", text=_tr("머리에 맞추기"),
+                   icon='FULLSCREEN_ENTER').action = 'FIT'
+        r = pb.row(align=True)
+        r.alert = False
+        r.scale_y = 1.4
+        r.operator("fskr.head_flatten_apply", icon='CHECKMARK',
+                   text=_tr("이 영역으로 적용"))
+        r.operator("fskr.head_flatten_apply", icon='X',
+                   text=_tr("취소")).cancel = True
+        return
     if not obs:
         _guide(fb, [_tr("머리를 카메라 시선 방향으로 눌러 2D 그림처럼 "
                         "보이게 합니다 (캔버스 파츠도 같이)"),
                     _tr("얼굴·머리카락·모자 등 같이 눌릴 메시를 선택"),
-                    _tr("아래 버튼 → 머리 본 확인")])
+                    _tr("아래 버튼 → 영역 상자 크기 정하기 → 적용")])
         r = fb.row()
         r.scale_y = 1.3
         r.operator("fskr.head_flatten", icon='MOD_SIMPLEDEFORM')
