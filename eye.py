@@ -7037,7 +7037,7 @@ def hsh_material():
         rln = N.new("ShaderNodeValue")
         rln.name = rln.label = "RayLen"
         rln.location = (-400, 520)
-        rln.outputs[0].default_value = 0.2
+        rln.outputs[0].default_value = 0.6
         geo = N.new("ShaderNodeNewGeometry")
         geo.location = (-400, 900)
         ng_ = N.new("ShaderNodeVectorMath")
@@ -7461,7 +7461,7 @@ def hsh_make(context, s, hairs):
         if arm0 is not None:
             hsh_mat_value("RayLen").default_value = \
                 arm0.data.bones[bone0].length * \
-                arm0.matrix_world.to_scale()[2] * 0.3
+                arm0.matrix_world.to_scale()[2] * 1.0
     fo = ng.nodes["Face"]
     if fo.inputs[0].default_value is None:
         fo.inputs[0].default_value = _hsh_guess_face(
