@@ -6970,18 +6970,30 @@ def hsh_shared(create=True):
     그림자 안이면 (파츠 그림자 색 ÷ 그림자 색), 밖이면 흰색. 그 위에 그림자가
     곱해지면 파츠에는 '파츠 그림자 색'만 남음 → 흰자는 회색, 피부는 분홍."""
     ng = bpy.data.node_groups.get(HSH_SHARED)
-    if ng is not None and ng.nodes.get("PartColor") is not None:
+    if ng is not None and not hsh_shared_outdated():
         return ng
     if not create:
-        return None
+        return ng
+    keep = {}
     if ng is None:
         ng = bpy.data.node_groups.new(HSH_SHARED, 'ShaderNodeTree')
+    else:
+        for nm in ("Color", "PartColor", "PartOn", "PartLen"):   # 맞춘 값 유지
+            n = ng.nodes.get(nm)
+            if n is not None:
+                v = n.outputs[0].default_value
+                keep[nm] = v if isinstance(v, float) else tuple(v)
+        n = ng.nodes.get("Ofs")
+        if n is not None:
+            keep["Ofs"] = n.object
     ng.nodes.clear()
-    ng.interface.clear()
-    ng.interface.new_socket("Color", in_out='OUTPUT',
-                            socket_type='NodeSocketColor')
-    ng.interface.new_socket("Comp", in_out='OUTPUT',
-                            socket_type='NodeSocketColor')
+    # 출력 소켓은 있으면 그대로 둠: 지우면 이 그룹을 쓰는 머티리얼의 연결이 끊김
+    have = {it.name for it in ng.interface.items_tree
+            if getattr(it, "in_out", None) == 'OUTPUT'}
+    for nm in ("Color", "Comp"):
+        if nm not in have:
+            ng.interface.new_socket(nm, in_out='OUTPUT',
+                                    socket_type='NodeSocketColor')
     N, Lk = ng.nodes, ng.links
     col = N.new("ShaderNodeRGB")
     col.name = col.label = "Color"
@@ -7019,7 +7031,32 @@ def hsh_shared(create=True):
     ln.location = (-600, -300)
     ln.outputs[0].default_value = 0.6
     Lk.new(tc.outputs["Object"], rc.inputs["Position"])
-    Lk.new(geo.outputs["Incoming"], rc.inputs["Direction"])
+    # 정확히 카메라 쪽으로 쏘면 직교(Orthographic) 뷰에서는 광선이 화면의 한
+    # 점에 겹쳐서 아무것도 못 맞힘 → 민 방향으로 아주 조금 기울여서 쏨
+    tl = N.new("ShaderNodeValue")
+    tl.name = tl.label = "Tilt"
+    tl.location = (-600, -900)
+    tl.outputs[0].default_value = 0.04
+    df = N.new("ShaderNodeVectorMath")
+    df.operation = 'SUBTRACT'
+    df.location = (-600, -1000)
+    nz = N.new("ShaderNodeVectorMath")
+    nz.operation = 'NORMALIZE'
+    nz.location = (-420, -1000)
+    sc_ = N.new("ShaderNodeVectorMath")
+    sc_.operation = 'SCALE'
+    sc_.location = (-420, -860)
+    ad = N.new("ShaderNodeVectorMath")
+    ad.operation = 'ADD'
+    ad.location = (-420, -700)
+    Lk.new(tc.outputs["Object"], df.inputs[0])
+    Lk.new(geo.outputs["Position"], df.inputs[1])
+    Lk.new(df.outputs[0], nz.inputs[0])
+    Lk.new(nz.outputs[0], sc_.inputs[0])
+    Lk.new(tl.outputs[0], sc_.inputs[3])
+    Lk.new(geo.outputs["Incoming"], ad.inputs[0])
+    Lk.new(sc_.outputs[0], ad.inputs[1])
+    Lk.new(ad.outputs[0], rc.inputs["Direction"])
     Lk.new(ln.outputs[0], rc.inputs["Length"])
     mk = N.new("ShaderNodeMath")
     mk.operation = 'MULTIPLY'
@@ -7044,7 +7081,21 @@ def hsh_shared(create=True):
     Lk.new(mk.outputs[0],
            [i for i in mx.inputs if i.enabled and i.type == 'VALUE'][0])
     Lk.new([o for o in mx.outputs if o.enabled][0], go.inputs["Comp"])
+    for nm, v in keep.items():
+        if nm == "Ofs":
+            tc.object = v
+        elif nm in N:
+            N[nm].outputs[0].default_value = v
     return ng
+
+
+def hsh_shared_outdated():
+    ng = bpy.data.node_groups.get(HSH_SHARED)
+    if ng is None:
+        return False
+    if ng.nodes.get("PartColor") is None:
+        return True
+    return hsh_ray_ok() and ng.nodes.get("Tilt") is None
 
 
 def hsh_shared_node(name):
@@ -7599,7 +7650,7 @@ def hsh_node(name):
 def hsh_outdated():
     ng = bpy.data.node_groups.get(HSH_GROUP)
     return (ng is not None and ng.get("fskr_v", 1) != HSH_VER) or \
-        hsh_mat_outdated() or \
+        hsh_mat_outdated() or hsh_shared_outdated() or \
         (hsh_object() is not None and
          (bpy.data.objects.get(HSH_OFS) is None or
           bpy.data.objects[HSH_OFS].get("fskr_v", 1) != 2))

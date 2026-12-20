@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.260
+
+### Fixed
+- Bangs Shadow: "Different Shadow Color on Parts" had no effect in
+  orthographic views. The detection ray pointed exactly at the camera, which
+  collapses to a single screen point in an orthographic view and never hits
+  anything. The ray is now tilted slightly along the shadow offset.
+
 ## v1.0.259
 
 ### Fixed
