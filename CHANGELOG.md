@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.265
+
+### Fixed
+- Bangs Shadow: where hair sits almost on the face (hair roots), the shadow
+  sheet sank into the face mesh and its edge was cut in a stair-step line.
+  Shadow points are now pushed out so they always stay slightly outside the
+  face surface.
+
 ## v1.0.264
 
 ### Fixed

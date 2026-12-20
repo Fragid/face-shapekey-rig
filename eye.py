@@ -6915,7 +6915,7 @@ HSH_GROUP = "FSKR_HairShadow"
 HSH_MOD = "FSKR_HairShadow"
 HSH_MAT = "FSKR_HairShadow"
 HSH_OBJ = "FSKR_HairShadow"
-HSH_VER = 7
+HSH_VER = 8
 HSH_VALUES = ("Down", "Side", "Back")
 
 
@@ -7732,24 +7732,85 @@ def _hsh_group():
         # 화면에서 가리는 방식: 메시는 자르지 않고, 점마다 얼굴까지의 가장
         # 가까운 거리만 적어 둠 (셰이더가 '얼굴에 닿았는지' 가리는 데 씀)
         pp = N.new("GeometryNodeInputPosition")
-        pp.location = (3000, -300)
-        tp2 = N.new("FunctionNodeTransformPoint")
-        tp2.location = (3180, -300)
+        pp.location = (2400, -300)
+        tp2 = N.new("FunctionNodeTransformPoint")      # 얼굴 로컬 좌표로
+        tp2.location = (2580, -300)
         px = N.new("GeometryNodeProximity")
         px.target_element = 'FACES'
-        px.location = (3360, -300)
+        px.location = (2760, -300)
+        Lk.new(pp.outputs[0], tp2.inputs[0])
+        Lk.new(mm.outputs[0], tp2.inputs[1])
+        Lk.new(fo.outputs["Geometry"], px.inputs[0])
+        Lk.new(tp2.outputs[0], [i for i in px.inputs if i.type == 'VECTOR'][0])
+        # 그림자가 얼굴 속으로 파고들면 그 경계가 계단처럼 잘려 보임(앞머리
+        # 뿌리 쪽) → 얼굴 표면보다 Lift 만큼은 항상 바깥에 있도록 밀어냄
+        lift = N.new("ShaderNodeValue")
+        lift.name = lift.label = "Lift"
+        lift.location = (2400, -700)
+        lift.outputs[0].default_value = 0.0025
+        nin = N.new("GeometryNodeInputNormal")
+        nin.location = (2580, -620)
+        sns = N.new("GeometryNodeSampleNearestSurface")
+        sns.data_type = 'FLOAT_VECTOR'
+        sns.location = (2760, -560)
+        Lk.new(fo.outputs["Geometry"], sns.inputs[0])
+        Lk.new(nin.outputs[0], [i for i in sns.inputs
+                                if i.enabled and i.name == "Value"][0])
+        Lk.new(tp2.outputs[0], sns.inputs["Sample Position"])
+        nrm = [o for o in sns.outputs if o.enabled][0]
+        dlt = N.new("ShaderNodeVectorMath")
+        dlt.operation = 'SUBTRACT'
+        dlt.location = (2940, -300)
+        Lk.new(tp2.outputs[0], dlt.inputs[0])
+        Lk.new(px.outputs["Position"], dlt.inputs[1])
+        sg = N.new("ShaderNodeVectorMath")              # 표면에서 바깥쪽 거리
+        sg.operation = 'DOT_PRODUCT'
+        sg.location = (3100, -300)
+        Lk.new(dlt.outputs[0], sg.inputs[0])
+        Lk.new(nrm, sg.inputs[1])
+        need = N.new("ShaderNodeMath")
+        need.operation = 'SUBTRACT'
+        need.location = (3260, -420)
+        Lk.new(lift.outputs[0], need.inputs[0])
+        Lk.new(sg.outputs["Value"], need.inputs[1])
+        psh = N.new("ShaderNodeMath")
+        psh.operation = 'MAXIMUM'
+        psh.inputs[1].default_value = 0.0
+        psh.location = (3420, -420)
+        Lk.new(need.outputs[0], psh.inputs[0])
+        pv = N.new("ShaderNodeVectorMath")
+        pv.operation = 'SCALE'
+        pv.location = (3420, -600)
+        Lk.new(nrm, pv.inputs[0])
+        Lk.new(psh.outputs[0], pv.inputs[3])
+        qn = N.new("ShaderNodeVectorMath")
+        qn.operation = 'ADD'
+        qn.location = (3580, -500)
+        Lk.new(tp2.outputs[0], qn.inputs[0])
+        Lk.new(pv.outputs[0], qn.inputs[1])
+        imm = N.new("FunctionNodeInvertMatrix")
+        imm.location = (3420, -800)
+        Lk.new(mm.outputs[0], imm.inputs[0])
+        tb = N.new("FunctionNodeTransformPoint")        # 다시 그림자 로컬로
+        tb.location = (3740, -500)
+        Lk.new(qn.outputs[0], tb.inputs[0])
+        Lk.new(imm.outputs[0], tb.inputs[1])
+        sp2 = N.new("GeometryNodeSetPosition")
+        sp2.location = (3300, 0)
+        Lk.new(sp.outputs[0], sp2.inputs["Geometry"])
+        Lk.new(tb.outputs[0], sp2.inputs["Position"])
+        fdv = N.new("ShaderNodeMath")                   # 얼굴까지 거리
+        fdv.operation = 'MAXIMUM'
+        fdv.location = (3260, -200)
+        Lk.new(sg.outputs["Value"], fdv.inputs[0])
+        Lk.new(lift.outputs[0], fdv.inputs[1])
         sfd = N.new("GeometryNodeStoreNamedAttribute")
         sfd.data_type = 'FLOAT'
         sfd.domain = 'POINT'
         sfd.location = (3500, 0)
         sfd.inputs["Name"].default_value = HSH_FACE_ATTR
-        Lk.new(pp.outputs[0], tp2.inputs[0])
-        Lk.new(mm.outputs[0], tp2.inputs[1])
-        Lk.new(fo.outputs["Geometry"], px.inputs[0])
-        pin = [i for i in px.inputs if i.type == 'VECTOR'][0]
-        Lk.new(tp2.outputs[0], pin)
-        Lk.new(sp.outputs[0], sfd.inputs["Geometry"])
-        Lk.new(px.outputs["Distance"], sfd.inputs["Value"])
+        Lk.new(sp2.outputs[0], sfd.inputs["Geometry"])
+        Lk.new(fdv.outputs[0], sfd.inputs["Value"])
         # 머티리얼의 FaceMask(메시를 자르는 방식에서 쓰던 값)는 항상 1
         one = N.new("GeometryNodeStoreNamedAttribute")
         one.data_type = 'FLOAT'
