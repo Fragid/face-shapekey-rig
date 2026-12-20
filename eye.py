@@ -6143,6 +6143,11 @@ class FSKR_OT_fx_canvas(bpy.types.Operator):
         arm = bpy.data.objects.get(self.arm)
         if arm is not None and arm.type == 'ARMATURE':
             col.prop_search(self, "bone", arm.data, "bones")
+        if bpy.data.objects.get(FLAT_CENTER) is not None and flat_is_box():
+            col.prop(self, "refit")
+        if context.scene.camera is None:
+            col.label(text=_tr("카메라가 없어서 지금 뷰포트 시점으로 하나 "
+                               "만듭니다"), icon='CAMERA_DATA')
         col.prop(self, "scale")
         col.prop(self, "ahead")
 
@@ -6259,18 +6264,39 @@ FLAT_PROPS = (("Head_Flatten", 0.5, "카메라 시선 방향으로 머리를 누
                "옆모습일수록 더 누르기 (0 = 각도와 상관없이 같게)"))
 
 
+FLAT_VER = 2      # 2 = 영역 상자 방식 (1.0.251), 없음/1 = 반지름 방식
+
+
+def flat_is_box():
+    ng = bpy.data.node_groups.get(FLAT_GROUP)
+    return ng is not None and ng.get("fskr_v") == FLAT_VER
+
+
 def _flat_group(cam, center):
+    """머리 납작하게 노드 그룹. 영역 상자(Center 오브젝트의 위치·회전·크기)
+    안에 있는 점만 카메라 시선 방향으로 누른다.
+      상자 로컬 좌표 q = inv(상자 행렬)·p,  |q| ≤ 1 이면 안쪽
+      가장자리(1 - Soft ~ 1)에서는 부드럽게 0으로 줄어듦
+    누르는 기준면 = 상자 중심을 지나고 시선에 수직인 면."""
     ng = bpy.data.node_groups.get(FLAT_GROUP)
     if ng is None:
         ng = bpy.data.node_groups.new(FLAT_GROUP, 'GeometryNodeTree')
+    if ng.get("fskr_v") != FLAT_VER:
+        # 예전(반지름) 그룹은 같은 그룹 안에서 노드만 새로 짬 (모디파이어 유지)
+        if ng.animation_data is not None:
+            for fc in list(ng.animation_data.drivers):
+                ng.animation_data.drivers.remove(fc)
+        ng.nodes.clear()
         it = ng.interface
-        it.new_socket("Geometry", in_out='INPUT',
-                      socket_type='NodeSocketGeometry')
-        mk = it.new_socket("Mask", in_out='INPUT',
-                           socket_type='NodeSocketFloat')
-        mk.default_value, mk.min_value, mk.max_value = 1.0, 0.0, 1.0
-        it.new_socket("Geometry", in_out='OUTPUT',
-                      socket_type='NodeSocketGeometry')
+        if not any(getattr(x, "in_out", None) == 'INPUT'
+                   for x in it.items_tree):
+            it.new_socket("Geometry", in_out='INPUT',
+                          socket_type='NodeSocketGeometry')
+            mk = it.new_socket("Mask", in_out='INPUT',
+                               socket_type='NodeSocketFloat')
+            mk.default_value, mk.min_value, mk.max_value = 1.0, 0.0, 1.0
+            it.new_socket("Geometry", in_out='OUTPUT',
+                          socket_type='NodeSocketGeometry')
         try:
             ng.is_modifier = True
         except Exception:
@@ -6309,7 +6335,7 @@ def _flat_group(cam, center):
         go = nd('NodeGroupOutput', 1400, 0)
         val = {}
         for i, (k, v) in enumerate((("Strength", 0.5), ("Side", 0.0),
-                                    ("Radius", 0.15), ("Falloff", 0.15))):
+                                    ("Soft", 0.2))):
             n = nd('ShaderNodeValue', -1600, -300 - i * 90, k)
             n.outputs[0].default_value = v
             val[k] = n.outputs[0]
@@ -6327,7 +6353,7 @@ def _flat_group(cam, center):
         L.new(oi.outputs['Transform'], tp.inputs['Transform'])
         pw = tp.outputs[0]
         c = oh.outputs['Location']
-        # 카메라 앞 방향 (로컬 -Z), 얼굴 앞 방향 (기준점 로컬 -Y)
+        # 카메라 앞 방향 (로컬 -Z), 얼굴 앞 방향 (상자 로컬 -Y)
         rf = nd('FunctionNodeRotateVector', -1200, 600)
         rf.inputs['Vector'].default_value = (0.0, 0.0, -1.0)
         L.new(oc.outputs['Rotation'], rf.inputs['Rotation'])
@@ -6346,18 +6372,30 @@ def _flat_group(cam, center):
         # 세기 = Strength × (1 - Side + Side × 옆모습)
         sk = fm('ADD', fm('SUBTRACT', 1.0, val["Side"], -550, -380),
                 fm('MULTIPLY', val["Side"], side, -400, 600), -250, 400)
-        # 머리 중심에서 멀어지면(목·몸) 약하게
-        dist = vm('DISTANCE', pw, c, -1000, -150).outputs['Value']
-        r2 = fm('ADD', val["Radius"], val["Falloff"], -1000, -400)
-        mr = nd('ShaderNodeMapRange', -800, -150,
-                interpolation_type='SMOOTHSTEP', clamp=True)
-        L.new(dist, mr.inputs['Value'])
-        L.new(val["Radius"], mr.inputs['From Min'])
-        L.new(r2, mr.inputs['From Max'])
-        mr.inputs['To Min'].default_value = 1.0
-        mr.inputs['To Max'].default_value = 0.0
+        # 영역 상자: 상자 로컬 좌표에서 축마다 안쪽 정도를 구해 곱함
+        binv = nd('FunctionNodeInvertMatrix', -1200, -250, "BoxInverse")
+        L.new(oh.outputs['Transform'], binv.inputs[0])
+        tq = nd('FunctionNodeTransformPoint', -1000, -250)
+        L.new(pw, tq.inputs['Vector'])
+        L.new(binv.outputs[0], tq.inputs['Transform'])
+        sq = nd('ShaderNodeSeparateXYZ', -850, -250)
+        L.new(tq.outputs[0], sq.inputs[0])
+        soft = fm('MAXIMUM', val["Soft"], x=-1000, y=-500, bv=0.001)
+        e0 = fm('SUBTRACT', 1.0, soft, -850, -500)
+        box = None
+        for ax in range(3):
+            mr = nd('ShaderNodeMapRange', -500, -150 - 220 * ax,
+                    interpolation_type='SMOOTHSTEP', clamp=True)
+            L.new(fm('ABSOLUTE', sq.outputs[ax], x=-680, y=-150 - 220 * ax),
+                  mr.inputs['Value'])
+            L.new(e0, mr.inputs['From Min'])
+            mr.inputs['From Max'].default_value = 1.0
+            mr.inputs['To Min'].default_value = 1.0
+            mr.inputs['To Max'].default_value = 0.0
+            box = mr.outputs[0] if box is None else fm(
+                'MULTIPLY', box, mr.outputs[0], -300, -250 - 150 * ax)
         k = fm('MULTIPLY', fm('MULTIPLY', val["Strength"], sk, -100, 300),
-               fm('MULTIPLY', mr.outputs[0], gi.outputs['Mask'], -600, -250),
+               fm('MULTIPLY', box, gi.outputs['Mask'], -150, -250),
                50, 100)
         d = vm('SUBTRACT', pw, c, -1000, 150).outputs[0]
         fd = vm('DOT_PRODUCT', d, f, -800, 150).outputs['Value']
@@ -6375,11 +6413,156 @@ def _flat_group(cam, center):
         L.new(gi.outputs[0], sp.inputs['Geometry'])
         L.new(tb.outputs[0], sp.inputs['Position'])
         L.new(sp.outputs[0], go.inputs[0])
+        ng["fskr_v"] = FLAT_VER
     if cam is not None:
         ng.nodes["Camera"].inputs['Object'].default_value = cam
     if center is not None:
         ng.nodes["Center"].inputs['Object'].default_value = center
     return ng
+
+
+def flat_camera():
+    ng = bpy.data.node_groups.get(FLAT_GROUP)
+    n = ng.nodes.get("Camera") if ng is not None else None
+    return n.inputs['Object'].default_value if n is not None else None
+
+
+def _view3d(context):
+    """지금(또는 첫 번째) 3D 뷰포트의 (space, region_3d)."""
+    ar = context.area
+    if ar is None or ar.type != 'VIEW_3D':
+        ar = None
+        for win in context.window_manager.windows:
+            for a9 in win.screen.areas:
+                if a9.type == 'VIEW_3D':
+                    ar = a9
+                    break
+            if ar is not None:
+                break
+    if ar is None:
+        return None, None
+    sp = ar.spaces.active
+    return sp, sp.region_3d
+
+
+def ensure_camera(context, focus=None):
+    """씬에 활성 카메라가 없으면 지금 뷰포트 시점 그대로 하나 만든다.
+    (뷰포트를 못 찾으면 focus 앞쪽에 정면으로.) 반환 (카메라, 새로 만듦)."""
+    sc = context.scene
+    if sc.camera is not None:
+        return sc.camera, False
+    cd = bpy.data.cameras.new("FSKR_Camera")
+    cam = bpy.data.objects.new("FSKR_Camera", cd)
+    sc.collection.objects.link(cam)
+    sp, rv = _view3d(context)
+    if rv is not None and rv.view_perspective != 'CAMERA':
+        cam.matrix_world = rv.view_matrix.inverted()
+        try:
+            cd.lens = float(sp.lens)
+            cd.clip_start, cd.clip_end = sp.clip_start, sp.clip_end
+        except Exception:
+            pass
+        if rv.view_perspective == 'ORTHO':
+            cd.type = 'ORTHO'
+            # 뷰포트 직교 보기와 같은 넓이
+            cd.ortho_scale = max(1e-4, rv.view_distance * 72.0
+                                 / max(float(sp.lens), 1.0))
+            # 직교 뷰는 눈 위치가 멀리 뒤에 있지 않아 물체를 자를 수 있음
+            back = rv.view_rotation @ Vector((0.0, 0.0, 1.0))
+            cam.location = rv.view_location + back * max(
+                rv.view_distance, 1.0) * 2.0
+    else:
+        p = Vector(focus) if focus is not None else Vector((0.0, 0.0, 1.0))
+        cam.location = p + Vector((0.0, -3.0, 0.0))
+        cam.rotation_euler = (1.5707963, 0.0, 0.0)
+    sc.camera = cam
+    return cam, True
+
+
+def _bone_family(arm, bone):
+    b = arm.data.bones.get(bone)
+    if b is None:
+        return set()
+    return {b.name} | {c.name for c in b.children_recursive}
+
+
+def flat_fit_box(context, s, arm, bone, obs, cen, pad=1.3):
+    """영역 상자를 머리에 맞춤: 머리 본(과 그 아래 본)에 붙은 점들을 감싸는
+    상자 × pad. 상자 방향 = 얼굴 정면(로컬 -Y), 본을 따라 움직임.
+    반환: 맞춘 점 수 (0이면 본 길이로 어림)."""
+    import numpy as np
+    b = arm.data.bones[bone]
+    pb = arm.pose.bones[bone]
+    fam = _bone_family(arm, bone)
+    lat, front = (Vector(v) for v in _FRONT.get(
+        getattr(s, "face_axis", '-Y'), _FRONT['-Y']))
+    up = Vector((0.0, 0.0, 1.0))
+    rot_w = Matrix((lat, -front, up)).transposed()          # 열 = x, y, z
+    awi = arm.matrix_world.inverted()
+    rot_a = (awi.to_3x3() @ rot_w)
+    rot_a = Matrix([c.normalized() for c in rot_a.transposed()]).transposed()
+    unpose = b.matrix_local @ pb.matrix.inverted()   # 포즈된 아마추어 공간 → 레스트
+    pts = []
+    for o in obs:
+        if o.type != 'MESH' or not len(o.data.vertices):
+            continue
+        me = o.data
+        n = len(me.vertices)
+        co = np.empty(n * 3)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(n, 3)
+        has_arm = any(m.type == 'ARMATURE' and m.object is arm
+                      for m in o.modifiers)
+        if has_arm:
+            gi = {g.index for g in o.vertex_groups if g.name in fam}
+            if not gi:
+                continue
+            keep = np.zeros(n, dtype=bool)
+            for v in me.vertices:
+                tot = hw = 0.0
+                for g in v.groups:
+                    tot += g.weight
+                    if g.group in gi:
+                        hw += g.weight
+                if tot > 1e-6 and hw / tot > 0.5:
+                    keep[v.index] = True
+            if not keep.any():
+                continue
+            M = np.array(awi @ o.matrix_world)          # 레스트 그대로
+            co = co[keep]
+        elif o.parent is arm and o.parent_type == 'BONE':
+            if o.parent_bone not in fam:
+                continue
+            M = np.array(unpose @ awi @ o.matrix_world)
+        else:
+            M = np.array(unpose @ awi @ o.matrix_world)
+        pts.append(co @ M[:3, :3].T + M[:3, 3])
+    R = np.array(rot_a)
+    if pts:
+        P = np.concatenate(pts) @ R            # 상자 방향 좌표
+        lo, hi = P.min(0), P.max(0)
+        mid = R @ ((lo + hi) / 2.0)
+        half = np.maximum((hi - lo) / 2.0 * pad, 1e-3)
+        npts = len(P)
+    else:
+        blen = (b.tail_local - b.head_local).length
+        mid = np.array((b.head_local + b.tail_local) / 2.0)
+        half = np.full(3, max(blen, 1e-3))
+        npts = 0
+    rest = Matrix.Translation(Vector(mid)) @ rot_a.to_4x4() @ \
+        Matrix.Diagonal((float(half[0]), float(half[1]), float(half[2]),
+                         1.0))
+    cen.parent = arm
+    cen.parent_type = 'BONE'
+    cen.parent_bone = bone
+    context.view_layer.update()
+    cen.matrix_world = arm.matrix_world @ pb.matrix @ \
+        b.matrix_local.inverted() @ rest
+    cen.empty_display_type = 'CUBE'
+    cen.empty_display_size = 1.0
+    cen.show_in_front = True
+    cen.hide_render = True
+    return npts
 
 
 def flat_value(name):
@@ -6424,6 +6607,9 @@ class FSKR_OT_head_flatten(bpy.types.Operator):
 
     arm: bpy.props.StringProperty(name="아마추어")
     bone: bpy.props.StringProperty(name="머리 본")
+    refit: bpy.props.BoolProperty(
+        name="영역 상자를 머리에 다시 맞추기", default=False,
+        description="끄면 지금 영역 상자의 위치·크기를 그대로 둡니다")
 
     @classmethod
     def poll(cls, context):
@@ -6457,6 +6643,12 @@ class FSKR_OT_head_flatten(bpy.types.Operator):
         else:
             self.bone = _guess_head(arm)
         self.arm = arm.name if arm is not None else ""
+        # 여기까지의 작업을 되돌리기 지점으로 남김: 이 기능을 Ctrl+Z 해도
+        # 그 전에 하던 파츠 작업까지 같이 되돌아가지 않게
+        try:
+            bpy.ops.ed.undo_push(message="Before Head Flatten")
+        except Exception:
+            pass
         return context.window_manager.invoke_props_dialog(self, width=380)
 
     def draw(self, context):
@@ -6474,6 +6666,11 @@ class FSKR_OT_head_flatten(bpy.types.Operator):
         arm = bpy.data.objects.get(self.arm)
         if arm is not None and arm.type == 'ARMATURE':
             col.prop_search(self, "bone", arm.data, "bones")
+        if bpy.data.objects.get(FLAT_CENTER) is not None and flat_is_box():
+            col.prop(self, "refit")
+        if context.scene.camera is None:
+            col.label(text=_tr("카메라가 없어서 지금 뷰포트 시점으로 하나 "
+                               "만듭니다"), icon='CAMERA_DATA')
 
     def execute(self, context):
         s = context.scene.fskr
@@ -6488,35 +6685,26 @@ class FSKR_OT_head_flatten(bpy.types.Operator):
             self.report({'ERROR'}, _tr("머리 본을 고르세요"))
             return {'CANCELLED'}
         if context.mode != 'OBJECT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-        b = arm.data.bones[self.bone]
-        # 머리 중심 기준점 (머리 본 가운데, 얼굴 정면 방향 = 로컬 -Y)
+            try:
+                bpy.ops.object.mode_set(mode='OBJECT')
+            except Exception:
+                pass
+        # 카메라가 없으면 지금 뷰포트 시점으로 만듦 (없이 돌리면 엉뚱하게 눌림)
+        cam, cam_new = ensure_camera(
+            context, arm.matrix_world @ arm.pose.bones[self.bone].head)
+        # 영역 상자 (머리 본을 따라감, 얼굴 정면 = 로컬 -Y)
         cen = bpy.data.objects.get(FLAT_CENTER)
+        was_box = flat_is_box()
+        made = cen is None
         if cen is None:
             cen = bpy.data.objects.new(FLAT_CENTER, None)
-            cen.empty_display_type = 'SPHERE'
             (obs[0].users_collection[0] if obs[0].users_collection
              else context.scene.collection).objects.link(cen)
-        lat, front = (Vector(v) for v in _FRONT.get(
-            getattr(s, "face_axis", '-Y'), _FRONT['-Y']))
-        up = Vector((0.0, 0.0, 1.0))
-        pb = arm.pose.bones[self.bone]
-        mid = arm.matrix_world @ ((pb.head + pb.tail) / 2.0)
-        rot = Matrix((lat, -front, up)).transposed().to_4x4()
-        mw = Matrix.Translation(mid) @ rot
-        cen.parent = arm
-        cen.parent_type = 'BONE'
-        cen.parent_bone = self.bone
-        context.view_layer.update()
-        cen.matrix_world = mw
-        blen = (arm.matrix_world.to_3x3() @ (b.tail_local - b.head_local)
-                ).length
-        cen.empty_display_size = blen * 0.5
-        new = bpy.data.node_groups.get(FLAT_GROUP) is None
-        ng = _flat_group(context.scene.camera, cen)
-        if new:
-            ng.nodes["Radius"].outputs[0].default_value = blen * 0.55
-            ng.nodes["Falloff"].outputs[0].default_value = blen * 0.45
+        if made or not was_box or self.refit or cen.parent is not arm \
+                or cen.parent_bone != self.bone:
+            fit = [o for o in flat_objects() if o not in obs] + obs
+            flat_fit_box(context, s, arm, self.bone, fit, cen)
+        ng = _flat_group(cam, cen)
         # 리그 프로퍼티 → 세기 (키 넣기 가능)
         for (pn, dv, desc), node in zip(FLAT_PROPS, ("Strength", "Side")):
             _ensure_float(rig, pn, dv, 0.0, 1.0)
@@ -6539,11 +6727,10 @@ class FSKR_OT_head_flatten(bpy.types.Operator):
                 fc.driver.expression = fc.driver.expression
         rig.update_tag()
         context.view_layer.update()
-        if context.scene.camera is None:
-            self.report({'WARNING'}, _tr("씬에 활성 카메라가 없습니다. 카메라를 "
-                                         "정한 뒤 '카메라 다시 연결'을 누르세요"))
-        else:
-            self.report({'INFO'}, _tr("머리 납작하게: %d개 메시") % len(obs))
+        msg = _tr("머리 납작하게: %d개 메시") % len(obs)
+        if cam_new:
+            msg += " · " + _tr("카메라를 지금 뷰포트 시점으로 만들었습니다")
+        self.report({'INFO'}, msg)
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -6555,10 +6742,72 @@ class FSKR_OT_head_flatten_cam(bpy.types.Operator):
     bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
 
     def execute(self, context):
-        if context.scene.camera is None:
-            self.report({'WARNING'}, _tr("씬에 활성 카메라가 없습니다"))
+        cen = bpy.data.objects.get(FLAT_CENTER)
+        cam, new = ensure_camera(
+            context, cen.matrix_world.translation if cen else None)
+        if not flat_is_box():       # 예전 방식 그룹은 건드리지 않고 연결만
+            ng = bpy.data.node_groups.get(FLAT_GROUP)
+            if ng is not None and "Camera" in ng.nodes:
+                ng.nodes["Camera"].inputs['Object'].default_value = cam
+        else:
+            _flat_group(cam, None)
+        if new:
+            self.report({'INFO'}, _tr("카메라를 지금 뷰포트 시점으로 "
+                                      "만들었습니다"))
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+class FSKR_OT_head_flatten_box(bpy.types.Operator):
+    bl_idname = "fskr.head_flatten_box"
+    bl_label = "영역 상자"
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    action: bpy.props.EnumProperty(items=(
+        ('SELECT', "상자 고르기", ""), ('FIT', "머리에 맞추기", ""),
+        ('SHOW', "보이기/숨기기", "")), options={'HIDDEN', 'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, props):
+        return {
+            'SELECT': _tr("영역 상자를 선택합니다. G 이동 · S 크기 · R 회전으로 "
+                          "누를 영역을 직접 정하세요. 상자 밖은 눌리지 않습니다"),
+            'FIT': _tr("영역 상자를 머리(머리 본에 붙은 점들)에 다시 맞춥니다"),
+            'SHOW': _tr("뷰포트에서 영역 상자를 보이거나 숨깁니다 "
+                        "(숨겨도 그대로 작동)"),
+        }.get(props.action, "")
+
+    def execute(self, context):
+        s = context.scene.fskr
+        cen = bpy.data.objects.get(FLAT_CENTER)
+        if cen is None:
             return {'CANCELLED'}
-        _flat_group(context.scene.camera, None)
+        if self.action == 'SHOW':
+            cen.hide_viewport = not cen.hide_viewport
+        elif self.action == 'FIT':
+            arm = cen.parent
+            if arm is None or arm.type != 'ARMATURE' or \
+                    cen.parent_bone not in arm.data.bones:
+                self.report({'WARNING'}, _tr("머리 본을 고르세요"))
+                return {'CANCELLED'}
+            flat_fit_box(context, s, arm, cen.parent_bone, flat_objects(),
+                         cen)
+        else:
+            if context.mode != 'OBJECT':
+                try:
+                    bpy.ops.object.mode_set(mode='OBJECT')
+                except Exception:
+                    pass
+            cen.hide_viewport = False
+            try:
+                cen.hide_set(False)
+                for o in context.selected_objects:
+                    o.select_set(False)
+                cen.select_set(True)
+                context.view_layer.objects.active = cen
+            except Exception as e:
+                self.report({'WARNING'}, str(e))
+        _redraw_ui(context)
         return {'FINISHED'}
 
 
@@ -8095,7 +8344,8 @@ eye_classes = (
     FSKR_OT_eye_folder_add, FSKR_OT_eye_folder_on, FSKR_OT_part_set,
     FSKR_MT_part_sets,
     FSKR_OT_face_canvas, FSKR_OT_fx_canvas, FSKR_OT_head_flatten,
-    FSKR_OT_head_flatten_cam, FSKR_OT_head_flatten_remove, FSKR_OT_eye_add, FSKR_OT_eye_remove, FSKR_OT_eye_build,
+    FSKR_OT_head_flatten_cam, FSKR_OT_head_flatten_box,
+    FSKR_OT_head_flatten_remove, FSKR_OT_eye_add, FSKR_OT_eye_remove, FSKR_OT_eye_build,
     FSKR_OT_eye_layer_add, FSKR_OT_eye_layer_remove,
     FSKR_OT_eye_layer_duplicate, FSKR_OT_eye_pivot_recenter,
     FSKR_OT_over_measure, FSKR_OT_canvas_follow, FSKR_OT_gaze_pad,

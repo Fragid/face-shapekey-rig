@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.0.251
+
+### Changed
+- Head Flatten now works inside a region box instead of a radius around the
+  head bone. The box is fitted to the points bound to the head bone, follows
+  that bone, and can be moved, scaled and rotated in the viewport. Nothing
+  outside the box is flattened. "Soft Edge" controls the falloff at the box
+  faces. Setups made with the old radius method keep working and can be
+  switched over from the panel.
+
+### Added
+- If the scene has no active camera, Head Flatten creates one from the
+  current viewport view instead of running without a camera.
+
+### Fixed
+- Opening the Head Flatten dialog now stores an undo step first, so undoing
+  the flatten no longer rolls back earlier part edits with it.
+
 ## v1.0.250
 
 ### Fixed

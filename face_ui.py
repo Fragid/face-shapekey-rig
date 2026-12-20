@@ -1981,19 +1981,57 @@ def _draw_flatten(lay, context, s):
                     ("Head_Flatten_Side", _tr("옆모습일수록 더"))):
         if rig is not None and pn in rig.keys():
             fb.prop(rig, '["%s"]' % pn, text=lab, slider=True)
-    rr = fb.row(align=True)
-    for nm, lab in (("Radius", _tr("범위")), ("Falloff", _tr("부드럽게"))):
-        sk = EY.flat_value(nm)
+    cen = bpy.data.objects.get(EY.FLAT_CENTER)
+    if EY.flat_is_box():
+        # 영역 상자: 이 상자 안에 있는 부분만 눌림
+        bx = fb.box().column(align=True)
+        bx.label(text=_tr("영역 상자 (상자 안만 눌립니다)"),
+                 icon='MESH_CUBE')
+        r = bx.row(align=True)
+        r.scale_y = 1.2
+        r.operator("fskr.head_flatten_box", text=_tr("상자 고르기"),
+                   icon='RESTRICT_SELECT_OFF').action = 'SELECT'
+        r.operator("fskr.head_flatten_box", text=_tr("머리에 맞추기"),
+                   icon='FULLSCREEN_ENTER').action = 'FIT'
+        if cen is not None:
+            r.operator("fskr.head_flatten_box", text="",
+                       icon='HIDE_ON' if cen.hide_viewport
+                       else 'HIDE_OFF').action = 'SHOW'
+        sk = EY.flat_value("Soft")
         if sk is not None:
-            rr.prop(sk, "default_value", text=lab)
-    ng = bpy.data.node_groups.get(EY.FLAT_GROUP)
-    cam = ng.nodes["Camera"].inputs['Object'].default_value \
-        if ng is not None else None
+            bx.prop(sk, "default_value", text=_tr("가장자리 부드럽게"),
+                    slider=True)
+        h = bx.column(align=True)
+        h.scale_y = 0.8
+        h.active = False
+        h.label(text=_tr("상자를 고른 뒤 G 이동 · S 크기 · R 회전"))
+    else:
+        # 예전(반지름) 방식으로 만든 것: 그대로 작동, 바꾸려면 다시 적용
+        rr = fb.row(align=True)
+        for nm, lab in (("Radius", _tr("범위")), ("Falloff", _tr("부드럽게"))):
+            sk = EY.flat_value(nm)
+            if sk is not None:
+                rr.prop(sk, "default_value", text=lab)
+        ur = fb.row()
+        ur.scale_y = 1.2
+        ur.operator("fskr.head_flatten", icon='MESH_CUBE',
+                    text=_tr("영역 상자 방식으로 바꾸기"))
+    cam = EY.flat_camera()
     cr = fb.row(align=True)
     cr.alert = cam is None
     cr.label(text=_tr("카메라: ") + (cam.name if cam else "-"),
              icon='CAMERA_DATA')
     cr.operator("fskr.head_flatten_cam", text="", icon='FILE_REFRESH')
+    if context.scene.camera is None:
+        wr = fb.row()
+        wr.alert = True
+        wr.operator("fskr.head_flatten_cam", icon='CAMERA_DATA',
+                    text=_tr("카메라 없음 · 지금 뷰포트 시점으로 만들기"))
+    elif cam is not None and cam != context.scene.camera:
+        wr = fb.row()
+        wr.operator("fskr.head_flatten_cam", icon='FILE_REFRESH',
+                    text=_tr("활성 카메라(%s)로 바꾸기")
+                    % context.scene.camera.name)
     lb = fb.box().column(align=True)
     for o in obs:
         r = lb.row(align=True)
