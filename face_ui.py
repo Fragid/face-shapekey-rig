@@ -172,11 +172,11 @@ for _pn, _fn, _nm, _lo, _hi, _st, _sc, _pr, _stp, _un in (
         ("hsh_ray_len", lambda: EY.hsh_mat_value("RayLen"), "뒤에 닿는 거리",
          0.0, 10.0, 'DISTANCE', 1.0, 3, 1, 'LENGTH'),
         ("hsh_down", lambda: EY.hsh_value("Down"), "아래로",
-         -1.0, 1.0, 'DISTANCE', 1.0, 4, 0.1, 'LENGTH'),
+         -100.0, 100.0, 'NONE', 1000.0, 1, 10, 'NONE'),
         ("hsh_side", lambda: EY.hsh_value("Side"), "옆으로",
-         -1.0, 1.0, 'DISTANCE', 1.0, 4, 0.1, 'LENGTH'),
+         -100.0, 100.0, 'NONE', 1000.0, 1, 10, 'NONE'),
         ("hsh_back", lambda: EY.hsh_value("Back"), "뒤로 띄우기",
-         -1.0, 1.0, 'DISTANCE', 1.0, 4, 0.1, 'LENGTH')):
+         -100.0, 100.0, 'NONE', 1000.0, 1, 10, 'NONE')):
     EY.FSKR_Settings.__annotations__[_pn] = _hsh_prop(
         _fn, _nm, _lo, _hi, _st, _sc, _pr, _stp, _un)
 
@@ -2044,9 +2044,10 @@ def _draw_hair_shadow(lay, context, s):
         r.operator("fskr.hair_shadow", icon='MATSHADERBALL')
         return
     col = fb.column(align=True)
+    # mm 단위 · 드래그하면 0.1 mm 씩 (Shift 를 누르면 더 잘게)
     for pn, tx in (("hsh_down", _tr("아래로")), ("hsh_side", _tr("옆으로")),
                    ("hsh_back", _tr("뒤로 띄우기"))):
-        col.prop(s, pn, text=tx)
+        col.prop(s, pn, text=tx + " (mm)")
     cn = EY.hsh_node("Clip")
     fn = EY.hsh_node("Face")
     ron = EY.hsh_mat_value("RayOn")

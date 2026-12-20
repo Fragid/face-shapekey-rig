@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.267
+
+### Changed
+- Bangs Shadow: Down / Sideways / Push Back are now shown in millimetres and
+  move 0.1 mm per drag step, so the shadow can be placed precisely.
+
 ## v1.0.266
 
 ### Fixed
