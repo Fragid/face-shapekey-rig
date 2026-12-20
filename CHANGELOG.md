@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.250
+
+### Fixed
+- On Blender 5.3 the CJK input window button next to name fields reported
+  "This field can't take text". Blender 5.3 lists the read-only base `name`
+  property before the add-on's own, and the read-only one was being picked.
+
 ## v1.0.249
 
 ### Fixed

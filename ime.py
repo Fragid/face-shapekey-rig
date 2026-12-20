@@ -348,9 +348,28 @@ def _resolve(ref):
     return idb.path_resolve(ref["path"]) if ref["path"] else idb
 
 
+def _rna_prop(ptr, attr):
+    """ptr 의 attr 프로퍼티 정의. 같은 이름이 둘이면 쓸 수 있는 쪽.
+
+    Blender 5.3부터 PropertyGroup 기본 'name'(읽기 전용)과 클래스가 다시
+    정의한 'name'이 둘 다 목록에 있어서, properties["name"] 은 읽기 전용인
+    앞의 것을 돌려준다. 그래서 이름 칸이 '글자를 넣을 수 없는 칸'으로 보였다.
+    """
+    hit = None
+    for pr in ptr.bl_rna.properties:
+        if pr.identifier != attr:
+            continue
+        if not pr.is_readonly:
+            return pr
+        hit = hit or pr
+    if hit is None:
+        raise KeyError(attr)
+    return hit
+
+
 def _label_for(ptr, attr):
     try:
-        rna = ptr.bl_rna.properties[attr]
+        rna = _rna_prop(ptr, attr)
         nm = rna.name or attr
     except Exception:
         nm = attr
@@ -367,7 +386,7 @@ def _label_for(ptr, attr):
 def open_for(ptr, attr, label=None):
     """ptr.attr 에 넣을 글자를 입력 창에서 받는다. 성공하면 ""."""
     try:
-        rna = ptr.bl_rna.properties[attr]
+        rna = _rna_prop(ptr, attr)
     except Exception:
         return _tr("이 칸은 글자를 넣을 수 없습니다")
     if rna.type != 'STRING' or rna.is_readonly:
@@ -539,7 +558,7 @@ def _menu(self, context):
     if ptr is None or not attr:
         return
     try:
-        rna = ptr.bl_rna.properties[attr]
+        rna = _rna_prop(ptr, attr)
     except Exception:
         return
     if rna.type != 'STRING' or rna.is_readonly:
