@@ -2000,7 +2000,18 @@ def _draw_hair_shadow(lay, context, s):
             col.prop(sk, "default_value", text=tx)
     cn = EY.hsh_node("Clip")
     fn = EY.hsh_node("Face")
-    if cn is not None and fn is not None:
+    ron = EY.hsh_mat_value("RayOn")
+    if ron is not None:
+        # 화면에서 바로 판정하는 방식 (메시를 자르지 않음)
+        on = ron.default_value > 0.5
+        cb = fb.column(align=True)
+        cb.operator("fskr.hair_shadow_clip", depress=on,
+                    icon='CHECKBOX_HLT' if on else 'CHECKBOX_DEHLT')
+        r = cb.row(align=True)
+        r.active = on
+        r.prop(EY.hsh_mat_value("RayLen"), "default_value",
+               text=_tr("뒤에 닿는 거리"))
+    elif cn is not None and fn is not None:
         cb = fb.column(align=True)
         cb.prop(cn, "boolean", text=_tr("얼굴 위에서만 보이기"))
         r = cb.row(align=True)

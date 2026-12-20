@@ -6961,15 +6961,13 @@ def hsh_value(name):
 
 def hsh_material():
     mat = bpy.data.materials.get(HSH_MAT)
-    if mat is not None and mat.node_tree is not None and \
-            mat.node_tree.nodes.get("Color") is not None and \
-            mat.node_tree.nodes.get("FaceMask") is not None:
+    if mat is not None and not hsh_mat_outdated():
         return mat
     keep = {}
     if mat is None:
         mat = bpy.data.materials.new(HSH_MAT)
     elif mat.node_tree is not None:
-        for nm in ("Color", "Solid"):      # 사용자가 맞춘 값은 그대로
+        for nm in ("Color", "Solid", "RayOn", "RayLen"):   # 맞춘 값은 그대로
             n = mat.node_tree.nodes.get(nm)
             if n is not None:
                 v = n.outputs[0].default_value
@@ -7027,7 +7025,74 @@ def hsh_material():
     mix2.location = (300, 60)
     out.location = (500, 60)
     Lk.new(at.outputs["Fac"], mr.inputs[0])
-    Lk.new(mr.outputs[0], mix2.inputs[0])
+    fac = mr.outputs[0]
+    if hsh_ray_ok():
+        # 화면의 점마다, 보는 방향으로 그림자 바로 뒤에 무언가(얼굴) 있는지 확인.
+        # 뒤가 배경이면 그리지 않음 → 어느 각도에서 봐도 얼굴 위에만 남고,
+        # 메시를 자르는 게 아니라서 끊긴 자국이 없음
+        ron = N.new("ShaderNodeValue")
+        ron.name = ron.label = "RayOn"
+        ron.location = (-400, 620)
+        ron.outputs[0].default_value = 1.0
+        rln = N.new("ShaderNodeValue")
+        rln.name = rln.label = "RayLen"
+        rln.location = (-400, 520)
+        rln.outputs[0].default_value = 0.2
+        geo = N.new("ShaderNodeNewGeometry")
+        geo.location = (-400, 900)
+        ng_ = N.new("ShaderNodeVectorMath")
+        ng_.operation = 'SCALE'
+        ng_.inputs[3].default_value = -1.0
+        ng_.location = (-200, 800)
+        rc = N.new("ShaderNodeRaycast")
+        rc.name = "Ray"
+        rc.location = (0, 760)
+        rc.inputs["Length"].default_value = 1000.0
+        near = N.new("ShaderNodeMath")            # 닿은 곳이 충분히 가까운가
+        near.operation = 'LESS_THAN'
+        near.location = (200, 640)
+        hit = N.new("ShaderNodeMath")
+        hit.operation = 'MULTIPLY'
+        hit.location = (380, 700)
+        sw = N.new("ShaderNodeMix")               # RayOn 0 → 항상 1
+        sw.data_type = 'FLOAT'
+        sw.location = (560, 620)
+        mul = N.new("ShaderNodeMath")
+        mul.operation = 'MULTIPLY'
+        mul.location = (740, 420)
+        Lk.new(geo.outputs["Incoming"], ng_.inputs[0])
+        Lk.new(geo.outputs["Position"], rc.inputs["Position"])
+        Lk.new(ng_.outputs[0], rc.inputs["Direction"])
+        Lk.new(rc.outputs["Hit Distance"], near.inputs[0])
+        Lk.new(rln.outputs[0], near.inputs[1])
+        Lk.new(rc.outputs["Is Hit"], hit.inputs[0])
+        Lk.new(near.outputs[0], hit.inputs[1])
+        # '겹침 끄기'(한 겹만 그리기)는 깊이만 먼저 그리는 단계가 있는데, 그
+        # 단계에서는 Raycast 가 닿음 0 · 거리 0 을 돌려줌. 그대로 두면 전부
+        # 투명으로 판정되어 그림자가 통째로 사라지므로, 거리 0 은 '보임'으로 침
+        # (실제로 빗나간 경우의 거리는 광선 길이라 0 이 아님)
+        pre = N.new("ShaderNodeMath")
+        pre.operation = 'LESS_THAN'
+        pre.inputs[1].default_value = 1e-6
+        pre.location = (200, 880)
+        mx = N.new("ShaderNodeMath")
+        mx.operation = 'MAXIMUM'
+        mx.location = (470, 820)
+        Lk.new(rc.outputs["Hit Distance"], pre.inputs[0])
+        Lk.new(hit.outputs[0], mx.inputs[0])
+        Lk.new(pre.outputs[0], mx.inputs[1])
+        Lk.new(ron.outputs[0], sw.inputs[0])
+        sw.inputs[2].default_value = 1.0
+        Lk.new(mx.outputs[0], sw.inputs[3])
+        Lk.new(fac, mul.inputs[0])
+        Lk.new(sw.outputs[0], mul.inputs[1])
+        fac = mul.outputs[0]
+        mix2.location = (940, 60)
+        out.location = (1140, 60)
+        for nm, nd in (("RayOn", ron), ("RayLen", rln)):
+            if nm in keep:
+                nd.outputs[0].default_value = keep[nm]
+    Lk.new(fac, mix2.inputs[0])
     Lk.new(clr.outputs[0], mix2.inputs[1])
     Lk.new(mix.outputs[0], mix2.inputs[2])
     Lk.new(mix2.outputs[0], out.inputs["Surface"])
@@ -7036,6 +7101,22 @@ def hsh_material():
     if "Solid" in keep:
         sol.outputs[0].default_value = keep["Solid"]
     return mat
+
+
+def hsh_ray_ok():
+    """셰이더 Raycast 노드가 있는 블렌더인가 (없으면 메시를 잘라 숨기는 방식)."""
+    return hasattr(bpy.types, "ShaderNodeRaycast")
+
+
+def hsh_mat_outdated():
+    mat = bpy.data.materials.get(HSH_MAT)
+    if mat is None:
+        return False
+    nt = mat.node_tree
+    if nt is None or nt.nodes.get("Color") is None or \
+            nt.nodes.get("FaceMask") is None:
+        return True
+    return hsh_ray_ok() and nt.nodes.get("RayOn") is None
 
 
 def hsh_mat_value(name):
@@ -7283,7 +7364,8 @@ def hsh_node(name):
 
 def hsh_outdated():
     ng = bpy.data.node_groups.get(HSH_GROUP)
-    return ng is not None and ng.get("fskr_v", 1) != HSH_VER
+    return (ng is not None and ng.get("fskr_v", 1) != HSH_VER) or \
+        hsh_mat_outdated()
 
 
 def _hsh_guess_face(s, hairs):
@@ -7367,8 +7449,19 @@ def hsh_make(context, s, hairs):
         (h0.users_collection[0] if h0.users_collection
          else context.scene.collection).objects.link(sh)
     fresh = bpy.data.node_groups.get(HSH_GROUP) is None
+    mat0 = bpy.data.materials.get(HSH_MAT)
+    ray_new = hsh_ray_ok() and (mat0 is None or mat0.node_tree is None or
+                                mat0.node_tree.nodes.get("RayOn") is None)
     hsh_material()
     ng = _hsh_group()
+    if ray_new:
+        # 화면 기준으로 가리는 방식을 처음 켤 때: 메시를 자르는 예전 방식은 끔
+        ng.nodes["Clip"].boolean = False
+        arm0, bone0 = _hsh_head(s, hairs[0])
+        if arm0 is not None:
+            hsh_mat_value("RayLen").default_value = \
+                arm0.data.bones[bone0].length * \
+                arm0.matrix_world.to_scale()[2] * 0.3
     fo = ng.nodes["Face"]
     if fo.inputs[0].default_value is None:
         fo.inputs[0].default_value = _hsh_guess_face(
@@ -7462,6 +7555,23 @@ class FSKR_OT_hair_shadow(bpy.types.Operator):
         context.view_layer.update()
         self.report({'INFO'}, _tr("앞머리 그림자: %d개 메시")
                     % len(hsh_sources()))
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+class FSKR_OT_hair_shadow_clip(bpy.types.Operator):
+    bl_idname = "fskr.hair_shadow_clip"
+    bl_label = "얼굴 위에서만 보이기"
+    bl_description = ("그림자 바로 뒤에 얼굴(이나 다른 메시)이 있는 곳에만 "
+                      "그림자를 그립니다. 뒤가 배경이면 그리지 않습니다. "
+                      "보는 각도마다 화면에서 바로 판정합니다")
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    def execute(self, context):
+        v = hsh_mat_value("RayOn")
+        if v is None:
+            return {'CANCELLED'}
+        v.default_value = 0.0 if v.default_value > 0.5 else 1.0
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -9034,6 +9144,7 @@ eye_classes = (
     FSKR_OT_head_flatten_cam, FSKR_OT_head_flatten_box,
     FSKR_OT_head_flatten_apply,
     FSKR_OT_hair_shadow, FSKR_OT_hair_shadow_axis, FSKR_OT_hair_shadow_remove,
+    FSKR_OT_hair_shadow_clip,
     FSKR_OT_head_flatten_remove, FSKR_OT_eye_add, FSKR_OT_eye_remove, FSKR_OT_eye_build,
     FSKR_OT_eye_layer_add, FSKR_OT_eye_layer_remove,
     FSKR_OT_eye_layer_duplicate, FSKR_OT_eye_pivot_recenter,

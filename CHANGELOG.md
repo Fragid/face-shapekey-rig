@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.257
+
+### Changed
+- Bangs Shadow: "Show Only on the Face" is now decided per pixel in the
+  shadow material (Raycast shader node along the view direction) instead of
+  cutting the shadow mesh along the face's front axis. The shadow is drawn
+  only where a mesh is right behind it within "Reach Behind", so it is right
+  from every view angle and no longer leaves a ragged cut where hair hangs
+  past the cheek. No per-frame mesh ray casting, so it is also lighter.
+  Blender builds without the Raycast shader node keep the mesh-cut method.
+
 ## v1.0.256
 
 ### Fixed
