@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.258
+
+### Added
+- Bangs Shadow: "Different Shadow Color on Parts". A multiply shadow tints
+  white eye parts with the shadow's own color (pink shadow -> pink eye
+  whites). Canvas materials now detect whether a pixel lies inside the hair
+  shadow (Raycast shader node from the un-offset position toward the camera)
+  and pre-correct their color, so parts receive "Part Shadow Color" (grey by
+  default) while skin keeps the main shadow color. The shadow color now lives
+  in a shader group shared by the shadow and canvas materials.
+
 ## v1.0.257
 
 ### Changed

@@ -2031,6 +2031,15 @@ def _draw_hair_shadow(lay, context, s):
     if c is not None:
         r = fb.row(align=True)
         r.prop(c, "default_value", text=_tr("그림자 색"))
+    pcn = EY.hsh_shared_node("PartColor")
+    pon = EY.hsh_shared_node("PartOn")
+    if pcn is not None and pon is not None and EY.hsh_ray_ok():
+        pb_ = fb.column(align=True)
+        pb_.prop(pon.outputs[0], "default_value", slider=True,
+                 text=_tr("파츠에는 다른 그림자 색 (눈 흰자 등)"))
+        r = pb_.row(align=True)
+        r.active = pon.outputs[0].default_value > 0.0
+        r.prop(pcn.outputs[0], "default_value", text=_tr("파츠 그림자 색"))
     sv = EY.hsh_mat_value("Solid")
     if sv is not None:
         r = fb.row(align=True)

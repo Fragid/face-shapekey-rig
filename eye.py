@@ -6959,6 +6959,218 @@ def hsh_value(name):
     return n.outputs[0] if n is not None else None
 
 
+HSH_SHARED = "FSKR_HairShadowShared"
+HSH_OFS = "FSKR_HairShadowOfs"
+HSH_COMP = "FSKR_HshComp"
+
+
+def hsh_shared(create=True):
+    """그림자 머티리얼과 캔버스(파츠) 머티리얼이 같이 쓰는 셰이더 그룹.
+    출력 Color = 그림자 색. 출력 Comp = 파츠가 자기 색에 미리 곱해 둘 보정색:
+    그림자 안이면 (파츠 그림자 색 ÷ 그림자 색), 밖이면 흰색. 그 위에 그림자가
+    곱해지면 파츠에는 '파츠 그림자 색'만 남음 → 흰자는 회색, 피부는 분홍."""
+    ng = bpy.data.node_groups.get(HSH_SHARED)
+    if ng is not None and ng.nodes.get("PartColor") is not None:
+        return ng
+    if not create:
+        return None
+    if ng is None:
+        ng = bpy.data.node_groups.new(HSH_SHARED, 'ShaderNodeTree')
+    ng.nodes.clear()
+    ng.interface.clear()
+    ng.interface.new_socket("Color", in_out='OUTPUT',
+                            socket_type='NodeSocketColor')
+    ng.interface.new_socket("Comp", in_out='OUTPUT',
+                            socket_type='NodeSocketColor')
+    N, Lk = ng.nodes, ng.links
+    col = N.new("ShaderNodeRGB")
+    col.name = col.label = "Color"
+    col.location = (-600, 200)
+    col.outputs[0].default_value = (0.86, 0.62, 0.62, 1.0)
+    pc = N.new("ShaderNodeRGB")
+    pc.name = pc.label = "PartColor"
+    pc.location = (-600, 0)
+    pc.outputs[0].default_value = (0.72, 0.72, 0.76, 1.0)
+    pon = N.new("ShaderNodeValue")
+    pon.name = pon.label = "PartOn"
+    pon.location = (-600, -200)
+    pon.outputs[0].default_value = 1.0
+    go = N.new("NodeGroupOutput")
+    go.location = (600, 0)
+    Lk.new(col.outputs[0], go.inputs["Color"])
+    if not hsh_ray_ok():
+        white = N.new("ShaderNodeRGB")
+        white.outputs[0].default_value = (1, 1, 1, 1)
+        Lk.new(white.outputs[0], go.inputs["Comp"])
+        return ng
+    # 이 점이 그림자 안인가: 그림자 = 머리카락을 (옆·뒤·아래)로 민 것이므로,
+    # 이 점을 거꾸로 민 자리에서 카메라 쪽으로 쏴서 머리카락에 닿으면 그림자 안.
+    # 거꾸로 민 자리 = HSH_OFS 엠프티(회전 없음, 위치 = 민 벡터) 기준 좌표
+    tc = N.new("ShaderNodeTexCoord")
+    tc.name = "Ofs"
+    tc.location = (-600, -400)
+    geo = N.new("ShaderNodeNewGeometry")
+    geo.location = (-600, -700)
+    rc = N.new("ShaderNodeRaycast")
+    rc.name = "Ray"
+    rc.location = (-380, -500)
+    ln = N.new("ShaderNodeValue")
+    ln.name = ln.label = "PartLen"
+    ln.location = (-600, -300)
+    ln.outputs[0].default_value = 0.6
+    Lk.new(tc.outputs["Object"], rc.inputs["Position"])
+    Lk.new(geo.outputs["Incoming"], rc.inputs["Direction"])
+    Lk.new(ln.outputs[0], rc.inputs["Length"])
+    mk = N.new("ShaderNodeMath")
+    mk.operation = 'MULTIPLY'
+    mk.location = (-180, -400)
+    Lk.new(rc.outputs["Is Hit"], mk.inputs[0])
+    Lk.new(pon.outputs[0], mk.inputs[1])
+    dv = N.new("ShaderNodeMix")
+    dv.data_type = 'RGBA'
+    dv.blend_type = 'DIVIDE'
+    dv.location = (-180, 0)
+    da = [i for i in dv.inputs if i.enabled and i.type == 'RGBA']
+    [i for i in dv.inputs if i.enabled and i.type == 'VALUE'][0] \
+        .default_value = 1.0
+    Lk.new(pc.outputs[0], da[0])
+    Lk.new(col.outputs[0], da[1])
+    mx = N.new("ShaderNodeMix")
+    mx.data_type = 'RGBA'
+    mx.location = (200, -100)
+    ma = [i for i in mx.inputs if i.enabled and i.type == 'RGBA']
+    ma[0].default_value = (1, 1, 1, 1)
+    Lk.new([o for o in dv.outputs if o.enabled][0], ma[1])
+    Lk.new(mk.outputs[0],
+           [i for i in mx.inputs if i.enabled and i.type == 'VALUE'][0])
+    Lk.new([o for o in mx.outputs if o.enabled][0], go.inputs["Comp"])
+    return ng
+
+
+def hsh_shared_node(name):
+    ng = bpy.data.node_groups.get(HSH_SHARED)
+    return ng.nodes.get(name) if ng is not None else None
+
+
+def hsh_offset_empty(context, sh):
+    """회전 없는 엠프티. 위치 = 그림자를 민 벡터(월드) — 머리가 돌면 같이 돎."""
+    gn = bpy.data.node_groups.get(HSH_GROUP)
+    shg = hsh_shared()
+    e = bpy.data.objects.get(HSH_OFS)
+    if e is None:
+        e = bpy.data.objects.new(HSH_OFS, None)
+        (sh.users_collection[0] if sh.users_collection
+         else context.scene.collection).objects.link(e)
+    e.empty_display_size = 0.0001
+    e.hide_select = True
+    e.hide_render = False
+    e.rotation_euler = (0.0, 0.0, 0.0)
+    e.scale = (1.0, 1.0, 1.0)
+    try:
+        e.driver_remove("location")
+    except Exception:
+        pass
+    rows = ("(1-2*(y*y+z*z))*s + 2*(x*y-w*z)*b - 2*(x*z+w*y)*d",
+            "2*(x*y+w*z)*s + (1-2*(x*x+z*z))*b - 2*(y*z-w*x)*d",
+            "2*(x*z-w*y)*s + 2*(y*z+w*x)*b - (1-2*(x*x+y*y))*d")
+    for i, ex in enumerate(rows):
+        fc = e.driver_add("location", i)
+        d = fc.driver
+        d.type = 'SCRIPTED'
+        for v in list(d.variables):
+            d.variables.remove(v)
+        for vn, tt in (("w", 'ROT_W'), ("x", 'ROT_X'), ("y", 'ROT_Y'),
+                       ("z", 'ROT_Z')):
+            v = d.variables.new()
+            v.name = vn
+            v.type = 'TRANSFORMS'
+            t = v.targets[0]
+            t.id = sh
+            t.transform_type = tt
+            t.rotation_mode = 'QUATERNION'
+            t.transform_space = 'WORLD_SPACE'
+        for vn, nm in (("s", "Side"), ("b", "Back"), ("d", "Down")):
+            v = d.variables.new()
+            v.name = vn
+            v.type = 'SINGLE_PROP'
+            t = v.targets[0]
+            t.id_type = 'NODETREE'
+            t.id = gn
+            t.data_path = 'nodes["%s"].outputs[0].default_value' % nm
+        d.expression = ex
+    tc = shg.nodes.get("Ofs")
+    if tc is not None:
+        tc.object = e
+    return e
+
+
+def _hsh_canvas_mats():
+    return [m for m in bpy.data.materials
+            if m.name.startswith(_MAT_PREFIX)
+            and not m.name.endswith(_OVER_SUFFIX) and m.node_tree is not None]
+
+
+def hsh_patch_canvas(mat):
+    """캔버스 머티리얼의 최종 색에 보정색(Comp)을 곱함. 이미 돼 있으면 그대로."""
+    nt = mat.node_tree
+    if nt.nodes.get(HSH_COMP) is not None:
+        return False
+    shg = hsh_shared(create=False)
+    if shg is None:
+        return False
+    em = None
+    for n in nt.nodes:
+        if n.type == 'EMISSION' and n.inputs[0].is_linked and \
+                any(l.to_node.type == 'MIX_SHADER' for l in n.outputs[0].links):
+            em = n
+            break
+    if em is None:
+        return False
+    src = em.inputs[0].links[0].from_socket
+    g = nt.nodes.new("ShaderNodeGroup")
+    g.name = HSH_COMP
+    g.node_tree = shg
+    g.location = (em.location.x - 380, em.location.y - 260)
+    mu = nt.nodes.new("ShaderNodeMix")
+    mu.name = HSH_COMP + "_Mul"
+    mu.data_type = 'RGBA'
+    mu.blend_type = 'MULTIPLY'
+    mu.location = (em.location.x - 190, em.location.y - 120)
+    ab = [i for i in mu.inputs if i.enabled and i.type == 'RGBA']
+    [i for i in mu.inputs if i.enabled and i.type == 'VALUE'][0] \
+        .default_value = 1.0
+    nt.links.new(src, ab[0])
+    nt.links.new(g.outputs["Comp"], ab[1])
+    nt.links.new([o for o in mu.outputs if o.enabled][0], em.inputs[0])
+    return True
+
+
+def hsh_unpatch_canvas(mat):
+    nt = mat.node_tree
+    mu = nt.nodes.get(HSH_COMP + "_Mul")
+    g = nt.nodes.get(HSH_COMP)
+    if mu is not None:
+        ab = [i for i in mu.inputs if i.enabled and i.type == 'RGBA']
+        outs = [l.to_socket for o in mu.outputs for l in o.links]
+        if ab and ab[0].is_linked:
+            src = ab[0].links[0].from_socket
+            for t in outs:
+                nt.links.new(src, t)
+        nt.nodes.remove(mu)
+    if g is not None:
+        nt.nodes.remove(g)
+
+
+def hsh_patch_all():
+    if hsh_object() is None or hsh_shared(create=False) is None:
+        return
+    for m in _hsh_canvas_mats():
+        try:
+            hsh_patch_canvas(m)
+        except Exception as e:
+            print("FSKR hair shadow canvas:", m.name, e)
+
+
 def hsh_material():
     mat = bpy.data.materials.get(HSH_MAT)
     if mat is not None and not hsh_mat_outdated():
@@ -6988,10 +7200,14 @@ def hsh_material():
         except Exception:
             pass
     N, Lk = nt.nodes, nt.links
-    col = N.new("ShaderNodeRGB")
-    col.name = col.label = "Color"
+    # 그림자 색은 캔버스 머티리얼과 같이 쓰는 그룹 안에 둠
+    shg = hsh_shared()
+    if "Color" in keep:
+        shg.nodes["Color"].outputs[0].default_value = keep.pop("Color")
+    col = N.new("ShaderNodeGroup")
+    col.name = "Shared"
+    col.node_tree = shg
     col.location = (-400, 0)
-    col.outputs[0].default_value = (0.86, 0.62, 0.62, 1.0)
     sol = N.new("ShaderNodeValue")
     sol.name = sol.label = "Solid"
     sol.location = (-400, 200)
@@ -7096,8 +7312,6 @@ def hsh_material():
     Lk.new(clr.outputs[0], mix2.inputs[1])
     Lk.new(mix.outputs[0], mix2.inputs[2])
     Lk.new(mix2.outputs[0], out.inputs["Surface"])
-    if "Color" in keep:
-        col.outputs[0].default_value = keep["Color"]
     if "Solid" in keep:
         sol.outputs[0].default_value = keep["Solid"]
     return mat
@@ -7113,7 +7327,7 @@ def hsh_mat_outdated():
     if mat is None:
         return False
     nt = mat.node_tree
-    if nt is None or nt.nodes.get("Color") is None or \
+    if nt is None or nt.nodes.get("Shared") is None or \
             nt.nodes.get("FaceMask") is None:
         return True
     return hsh_ray_ok() and nt.nodes.get("RayOn") is None
@@ -7123,6 +7337,8 @@ def hsh_mat_value(name):
     mat = bpy.data.materials.get(HSH_MAT)
     n = mat.node_tree.nodes.get(name) if mat is not None and \
         mat.node_tree is not None else None
+    if n is None or n.type == 'GROUP':
+        n = hsh_shared_node(name)
     return n.outputs[0] if n is not None else None
 
 
@@ -7365,7 +7581,8 @@ def hsh_node(name):
 def hsh_outdated():
     ng = bpy.data.node_groups.get(HSH_GROUP)
     return (ng is not None and ng.get("fskr_v", 1) != HSH_VER) or \
-        hsh_mat_outdated()
+        hsh_mat_outdated() or \
+        (hsh_object() is not None and bpy.data.objects.get(HSH_OFS) is None)
 
 
 def _hsh_guess_face(s, hairs):
@@ -7493,6 +7710,12 @@ def hsh_make(context, s, hairs):
         sh.visible_shadow = False
     except Exception:
         pass
+    # 파츠(눈 흰자 등)에는 다른 그림자 색: 캔버스 머티리얼이 스스로 보정
+    hsh_offset_empty(context, sh)
+    if ray_new and hsh_shared_node("PartLen") is not None:
+        hsh_shared_node("PartLen").outputs[0].default_value = \
+            hsh_mat_value("RayLen").default_value
+    hsh_patch_all()
     sh.update_tag()
     return sh
 
@@ -7623,14 +7846,35 @@ class FSKR_OT_hair_shadow_remove(bpy.types.Operator):
             else:
                 sh.update_tag()
         if hsh_object() is None and not hsh_old_objects():
+            for m in _hsh_canvas_mats():
+                hsh_unpatch_canvas(m)
+            e = bpy.data.objects.get(HSH_OFS)
+            if e is not None:
+                bpy.data.objects.remove(e)
             ng = bpy.data.node_groups.get(HSH_GROUP)
             if ng is not None:
                 bpy.data.node_groups.remove(ng)
             mat = bpy.data.materials.get(HSH_MAT)
             if mat is not None and mat.users == 0:
                 bpy.data.materials.remove(mat)
+            shg = bpy.data.node_groups.get(HSH_SHARED)
+            if shg is not None and shg.users == 0:
+                bpy.data.node_groups.remove(shg)
         _redraw_ui(context)
         return {'FINISHED'}
+
+
+_eye_mat_plain = _eye_mat
+
+
+def _eye_mat(*a, **k):
+    """캔버스 머티리얼을 다시 만들면 노드가 비워지므로 그림자 보정을 다시 넣음."""
+    r = _eye_mat_plain(*a, **k)
+    try:
+        hsh_patch_all()
+    except Exception as e:
+        print("FSKR hair shadow canvas:", e)
+    return r
 
 
 def _canvas_cur(s):
