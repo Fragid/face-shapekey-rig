@@ -6979,7 +6979,7 @@ def hsh_shared(create=True):
     if ng is None:
         ng = bpy.data.node_groups.new(HSH_SHARED, 'ShaderNodeTree')
     else:
-        for nm in ("Color", "PartColor", "PartOn", "PartLen", "Sat"):  # 값 유지
+        for nm in ("Color", "PartOn", "PartLen", "Opacity"):   # 맞춘 값 유지
             n = ng.nodes.get(nm)
             if n is not None:
                 v = n.outputs[0].default_value
@@ -7015,7 +7015,30 @@ def hsh_shared(create=True):
     pon.outputs[0].default_value = 1.0
     go = N.new("NodeGroupOutput")
     go.location = (600, 0)
-    Lk.new(col.outputs[0], go.inputs["Color"])
+    # 불투명도: 실제로 곱해지는 색 = 흰색 ↔ 그림자 색 사이
+    opa = N.new("ShaderNodeValue")
+    opa.name = opa.label = "Opacity"
+    opa.location = (-600, 400)
+    opa.outputs[0].default_value = 1.0
+    eff = N.new("ShaderNodeMix")
+    eff.data_type = 'RGBA'
+    eff.location = (-380, 300)
+    ea_ = [i for i in eff.inputs if i.enabled and i.type == 'RGBA']
+    ea_[0].default_value = (1, 1, 1, 1)
+    Lk.new(col.outputs[0], ea_[1])
+    Lk.new(opa.outputs[0],
+           [i for i in eff.inputs if i.enabled and i.type == 'VALUE'][0])
+    eff_out = [o for o in eff.outputs if o.enabled][0]
+    Lk.new(eff_out, go.inputs["Color"])
+    # 파츠(흰자 등)에 지는 그림자 색 = 그림자 색과 같은 밝기의 회색 (자동)
+    bw = N.new("ShaderNodeRGBToBW")
+    bw.location = (-380, 80)
+    Lk.new(eff_out, bw.inputs[0])
+    pgray = N.new("ShaderNodeCombineColor")
+    pgray.location = (-200, 80)
+    for i_ in range(3):
+        Lk.new(bw.outputs[0], pgray.inputs[i_])
+    pc.location = (-600, -1600)          # (예전 직접 고르던 색: 쓰지 않음)
     if not hsh_ray_ok():
         white = N.new("ShaderNodeRGB")
         white.outputs[0].default_value = (1, 1, 1, 1)
@@ -7090,10 +7113,15 @@ def hsh_shared(create=True):
     mr.inputs[3].default_value = 1.0
     mr.inputs[4].default_value = 0.0
     Lk.new(gi.outputs["Base"], hsv.inputs[0])
-    Lk.new(sat.outputs[0], lo.inputs[0])
+    smin = N.new("ShaderNodeMath")            # 0 으로 내려도 계산이 깨지지 않게
+    smin.operation = 'MAXIMUM'
+    smin.inputs[1].default_value = 0.001
+    smin.location = (-600, -1500)
+    Lk.new(sat.outputs[0], smin.inputs[0])
+    Lk.new(smin.outputs[0], lo.inputs[0])
     Lk.new(hsv.outputs[1], mr.inputs[0])
     Lk.new(lo.outputs[0], mr.inputs[1])
-    Lk.new(sat.outputs[0], mr.inputs[2])
+    Lk.new(smin.outputs[0], mr.inputs[2])
     mk = N.new("ShaderNodeMath")
     mk.operation = 'MULTIPLY'
     mk.location = (0, -500)
@@ -7106,8 +7134,8 @@ def hsh_shared(create=True):
     da = [i for i in dv.inputs if i.enabled and i.type == 'RGBA']
     [i for i in dv.inputs if i.enabled and i.type == 'VALUE'][0] \
         .default_value = 1.0
-    Lk.new(pc.outputs[0], da[0])
-    Lk.new(col.outputs[0], da[1])
+    Lk.new(pgray.outputs[0], da[0])
+    Lk.new(eff_out, da[1])
     mx = N.new("ShaderNodeMix")
     mx.data_type = 'RGBA'
     mx.location = (200, -100)
@@ -7130,6 +7158,8 @@ def hsh_shared_outdated():
     if ng is None:
         return False
     if ng.nodes.get("PartColor") is None:
+        return True
+    if ng.nodes.get("Opacity") is None:
         return True
     return hsh_ray_ok() and (ng.nodes.get("Tilt") is None or
                              ng.nodes.get("Sat") is None)

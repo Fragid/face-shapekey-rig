@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.263
+
+### Changed
+- Bangs Shadow: the color options are reduced to "Shadow Color" and
+  "Opacity". The grey shadow on colorless parts (eye whites) is now derived
+  automatically from the shadow color's brightness, so there is no separate
+  part color to pick. The remaining switches moved under a collapsed
+  "Advanced" row.
+
 ## v1.0.262
 
 ### Added

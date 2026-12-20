@@ -131,6 +131,8 @@ def _canvas_set(self, v):
 
 EY.FSKR_Settings.__annotations__["canvas_uid"] = bpy.props.StringProperty(
     default="")
+EY.FSKR_Settings.__annotations__["show_hshadow_adv"] = bpy.props.BoolProperty(
+    name="고급", default=False)
 EY.FSKR_Settings.__annotations__["show_hshadow"] = bpy.props.BoolProperty(
     name="앞머리 그림자", default=False)
 EY.FSKR_Settings.__annotations__["show_flatten"] = bpy.props.BoolProperty(
@@ -2045,25 +2047,30 @@ def _draw_hair_shadow(lay, context, s):
     if c is not None:
         r = fb.row(align=True)
         r.prop(c, "default_value", text=_tr("그림자 색"))
-    pcn = EY.hsh_shared_node("PartColor")
-    pon = EY.hsh_shared_node("PartOn")
-    if pcn is not None and pon is not None and EY.hsh_ray_ok():
-        pb_ = fb.column(align=True)
-        pb_.prop(pon.outputs[0], "default_value", slider=True,
-                 text=_tr("파츠에는 다른 그림자 색 (눈 흰자 등)"))
-        r = pb_.row(align=True)
-        r.active = pon.outputs[0].default_value > 0.0
-        r.prop(pcn.outputs[0], "default_value", text=_tr("파츠 그림자 색"))
+    opn = EY.hsh_shared_node("Opacity")
+    if opn is not None:
+        fb.prop(opn.outputs[0], "default_value", slider=True,
+                text=_tr("불투명도"))
+    # 나머지는 평소엔 건드릴 일이 없어 접어 둠
+    ar = fb.row(align=True)
+    ar.prop(s, "show_hshadow_adv", emboss=False,
+            icon='TRIA_DOWN' if s.show_hshadow_adv else 'TRIA_RIGHT')
+    if s.show_hshadow_adv:
+        ab_ = fb.box().column(align=True)
+        pon = EY.hsh_shared_node("PartOn")
         stn = EY.hsh_shared_node("Sat")
-        if stn is not None:
-            r = pb_.row(align=True)
-            r.active = pon.outputs[0].default_value > 0.0
-            r.prop(stn.outputs[0], "default_value", slider=True,
-                   text=_tr("이 채도보다 옅은 파츠에만"))
-    sv = EY.hsh_mat_value("Solid")
-    if sv is not None:
-        r = fb.row(align=True)
-        r.prop(sv, "default_value", text=_tr("단색으로 덮기"), slider=True)
+        if pon is not None and EY.hsh_ray_ok():
+            ab_.prop(pon.outputs[0], "default_value", slider=True,
+                     text=_tr("흰자 등 무채색 파츠엔 회색 그림자"))
+            if stn is not None:
+                r = ab_.row(align=True)
+                r.active = pon.outputs[0].default_value > 0.0
+                r.prop(stn.outputs[0], "default_value", slider=True,
+                       text=_tr("무채색으로 보는 채도 기준"))
+        sv = EY.hsh_mat_value("Solid")
+        if sv is not None:
+            ab_.prop(sv, "default_value", text=_tr("단색으로 덮기"),
+                     slider=True)
     r = fb.row(align=True)
     r.label(text=_tr("앞 방향"))
     cur = sh.get("fskr_axis", '-Y')
