@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.256
+
+### Fixed
+- Bangs Shadow: "Show Only on the Face" made posing and playback very slow.
+  The face mesh was copied and its ray-cast structure rebuilt for every hair
+  mesh on every frame, and the whole shadow was subdivided. Rays are now
+  moved into the face's own space so the face mesh is used as-is, and only
+  the faces straddling the face's edge are subdivided.
+
+### Added
+- Bangs Shadow: "Edge Precision" (0-3) to trade edge smoothness for speed.
+
 ## v1.0.255
 
 ### Added

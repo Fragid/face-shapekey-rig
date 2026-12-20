@@ -6915,7 +6915,7 @@ HSH_GROUP = "FSKR_HairShadow"
 HSH_MOD = "FSKR_HairShadow"
 HSH_MAT = "FSKR_HairShadow"
 HSH_OBJ = "FSKR_HairShadow"
-HSH_VER = 3
+HSH_VER = 5
 HSH_VALUES = ("Down", "Side", "Back")
 
 
@@ -7064,6 +7064,9 @@ def _hsh_group():
         n = ng.nodes.get("Clip")
         if n is not None:
             keep["Clip"] = n.boolean
+        n = ng.nodes.get("Subdiv")
+        if n is not None:
+            keep["Subdiv"] = n.integer
     ng["fskr_v"] = HSH_VER
     ng.nodes.clear()
     ng.interface.clear()
@@ -7108,32 +7111,33 @@ def _hsh_group():
     Lk.new(vals["Side"].outputs[0], cmb.inputs[0])
     Lk.new(vals["Back"].outputs[0], cmb.inputs[1])
     Lk.new(neg.outputs[0], cmb.inputs[2])
-    # 잘게 나눔: 얼굴 가장자리에서 그림자가 끊기는 선이 매끈하도록
-    sd = N.new("GeometryNodeSubdivideMesh")
-    sd.location = (-320, 0)
-    sd.inputs["Level"].default_value = 2
-    Lk.new(oi.outputs["Geometry"], sd.inputs[0])
-    Lk.new(sd.outputs[0], sp.inputs["Geometry"])
+    Lk.new(oi.outputs["Geometry"], sp.inputs["Geometry"])
     Lk.new(cmb.outputs[0], sp.inputs["Offset"])
     # 얼굴 위에서만: 각 점에서 얼굴 뒤쪽(+Y)으로 쏴서 얼굴 메시에 닿는 점만 남김
     fo = N.new("GeometryNodeObjectInfo")
     fo.name = fo.label = "Face"
     fo.location = (-320, 420)
-    fo.transform_space = 'RELATIVE'
+    # ORIGINAL: 얼굴 메시를 복사·변환하지 않고 그대로 씀. RELATIVE 로 받으면
+    # 모디파이어마다 변환된 사본이 생겨 광선용 가속 구조를 매번 다시 지음
+    # (머리카락 10개면 프레임마다 20번) → 대신 광선 쪽을 얼굴 좌표로 옮김
+    fo.transform_space = 'ORIGINAL'
+    so = N.new("GeometryNodeSelfObject")
+    so.location = (-700, 760)
+    si = N.new("GeometryNodeObjectInfo")
+    si.transform_space = 'ORIGINAL'
+    si.location = (-500, 760)
+    inv = N.new("FunctionNodeInvertMatrix")
+    inv.location = (-320, 880)
+    mm = N.new("FunctionNodeMatrixMultiply")     # 그림자 로컬 → 얼굴 로컬
+    mm.location = (-120, 880)
+    Lk.new(so.outputs[0], si.inputs[0])
+    Lk.new(fo.outputs["Transform"], inv.inputs[0])
+    Lk.new(inv.outputs[0], mm.inputs[0])
+    Lk.new(si.outputs["Transform"], mm.inputs[1])
     clip = N.new("FunctionNodeInputBool")
     clip.name = clip.label = "Clip"
     clip.boolean = True
     clip.location = (-320, 560)
-    pos = N.new("GeometryNodeInputPosition")
-    pos.location = (-320, 240)
-    st0 = N.new("ShaderNodeVectorMath")
-    st0.operation = 'ADD'
-    st0.inputs[1].default_value = (0.0, -100.0, 0.0)
-    st0.location = (-120, 240)
-    rc = N.new("GeometryNodeRaycast")
-    rc.location = (80, 420)
-    rc.inputs["Ray Direction"].default_value = (0.0, 1.0, 0.0)
-    rc.inputs["Ray Length"].default_value = 200.0
     ds = N.new("GeometryNodeAttributeDomainSize")
     ds.location = (-120, 560)
     emp = N.new("FunctionNodeCompare")
@@ -7143,35 +7147,9 @@ def _hsh_group():
     off = N.new("FunctionNodeBooleanMath")
     off.operation = 'NOT'
     off.location = (80, 760)
-    or1 = N.new("FunctionNodeBooleanMath")
+    or1 = N.new("FunctionNodeBooleanMath")      # 자르지 않는 경우
     or1.operation = 'OR'
     or1.location = (280, 620)
-    or2 = N.new("FunctionNodeBooleanMath")
-    or2.operation = 'OR'
-    or2.location = (460, 520)
-    fl = N.new("ShaderNodeMath")              # bool → 0/1
-    fl.operation = 'MULTIPLY'
-    fl.inputs[1].default_value = 1.0
-    fl.location = (640, 520)
-    sa = N.new("GeometryNodeStoreNamedAttribute")
-    sa.data_type = 'FLOAT'
-    sa.domain = 'POINT'
-    sa.location = (820, 200)
-    sa.inputs["Name"].default_value = "fskr_face"
-    na = N.new("GeometryNodeInputNamedAttribute")
-    na.data_type = 'FLOAT'
-    na.inputs["Name"].default_value = "fskr_face"
-    na.location = (820, 420)
-    lt = N.new("FunctionNodeCompare")
-    lt.data_type = 'FLOAT'
-    lt.operation = 'LESS_THAN'
-    lt.location = (1000, 420)
-    dg = N.new("GeometryNodeDeleteGeometry")   # 전부 빗나간 면만 지움
-    dg.domain = 'FACE'
-    dg.location = (1180, 200)
-    Lk.new(fo.outputs["Geometry"], rc.inputs["Target Geometry"])
-    Lk.new(pos.outputs[0], st0.inputs[0])
-    Lk.new(st0.outputs[0], rc.inputs["Source Position"])
     Lk.new(fo.outputs["Geometry"], ds.inputs[0])
     ea, eb = [i for i in emp.inputs if i.enabled][:2]   # 버전마다 소켓 수가 다름
     Lk.new(ds.outputs["Point Count"], ea)
@@ -7179,22 +7157,109 @@ def _hsh_group():
     Lk.new(clip.outputs[0], off.inputs[0])
     Lk.new(emp.outputs[0], or1.inputs[0])
     Lk.new(off.outputs[0], or1.inputs[1])
-    Lk.new(rc.outputs["Is Hit"], or2.inputs[0])
-    Lk.new(or1.outputs[0], or2.inputs[1])
-    Lk.new(or2.outputs[0], fl.inputs[0])
-    Lk.new(sp.outputs[0], sa.inputs["Geometry"])
-    Lk.new(fl.outputs[0], sa.inputs["Value"])
-    Lk.new(sa.outputs[0], dg.inputs["Geometry"])
-    la, lb = [i for i in lt.inputs if i.enabled][:2]
-    lb.default_value = 0.001
-    Lk.new(na.outputs[0], la)
-    Lk.new(lt.outputs[0], dg.inputs["Selection"])
-    sm.location = (1380, 0)
+
+    def face_avg(x, y, op, thr):
+        """면마다 fskr_face 평균을 thr 와 비교 (면 영역에서 평가됨)."""
+        na = N.new("GeometryNodeInputNamedAttribute")
+        na.data_type = 'FLOAT'
+        na.inputs["Name"].default_value = "fskr_face"
+        na.location = (x, y)
+        c = N.new("FunctionNodeCompare")
+        c.data_type = 'FLOAT'
+        c.operation = op
+        c.location = (x + 180, y)
+        ca, cb = [i for i in c.inputs if i.enabled][:2]
+        cb.default_value = thr
+        Lk.new(na.outputs[0], ca)
+        return c.outputs[0]
+
+    def mask(geo, x):
+        """점마다 얼굴에 닿는지 재서 fskr_face 에 적고, 전부 빗나간 면은 지움."""
+        pos = N.new("GeometryNodeInputPosition")
+        pos.location = (x, 240)
+        ends = []
+        for i, dy in enumerate((-100.0, 100.0)):     # 앞쪽 멀리 → 뒤쪽 멀리
+            ad = N.new("ShaderNodeVectorMath")
+            ad.operation = 'ADD'
+            ad.inputs[1].default_value = (0.0, dy, 0.0)
+            ad.location = (x + 120, 240 - 160 * i)
+            tp = N.new("FunctionNodeTransformPoint")
+            tp.location = (x + 240, 240 - 160 * i)
+            Lk.new(pos.outputs[0], ad.inputs[0])
+            Lk.new(ad.outputs[0], tp.inputs[0])
+            Lk.new(mm.outputs[0], tp.inputs[1])
+            ends.append(tp.outputs[0])
+        st0 = N.new("ShaderNodeVectorMath")          # 방향 = 끝 - 시작
+        st0.operation = 'SUBTRACT'
+        st0.location = (x + 300, 60)
+        ln = N.new("ShaderNodeVectorMath")
+        ln.operation = 'LENGTH'
+        ln.location = (x + 300, -80)
+        Lk.new(ends[1], st0.inputs[0])
+        Lk.new(ends[0], st0.inputs[1])
+        Lk.new(st0.outputs[0], ln.inputs[0])
+        rc = N.new("GeometryNodeRaycast")
+        rc.location = (x + 360, 420)
+        Lk.new(st0.outputs[0], rc.inputs["Ray Direction"])
+        Lk.new(ln.outputs["Value"], rc.inputs["Ray Length"])
+        or2 = N.new("FunctionNodeBooleanMath")
+        or2.operation = 'OR'
+        or2.location = (x + 540, 520)
+        fl = N.new("ShaderNodeMath")              # bool → 0/1
+        fl.operation = 'MULTIPLY'
+        fl.inputs[1].default_value = 1.0
+        fl.location = (x + 700, 520)
+        sa = N.new("GeometryNodeStoreNamedAttribute")
+        sa.data_type = 'FLOAT'
+        sa.domain = 'POINT'
+        sa.location = (x + 860, 200)
+        sa.inputs["Name"].default_value = "fskr_face"
+        dg = N.new("GeometryNodeDeleteGeometry")
+        dg.domain = 'FACE'
+        dg.location = (x + 1400, 200)
+        Lk.new(fo.outputs["Geometry"], rc.inputs["Target Geometry"])
+        Lk.new(ends[0], rc.inputs["Source Position"])
+        Lk.new(rc.outputs["Is Hit"], or2.inputs[0])
+        Lk.new(or1.outputs[0], or2.inputs[1])
+        Lk.new(or2.outputs[0], fl.inputs[0])
+        Lk.new(geo, sa.inputs["Geometry"])
+        Lk.new(fl.outputs[0], sa.inputs["Value"])
+        Lk.new(sa.outputs[0], dg.inputs["Geometry"])
+        Lk.new(face_avg(x + 1040, 420, 'LESS_THAN', 0.001),
+               dg.inputs["Selection"])
+        return dg.outputs[0]
+
+    # 1) 원래 점 수 그대로 한 번 재서 얼굴 밖 면을 먼저 버림 (가벼움)
+    g1 = mask(sp.outputs[0], -120)
+    # 2) 얼굴 가장자리에 걸친 면만 잘게 나눠 다시 잼 → 끊기는 선이 매끈.
+    #    전체를 나누면 점이 16배가 되어 매 프레임 느려짐
+    sep = N.new("GeometryNodeSeparateGeometry")
+    sep.domain = 'FACE'
+    sep.location = (1500, 200)
+    Lk.new(g1, sep.inputs["Geometry"])
+    Lk.new(face_avg(1500, 420, 'GREATER_THAN', 0.999), sep.inputs["Selection"])
+    lv = N.new("FunctionNodeInputInt")
+    lv.name = lv.label = "Subdiv"
+    lv.integer = 2
+    lv.location = (1500, 0)
+    sd = N.new("GeometryNodeSubdivideMesh")
+    sd.location = (1700, 60)
+    Lk.new(sep.outputs["Inverted"], sd.inputs[0])
+    Lk.new(lv.outputs[0], sd.inputs["Level"])
+    g2 = mask(sd.outputs[0], 1900)
+    j2 = N.new("GeometryNodeJoinGeometry")
+    j2.location = (3500, 200)
+    Lk.new(sep.outputs["Selection"], j2.inputs[0])
+    Lk.new(g2, j2.inputs[0])
+
+    class dg:                                    # 아래 코드가 쓰는 출력
+        outputs = [j2.outputs[0]]
+    sm.location = (3700, 0)
     Lk.new(dg.outputs[0], sm.inputs["Geometry"])
     # 앞 모디파이어가 만든 다른 머리카락 그림자와 한 메시로 합침
     jn = N.new("GeometryNodeJoinGeometry")
-    jn.location = (1580, 120)
-    go.location = (1780, 0)
+    jn.location = (3900, 120)
+    go.location = (4100, 0)
     Lk.new(gi.outputs["Geometry"], jn.inputs[0])
     Lk.new(sm.outputs[0], jn.inputs[0])
     Lk.new(jn.outputs[0], go.inputs[0])
@@ -7206,6 +7271,8 @@ def _hsh_group():
         fo.inputs[0].default_value = keep["Face"]
     if "Clip" in keep:
         clip.boolean = keep["Clip"]
+    if "Subdiv" in keep:
+        lv.integer = max(0, min(3, keep["Subdiv"]))
     return ng
 
 

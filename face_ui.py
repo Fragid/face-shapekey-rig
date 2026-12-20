@@ -2006,6 +2006,11 @@ def _draw_hair_shadow(lay, context, s):
         r = cb.row(align=True)
         r.active = cn.boolean
         r.prop(fn.inputs[0], "default_value", text=_tr("얼굴 메시"))
+        sn = EY.hsh_node("Subdiv")
+        if sn is not None:
+            r = cb.row(align=True)
+            r.active = cn.boolean
+            r.prop(sn, "integer", text=_tr("가장자리 정밀도 (높을수록 느림)"))
         if cn.boolean and fn.inputs[0].default_value is None:
             w = cb.row()
             w.alert = True
