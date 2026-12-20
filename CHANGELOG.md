@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.264
+
+### Fixed
+- Bangs Shadow: sliders had no range, so dragging made values jump. Opacity
+  and the other strength options are now 0-100 % sliders, and the offsets
+  and reach are length fields with fine steps.
+
 ## v1.0.263
 
 ### Changed

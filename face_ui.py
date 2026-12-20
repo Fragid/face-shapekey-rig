@@ -131,6 +131,55 @@ def _canvas_set(self, v):
 
 EY.FSKR_Settings.__annotations__["canvas_uid"] = bpy.props.StringProperty(
     default="")
+def _hsh_prop(sock_fn, name, lo, hi, subtype, scale=1.0, precision=3,
+              step=1, unit='NONE'):
+    """노드 소켓 값을 범위가 있는 슬라이더로 감싸는 프로퍼티.
+    (소켓을 그대로 그리면 범위가 없어서 드래그할 때 값이 크게 튐)"""
+    def _get(self):
+        sk = sock_fn()
+        return float(sk.default_value) * scale if sk is not None else 0.0
+
+    def _set(self, v):
+        sk = sock_fn()
+        if sk is not None:
+            sk.default_value = min(max(v, lo), hi) / scale
+            sh = EY.hsh_object()
+            if sh is not None:
+                sh.update_tag()
+    return bpy.props.FloatProperty(
+        name=name, get=_get, set=_set, min=lo, max=hi, soft_min=lo,
+        soft_max=hi, subtype=subtype, precision=precision, step=step,
+        unit=unit, options={'SKIP_SAVE'})
+
+
+def _hsh_sh(nm):
+    return lambda: (EY.hsh_shared_node(nm).outputs[0]
+                    if EY.hsh_shared_node(nm) is not None else None)
+
+
+for _pn, _fn, _nm, _lo, _hi, _st, _sc, _pr, _stp, _un in (
+        ("hsh_opacity", _hsh_sh("Opacity"), "불투명도",
+         0.0, 100.0, 'PERCENTAGE', 100.0, 0, 100, 'NONE'),
+        ("hsh_part_on", _hsh_sh("PartOn"), "흰자 등 무채색 파츠엔 회색 그림자",
+         0.0, 100.0, 'PERCENTAGE', 100.0, 0, 100, 'NONE'),
+        ("hsh_sat", _hsh_sh("Sat"), "무채색으로 보는 채도 기준",
+         0.0, 100.0, 'PERCENTAGE', 100.0, 0, 100, 'NONE'),
+        ("hsh_solid", lambda: EY.hsh_mat_value("Solid"), "단색으로 덮기",
+         0.0, 100.0, 'PERCENTAGE', 100.0, 0, 100, 'NONE'),
+        ("hsh_face_only", lambda: EY.hsh_mat_value("FaceOnly"),
+         "머리카락 위 그림자 빼기",
+         0.0, 100.0, 'PERCENTAGE', 100.0, 0, 100, 'NONE'),
+        ("hsh_ray_len", lambda: EY.hsh_mat_value("RayLen"), "뒤에 닿는 거리",
+         0.0, 10.0, 'DISTANCE', 1.0, 3, 1, 'LENGTH'),
+        ("hsh_down", lambda: EY.hsh_value("Down"), "아래로",
+         -1.0, 1.0, 'DISTANCE', 1.0, 4, 0.1, 'LENGTH'),
+        ("hsh_side", lambda: EY.hsh_value("Side"), "옆으로",
+         -1.0, 1.0, 'DISTANCE', 1.0, 4, 0.1, 'LENGTH'),
+        ("hsh_back", lambda: EY.hsh_value("Back"), "뒤로 띄우기",
+         -1.0, 1.0, 'DISTANCE', 1.0, 4, 0.1, 'LENGTH')):
+    EY.FSKR_Settings.__annotations__[_pn] = _hsh_prop(
+        _fn, _nm, _lo, _hi, _st, _sc, _pr, _stp, _un)
+
 EY.FSKR_Settings.__annotations__["show_hshadow_adv"] = bpy.props.BoolProperty(
     name="고급", default=False)
 EY.FSKR_Settings.__annotations__["show_hshadow"] = bpy.props.BoolProperty(
@@ -1995,11 +2044,9 @@ def _draw_hair_shadow(lay, context, s):
         r.operator("fskr.hair_shadow", icon='MATSHADERBALL')
         return
     col = fb.column(align=True)
-    for nm, tx in (("Down", _tr("아래로")), ("Side", _tr("옆으로")),
-                   ("Back", _tr("뒤로 띄우기"))):
-        sk = EY.hsh_value(nm)
-        if sk is not None:
-            col.prop(sk, "default_value", text=tx)
+    for pn, tx in (("hsh_down", _tr("아래로")), ("hsh_side", _tr("옆으로")),
+                   ("hsh_back", _tr("뒤로 띄우기"))):
+        col.prop(s, pn, text=tx)
     cn = EY.hsh_node("Clip")
     fn = EY.hsh_node("Face")
     ron = EY.hsh_mat_value("RayOn")
@@ -2011,13 +2058,12 @@ def _draw_hair_shadow(lay, context, s):
                     icon='CHECKBOX_HLT' if on else 'CHECKBOX_DEHLT')
         r = cb.row(align=True)
         r.active = on
-        r.prop(EY.hsh_mat_value("RayLen"), "default_value",
-               text=_tr("뒤에 닿는 거리"))
+        r.prop(s, "hsh_ray_len", text=_tr("뒤에 닿는 거리"))
         fov = EY.hsh_mat_value("FaceOnly")
         if fov is not None and fn is not None:
             r = cb.row(align=True)
             r.active = on
-            r.prop(fov, "default_value", slider=True,
+            r.prop(s, "hsh_face_only", slider=True,
                    text=_tr("머리카락 위 그림자 빼기"))
             r = cb.row(align=True)
             r.active = on and fov.default_value > 0.0
@@ -2049,8 +2095,7 @@ def _draw_hair_shadow(lay, context, s):
         r.prop(c, "default_value", text=_tr("그림자 색"))
     opn = EY.hsh_shared_node("Opacity")
     if opn is not None:
-        fb.prop(opn.outputs[0], "default_value", slider=True,
-                text=_tr("불투명도"))
+        fb.prop(s, "hsh_opacity", slider=True, text=_tr("불투명도"))
     # 나머지는 평소엔 건드릴 일이 없어 접어 둠
     ar = fb.row(align=True)
     ar.prop(s, "show_hshadow_adv", emboss=False,
@@ -2060,17 +2105,16 @@ def _draw_hair_shadow(lay, context, s):
         pon = EY.hsh_shared_node("PartOn")
         stn = EY.hsh_shared_node("Sat")
         if pon is not None and EY.hsh_ray_ok():
-            ab_.prop(pon.outputs[0], "default_value", slider=True,
+            ab_.prop(s, "hsh_part_on", slider=True,
                      text=_tr("흰자 등 무채색 파츠엔 회색 그림자"))
             if stn is not None:
                 r = ab_.row(align=True)
                 r.active = pon.outputs[0].default_value > 0.0
-                r.prop(stn.outputs[0], "default_value", slider=True,
+                r.prop(s, "hsh_sat", slider=True,
                        text=_tr("무채색으로 보는 채도 기준"))
         sv = EY.hsh_mat_value("Solid")
         if sv is not None:
-            ab_.prop(sv, "default_value", text=_tr("단색으로 덮기"),
-                     slider=True)
+            ab_.prop(s, "hsh_solid", text=_tr("단색으로 덮기"), slider=True)
     r = fb.row(align=True)
     r.label(text=_tr("앞 방향"))
     cur = sh.get("fskr_axis", '-Y')
