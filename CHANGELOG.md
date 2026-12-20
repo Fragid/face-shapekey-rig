@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.262
+
+### Added
+- Bangs Shadow: "Remove Shadow on Hair". Each shadow point stores its
+  nearest distance to the face mesh; where the view ray lands much closer
+  than that, it hit something in between (another hair layer, a hair
+  highlight) and the shadow is not drawn there.
+
+### Changed
+- Bangs Shadow: with the Raycast shader node available, the geometry-node
+  mesh cutting is skipped entirely.
+
 ## v1.0.261
 
 ### Changed

@@ -6915,7 +6915,7 @@ HSH_GROUP = "FSKR_HairShadow"
 HSH_MOD = "FSKR_HairShadow"
 HSH_MAT = "FSKR_HairShadow"
 HSH_OBJ = "FSKR_HairShadow"
-HSH_VER = 5
+HSH_VER = 7
 HSH_VALUES = ("Down", "Side", "Back")
 
 
@@ -6962,6 +6962,7 @@ def hsh_value(name):
 HSH_SHARED = "FSKR_HairShadowShared"
 HSH_OFS = "FSKR_HairShadowOfs"
 HSH_COMP = "FSKR_HshComp"
+HSH_FACE_ATTR = "fskr_fd"
 
 
 def hsh_shared(create=True):
@@ -7295,7 +7296,7 @@ def hsh_material():
     if mat is None:
         mat = bpy.data.materials.new(HSH_MAT)
     elif mat.node_tree is not None:
-        for nm in ("Color", "Solid", "RayOn", "RayLen"):   # 맞춘 값은 그대로
+        for nm in ("Color", "Solid", "RayOn", "RayLen", "FaceOnly"):   # 값 유지
             n = mat.node_tree.nodes.get(nm)
             if n is not None:
                 v = n.outputs[0].default_value
@@ -7383,9 +7384,37 @@ def hsh_material():
         near = N.new("ShaderNodeMath")            # 닿은 곳이 충분히 가까운가
         near.operation = 'LESS_THAN'
         near.location = (200, 640)
+        hit0 = N.new("ShaderNodeMath")
+        hit0.operation = 'MULTIPLY'
+        hit0.location = (380, 700)
+        # 닿은 곳이 얼굴인가: 그림자의 각 점에 '얼굴 메시까지 가장 가까운 거리'
+        # (fskr_fd, 지오메트리 노드가 계산)가 들어 있음. 얼굴에 닿았다면 닿은
+        # 거리는 그보다 짧을 수 없음 → 훨씬 짧게 닿았으면 그 사이에 낀 다른
+        # 머리카락(하이라이트 등)에 닿은 것이므로 그리지 않음
+        fon = N.new("ShaderNodeValue")
+        fon.name = fon.label = "FaceOnly"
+        fon.location = (-400, 720)
+        fon.outputs[0].default_value = 0.85
+        fd = N.new("ShaderNodeAttribute")
+        fd.name = "FaceDist"
+        fd.attribute_type = 'GEOMETRY'
+        fd.attribute_name = HSH_FACE_ATTR
+        fd.location = (-400, 1000)
+        fk = N.new("ShaderNodeMath")
+        fk.operation = 'MULTIPLY'
+        fk.location = (-200, 1000)
+        Lk.new(fd.outputs["Fac"], fk.inputs[0])
+        Lk.new(fon.outputs[0], fk.inputs[1])
+        fge = N.new("ShaderNodeMath")
+        fge.operation = 'GREATER_THAN'
+        fge.location = (200, 1000)
+        Lk.new(rc.outputs["Hit Distance"], fge.inputs[0])
+        Lk.new(fk.outputs[0], fge.inputs[1])
         hit = N.new("ShaderNodeMath")
         hit.operation = 'MULTIPLY'
-        hit.location = (380, 700)
+        hit.location = (470, 700)
+        Lk.new(hit0.outputs[0], hit.inputs[0])
+        Lk.new(fge.outputs[0], hit.inputs[1])
         sw = N.new("ShaderNodeMix")               # RayOn 0 → 항상 1
         sw.data_type = 'FLOAT'
         sw.location = (560, 620)
@@ -7397,8 +7426,8 @@ def hsh_material():
         Lk.new(ng_.outputs[0], rc.inputs["Direction"])
         Lk.new(rc.outputs["Hit Distance"], near.inputs[0])
         Lk.new(rln.outputs[0], near.inputs[1])
-        Lk.new(rc.outputs["Is Hit"], hit.inputs[0])
-        Lk.new(near.outputs[0], hit.inputs[1])
+        Lk.new(rc.outputs["Is Hit"], hit0.inputs[0])
+        Lk.new(near.outputs[0], hit0.inputs[1])
         # '겹침 끄기'(한 겹만 그리기)는 깊이만 먼저 그리는 단계가 있는데, 그
         # 단계에서는 Raycast 가 닿음 0 · 거리 0 을 돌려줌. 그대로 두면 전부
         # 투명으로 판정되어 그림자가 통째로 사라지므로, 거리 0 은 '보임'으로 침
@@ -7421,7 +7450,7 @@ def hsh_material():
         fac = mul.outputs[0]
         mix2.location = (940, 60)
         out.location = (1140, 60)
-        for nm, nd in (("RayOn", ron), ("RayLen", rln)):
+        for nm, nd in (("RayOn", ron), ("RayLen", rln), ("FaceOnly", fon)):
             if nm in keep:
                 nd.outputs[0].default_value = keep[nm]
     Lk.new(fac, mix2.inputs[0])
@@ -7446,7 +7475,8 @@ def hsh_mat_outdated():
     if nt is None or nt.nodes.get("Shared") is None or \
             nt.nodes.get("FaceMask") is None:
         return True
-    return hsh_ray_ok() and nt.nodes.get("RayOn") is None
+    return hsh_ray_ok() and (nt.nodes.get("RayOn") is None or
+                             nt.nodes.get("FaceDist") is None)
 
 
 def hsh_mat_value(name):
@@ -7668,7 +7698,39 @@ def _hsh_group():
     class dg:                                    # 아래 코드가 쓰는 출력
         outputs = [j2.outputs[0]]
     sm.location = (3700, 0)
-    Lk.new(dg.outputs[0], sm.inputs["Geometry"])
+    if hsh_ray_ok():
+        # 화면에서 가리는 방식: 메시는 자르지 않고, 점마다 얼굴까지의 가장
+        # 가까운 거리만 적어 둠 (셰이더가 '얼굴에 닿았는지' 가리는 데 씀)
+        pp = N.new("GeometryNodeInputPosition")
+        pp.location = (3000, -300)
+        tp2 = N.new("FunctionNodeTransformPoint")
+        tp2.location = (3180, -300)
+        px = N.new("GeometryNodeProximity")
+        px.target_element = 'FACES'
+        px.location = (3360, -300)
+        sfd = N.new("GeometryNodeStoreNamedAttribute")
+        sfd.data_type = 'FLOAT'
+        sfd.domain = 'POINT'
+        sfd.location = (3500, 0)
+        sfd.inputs["Name"].default_value = HSH_FACE_ATTR
+        Lk.new(pp.outputs[0], tp2.inputs[0])
+        Lk.new(mm.outputs[0], tp2.inputs[1])
+        Lk.new(fo.outputs["Geometry"], px.inputs[0])
+        pin = [i for i in px.inputs if i.type == 'VECTOR'][0]
+        Lk.new(tp2.outputs[0], pin)
+        Lk.new(sp.outputs[0], sfd.inputs["Geometry"])
+        Lk.new(px.outputs["Distance"], sfd.inputs["Value"])
+        # 머티리얼의 FaceMask(메시를 자르는 방식에서 쓰던 값)는 항상 1
+        one = N.new("GeometryNodeStoreNamedAttribute")
+        one.data_type = 'FLOAT'
+        one.domain = 'POINT'
+        one.location = (3600, -160)
+        one.inputs["Name"].default_value = "fskr_face"
+        one.inputs["Value"].default_value = 1.0
+        Lk.new(sfd.outputs[0], one.inputs["Geometry"])
+        Lk.new(one.outputs[0], sm.inputs["Geometry"])
+    else:
+        Lk.new(dg.outputs[0], sm.inputs["Geometry"])
     # 앞 모디파이어가 만든 다른 머리카락 그림자와 한 메시로 합침
     jn = N.new("GeometryNodeJoinGeometry")
     jn.location = (3900, 120)

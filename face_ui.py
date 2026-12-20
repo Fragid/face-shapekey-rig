@@ -2011,6 +2011,20 @@ def _draw_hair_shadow(lay, context, s):
         r.active = on
         r.prop(EY.hsh_mat_value("RayLen"), "default_value",
                text=_tr("뒤에 닿는 거리"))
+        fov = EY.hsh_mat_value("FaceOnly")
+        if fov is not None and fn is not None:
+            r = cb.row(align=True)
+            r.active = on
+            r.prop(fov, "default_value", slider=True,
+                   text=_tr("머리카락 위 그림자 빼기"))
+            r = cb.row(align=True)
+            r.active = on and fov.default_value > 0.0
+            r.prop(fn.inputs[0], "default_value", text=_tr("얼굴 메시"))
+            if on and fov.default_value > 0.0 and \
+                    fn.inputs[0].default_value is None:
+                w = cb.row()
+                w.alert = True
+                w.label(text=_tr("얼굴 메시를 고르세요"), icon='ERROR')
     elif cn is not None and fn is not None:
         cb = fb.column(align=True)
         cb.prop(cn, "boolean", text=_tr("얼굴 위에서만 보이기"))
