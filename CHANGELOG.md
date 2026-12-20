@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.266
+
+### Fixed
+- Bangs Shadow: ragged, stair-stepped shadow edges in orthographic
+  viewports. The "landed on the face" test compared two distances that are
+  only millimetres apart where the shadow lies close to the face, and the
+  viewport's depth precision is about that coarse, so the result flipped
+  pixel block by pixel block. The test now has a tolerance and the shadow
+  is kept a little further off the face surface (both scale with head size).
+
 ## v1.0.265
 
 ### Fixed

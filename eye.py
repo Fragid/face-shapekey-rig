@@ -6915,7 +6915,7 @@ HSH_GROUP = "FSKR_HairShadow"
 HSH_MOD = "FSKR_HairShadow"
 HSH_MAT = "FSKR_HairShadow"
 HSH_OBJ = "FSKR_HairShadow"
-HSH_VER = 8
+HSH_VER = 9
 HSH_VALUES = ("Down", "Side", "Back")
 
 
@@ -7435,10 +7435,22 @@ def hsh_material():
         fk.location = (-200, 1000)
         Lk.new(fd.outputs["Fac"], fk.inputs[0])
         Lk.new(fon.outputs[0], fk.inputs[1])
+        # 여유값: 닿은 거리는 화면의 깊이 값에서 나오는데, 직교 뷰처럼 깊이
+        # 정밀도가 낮으면 mm 단위로 흔들림. 얼굴에 바짝 붙은 곳에서 그 오차로
+        # 판정이 뒤집혀 그림자 가장자리가 계단처럼 깨졌음 → 이만큼은 봐줌
+        ftl = N.new("ShaderNodeValue")
+        ftl.name = ftl.label = "FaceTol"
+        ftl.location = (-400, 1120)
+        ftl.outputs[0].default_value = 0.006
+        fadd = N.new("ShaderNodeMath")
+        fadd.operation = 'ADD'
+        fadd.location = (0, 1100)
+        Lk.new(rc.outputs["Hit Distance"], fadd.inputs[0])
+        Lk.new(ftl.outputs[0], fadd.inputs[1])
         fge = N.new("ShaderNodeMath")
         fge.operation = 'GREATER_THAN'
         fge.location = (200, 1000)
-        Lk.new(rc.outputs["Hit Distance"], fge.inputs[0])
+        Lk.new(fadd.outputs[0], fge.inputs[0])
         Lk.new(fk.outputs[0], fge.inputs[1])
         hit = N.new("ShaderNodeMath")
         hit.operation = 'MULTIPLY'
@@ -7506,7 +7518,8 @@ def hsh_mat_outdated():
             nt.nodes.get("FaceMask") is None:
         return True
     return hsh_ray_ok() and (nt.nodes.get("RayOn") is None or
-                             nt.nodes.get("FaceDist") is None)
+                             nt.nodes.get("FaceDist") is None or
+                             nt.nodes.get("FaceTol") is None)
 
 
 def hsh_mat_value(name):
@@ -7747,7 +7760,7 @@ def _hsh_group():
         lift = N.new("ShaderNodeValue")
         lift.name = lift.label = "Lift"
         lift.location = (2400, -700)
-        lift.outputs[0].default_value = 0.0025
+        lift.outputs[0].default_value = 0.004
         nin = N.new("GeometryNodeInputNormal")
         nin.location = (2580, -620)
         sns = N.new("GeometryNodeSampleNearestSurface")
@@ -7982,6 +7995,13 @@ def hsh_make(context, s, hairs):
     except Exception:
         pass
     # 파츠(눈 흰자 등)에는 다른 그림자 색: 캔버스 머티리얼이 스스로 보정
+    arm1, bone1 = _hsh_head(s, hairs[0])
+    if arm1 is not None:
+        hs = arm1.data.bones[bone1].length * arm1.matrix_world.to_scale()[2]
+        if ng.nodes.get("Lift") is not None:
+            ng.nodes["Lift"].outputs[0].default_value = hs * 0.006
+        if hsh_mat_value("FaceTol") is not None:
+            hsh_mat_value("FaceTol").default_value = hs * 0.01
     hsh_offset_empty(context, sh)
     if ray_new and hsh_shared_node("PartLen") is not None:
         hsh_shared_node("PartLen").outputs[0].default_value = \
