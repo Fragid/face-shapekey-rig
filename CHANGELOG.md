@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.261
+
+### Changed
+- Bangs Shadow: the part shadow color is now applied by each part's own
+  color instead of uniformly. Unsaturated pixels (eye whites, highlights)
+  get "Part Shadow Color"; colored parts (blush, iris) are left to the main
+  shadow color. "Only Parts Less Saturated Than" sets the cutoff.
+
 ## v1.0.260
 
 ### Fixed

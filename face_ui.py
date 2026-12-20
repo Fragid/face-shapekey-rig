@@ -2040,6 +2040,12 @@ def _draw_hair_shadow(lay, context, s):
         r = pb_.row(align=True)
         r.active = pon.outputs[0].default_value > 0.0
         r.prop(pcn.outputs[0], "default_value", text=_tr("파츠 그림자 색"))
+        stn = EY.hsh_shared_node("Sat")
+        if stn is not None:
+            r = pb_.row(align=True)
+            r.active = pon.outputs[0].default_value > 0.0
+            r.prop(stn.outputs[0], "default_value", slider=True,
+                   text=_tr("이 채도보다 옅은 파츠에만"))
     sv = EY.hsh_mat_value("Solid")
     if sv is not None:
         r = fb.row(align=True)

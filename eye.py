@@ -6978,7 +6978,7 @@ def hsh_shared(create=True):
     if ng is None:
         ng = bpy.data.node_groups.new(HSH_SHARED, 'ShaderNodeTree')
     else:
-        for nm in ("Color", "PartColor", "PartOn", "PartLen"):   # 맞춘 값 유지
+        for nm in ("Color", "PartColor", "PartOn", "PartLen", "Sat"):  # 값 유지
             n = ng.nodes.get(nm)
             if n is not None:
                 v = n.outputs[0].default_value
@@ -6994,6 +6994,11 @@ def hsh_shared(create=True):
         if nm not in have:
             ng.interface.new_socket(nm, in_out='OUTPUT',
                                     socket_type='NodeSocketColor')
+    if not any(getattr(it, "in_out", None) == 'INPUT' and it.name == "Base"
+               for it in ng.interface.items_tree):
+        bs = ng.interface.new_socket("Base", in_out='INPUT',
+                                     socket_type='NodeSocketColor')
+        bs.default_value = (1.0, 1.0, 1.0, 1.0)
     N, Lk = ng.nodes, ng.links
     col = N.new("ShaderNodeRGB")
     col.name = col.label = "Color"
@@ -7058,11 +7063,41 @@ def hsh_shared(create=True):
     Lk.new(sc_.outputs[0], ad.inputs[1])
     Lk.new(ad.outputs[0], rc.inputs["Direction"])
     Lk.new(ln.outputs[0], rc.inputs["Length"])
+    mk0 = N.new("ShaderNodeMath")
+    mk0.operation = 'MULTIPLY'
+    mk0.location = (-180, -400)
+    Lk.new(rc.outputs["Is Hit"], mk0.inputs[0])
+    Lk.new(pon.outputs[0], mk0.inputs[1])
+    # 파츠 자기 색에 따라: 무채색(흰자·하이라이트)일수록 파츠 그림자 색을 쓰고,
+    # 색이 있는 파츠(홍조·눈동자)는 보정하지 않아 원래 그림자 색이 그대로 곱해짐
+    gi = N.new("NodeGroupInput")
+    gi.location = (-600, -1250)
+    hsv = N.new("ShaderNodeSeparateColor")
+    hsv.mode = 'HSV'
+    hsv.location = (-420, -1250)
+    sat = N.new("ShaderNodeValue")
+    sat.name = sat.label = "Sat"
+    sat.location = (-600, -1400)
+    sat.outputs[0].default_value = 0.2
+    lo = N.new("ShaderNodeMath")
+    lo.operation = 'MULTIPLY'
+    lo.inputs[1].default_value = 0.4
+    lo.location = (-420, -1400)
+    mr = N.new("ShaderNodeMapRange")
+    mr.interpolation_type = 'SMOOTHSTEP'
+    mr.location = (-240, -1250)
+    mr.inputs[3].default_value = 1.0
+    mr.inputs[4].default_value = 0.0
+    Lk.new(gi.outputs["Base"], hsv.inputs[0])
+    Lk.new(sat.outputs[0], lo.inputs[0])
+    Lk.new(hsv.outputs[1], mr.inputs[0])
+    Lk.new(lo.outputs[0], mr.inputs[1])
+    Lk.new(sat.outputs[0], mr.inputs[2])
     mk = N.new("ShaderNodeMath")
     mk.operation = 'MULTIPLY'
-    mk.location = (-180, -400)
-    Lk.new(rc.outputs["Is Hit"], mk.inputs[0])
-    Lk.new(pon.outputs[0], mk.inputs[1])
+    mk.location = (0, -500)
+    Lk.new(mk0.outputs[0], mk.inputs[0])
+    Lk.new(mr.outputs[0], mk.inputs[1])
     dv = N.new("ShaderNodeMix")
     dv.data_type = 'RGBA'
     dv.blend_type = 'DIVIDE'
@@ -7095,7 +7130,8 @@ def hsh_shared_outdated():
         return False
     if ng.nodes.get("PartColor") is None:
         return True
-    return hsh_ray_ok() and ng.nodes.get("Tilt") is None
+    return hsh_ray_ok() and (ng.nodes.get("Tilt") is None or
+                             ng.nodes.get("Sat") is None)
 
 
 def hsh_shared_node(name):
@@ -7182,7 +7218,16 @@ def _hsh_canvas_mats():
 def hsh_patch_canvas(mat):
     """캔버스 머티리얼의 최종 색에 보정색(Comp)을 곱함. 이미 돼 있으면 그대로."""
     nt = mat.node_tree
-    if nt.nodes.get(HSH_COMP) is not None:
+    g0 = nt.nodes.get(HSH_COMP)
+    if g0 is not None:
+        # 이미 들어가 있음: 파츠 자기 색(Base) 연결만 확인
+        mu0 = nt.nodes.get(HSH_COMP + "_Mul")
+        bi = g0.inputs.get("Base")
+        if bi is not None and not bi.is_linked and mu0 is not None:
+            ab0 = [i for i in mu0.inputs if i.enabled and i.type == 'RGBA']
+            if ab0 and ab0[0].is_linked:
+                nt.links.new(ab0[0].links[0].from_socket, bi)
+                return True
         return False
     shg = hsh_shared(create=False)
     if shg is None:
@@ -7209,6 +7254,8 @@ def hsh_patch_canvas(mat):
     [i for i in mu.inputs if i.enabled and i.type == 'VALUE'][0] \
         .default_value = 1.0
     nt.links.new(src, ab[0])
+    if g.inputs.get("Base") is not None:
+        nt.links.new(src, g.inputs["Base"])
     nt.links.new(g.outputs["Comp"], ab[1])
     nt.links.new([o for o in mu.outputs if o.enabled][0], em.inputs[0])
     return True
