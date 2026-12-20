@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.259
+
+### Fixed
+- Bangs Shadow: the part-color correction could have no effect in a running
+  session when the offset empty's new drivers had not come alive yet (the
+  empty stayed at the origin). The drivers are now refreshed after creation
+  and the current offset is also written directly.
+
 ## v1.0.258
 
 ### Added

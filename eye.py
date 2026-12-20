@@ -7101,6 +7101,24 @@ def hsh_offset_empty(context, sh):
     tc = shg.nodes.get("Ofs")
     if tc is not None:
         tc.object = e
+    # 새 드라이버는 의존 관계가 잡힌 뒤 한 번 더 건드려야 살아나는 경우가 있음
+    # (그대로 두면 엠프티가 원점에 머물러 파츠 색 보정이 전혀 안 먹음)
+    context.view_layer.update()
+    if e.animation_data is not None:
+        for fc in e.animation_data.drivers:
+            fc.driver.expression = fc.driver.expression
+    # 드라이버가 죽어 있어도 최소한 지금 포즈 기준 값은 맞도록 직접 넣어 둠
+    try:
+        e.location = sh.matrix_world.to_3x3() @ Vector((
+            gn.nodes["Side"].outputs[0].default_value,
+            gn.nodes["Back"].outputs[0].default_value,
+            -gn.nodes["Down"].outputs[0].default_value))
+    except Exception:
+        pass
+    e["fskr_v"] = 2
+    e.update_tag()
+    sh.update_tag()
+    context.view_layer.update()
     return e
 
 
@@ -7582,7 +7600,9 @@ def hsh_outdated():
     ng = bpy.data.node_groups.get(HSH_GROUP)
     return (ng is not None and ng.get("fskr_v", 1) != HSH_VER) or \
         hsh_mat_outdated() or \
-        (hsh_object() is not None and bpy.data.objects.get(HSH_OFS) is None)
+        (hsh_object() is not None and
+         (bpy.data.objects.get(HSH_OFS) is None or
+          bpy.data.objects[HSH_OFS].get("fskr_v", 1) != 2))
 
 
 def _hsh_guess_face(s, hairs):
