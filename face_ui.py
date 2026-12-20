@@ -1971,16 +1971,16 @@ def _draw_hair_shadow(lay, context, s):
         hr.label(text="%d" % (len(obs) + len(old)), icon='MATSHADERBALL')
     if not s.show_hshadow:
         return
-    if old:
-        # 1.0.253: 머리카락마다 그림자가 따로라 겹친 곳이 두 번 어두워짐
+    if old or EY.hsh_outdated():
+        # 예전 버전으로 만든 그림자: 겹친 곳이 두 번 어두워지거나(1.0.253)
+        # 얼굴 밖으로 나온 그림자가 그대로 보임(1.0.254)
         ob_ = fb.box().column(align=True)
         ob_.alert = True
-        ob_.label(text=_tr("그림자끼리 겹친 곳이 더 어둡게 나옵니다"),
-                  icon='ERROR')
+        ob_.label(text=_tr("예전 버전으로 만든 그림자입니다"), icon='ERROR')
         r = ob_.row()
         r.scale_y = 1.3
-        r.operator("fskr.hair_shadow", text=_tr("하나로 합쳐서 고치기"),
-                   icon='AUTOMERGE_ON').merge = True
+        r.operator("fskr.hair_shadow", text=_tr("새 버전으로 바꾸기"),
+                   icon='FILE_REFRESH').merge = True
         if not obs:
             return
     if not obs:
@@ -1998,6 +1998,19 @@ def _draw_hair_shadow(lay, context, s):
         sk = EY.hsh_value(nm)
         if sk is not None:
             col.prop(sk, "default_value", text=tx)
+    cn = EY.hsh_node("Clip")
+    fn = EY.hsh_node("Face")
+    if cn is not None and fn is not None:
+        cb = fb.column(align=True)
+        cb.prop(cn, "boolean", text=_tr("얼굴 위에서만 보이기"))
+        r = cb.row(align=True)
+        r.active = cn.boolean
+        r.prop(fn.inputs[0], "default_value", text=_tr("얼굴 메시"))
+        if cn.boolean and fn.inputs[0].default_value is None:
+            w = cb.row()
+            w.alert = True
+            w.label(text=_tr("얼굴 메시를 골라야 얼굴 밖 그림자가 숨겨집니다"),
+                    icon='ERROR')
     c = EY.hsh_mat_value("Color")
     if c is not None:
         r = fb.row(align=True)

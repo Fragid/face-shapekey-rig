@@ -6915,7 +6915,7 @@ HSH_GROUP = "FSKR_HairShadow"
 HSH_MOD = "FSKR_HairShadow"
 HSH_MAT = "FSKR_HairShadow"
 HSH_OBJ = "FSKR_HairShadow"
-HSH_VER = 2
+HSH_VER = 3
 HSH_VALUES = ("Down", "Side", "Back")
 
 
@@ -6962,10 +6962,18 @@ def hsh_value(name):
 def hsh_material():
     mat = bpy.data.materials.get(HSH_MAT)
     if mat is not None and mat.node_tree is not None and \
-            mat.node_tree.nodes.get("Color") is not None:
+            mat.node_tree.nodes.get("Color") is not None and \
+            mat.node_tree.nodes.get("FaceMask") is not None:
         return mat
+    keep = {}
     if mat is None:
         mat = bpy.data.materials.new(HSH_MAT)
+    elif mat.node_tree is not None:
+        for nm in ("Color", "Solid"):      # 사용자가 맞춘 값은 그대로
+            n = mat.node_tree.nodes.get(nm)
+            if n is not None:
+                v = n.outputs[0].default_value
+                keep[nm] = tuple(v) if nm == "Color" else v
     mat.use_nodes = True
     nt = mat.node_tree
     nt.nodes.clear()
@@ -7003,7 +7011,30 @@ def hsh_material():
     Lk.new(sol.outputs[0], mix.inputs[0])
     Lk.new(tr.outputs[0], mix.inputs[1])
     Lk.new(em.outputs[0], mix.inputs[2])
-    Lk.new(mix.outputs[0], out.inputs["Surface"])
+    # 얼굴 위가 아닌 곳은 완전히 투명 (지오메트리 노드가 점마다 fskr_face 를 줌)
+    at = N.new("ShaderNodeAttribute")
+    at.name = at.label = "FaceMask"
+    at.attribute_type = 'GEOMETRY'
+    at.attribute_name = "fskr_face"
+    at.location = (-150, 320)
+    mr = N.new("ShaderNodeMapRange")
+    mr.location = (60, 320)
+    mr.inputs[1].default_value = 0.45
+    mr.inputs[2].default_value = 0.55
+    clr = N.new("ShaderNodeBsdfTransparent")
+    clr.location = (80, 160)
+    mix2 = N.new("ShaderNodeMixShader")
+    mix2.location = (300, 60)
+    out.location = (500, 60)
+    Lk.new(at.outputs["Fac"], mr.inputs[0])
+    Lk.new(mr.outputs[0], mix2.inputs[0])
+    Lk.new(clr.outputs[0], mix2.inputs[1])
+    Lk.new(mix.outputs[0], mix2.inputs[2])
+    Lk.new(mix2.outputs[0], out.inputs["Surface"])
+    if "Color" in keep:
+        col.outputs[0].default_value = keep["Color"]
+    if "Solid" in keep:
+        sol.outputs[0].default_value = keep["Solid"]
     return mat
 
 
@@ -7027,6 +7058,12 @@ def _hsh_group():
             n = ng.nodes.get(nm)
             if n is not None:
                 keep[nm] = n.outputs[0].default_value
+        n = ng.nodes.get("Face")
+        if n is not None:
+            keep["Face"] = n.inputs[0].default_value
+        n = ng.nodes.get("Clip")
+        if n is not None:
+            keep["Clip"] = n.boolean
     ng["fskr_v"] = HSH_VER
     ng.nodes.clear()
     ng.interface.clear()
@@ -7071,20 +7108,131 @@ def _hsh_group():
     Lk.new(vals["Side"].outputs[0], cmb.inputs[0])
     Lk.new(vals["Back"].outputs[0], cmb.inputs[1])
     Lk.new(neg.outputs[0], cmb.inputs[2])
-    Lk.new(oi.outputs["Geometry"], sp.inputs["Geometry"])
+    # 잘게 나눔: 얼굴 가장자리에서 그림자가 끊기는 선이 매끈하도록
+    sd = N.new("GeometryNodeSubdivideMesh")
+    sd.location = (-320, 0)
+    sd.inputs["Level"].default_value = 2
+    Lk.new(oi.outputs["Geometry"], sd.inputs[0])
+    Lk.new(sd.outputs[0], sp.inputs["Geometry"])
     Lk.new(cmb.outputs[0], sp.inputs["Offset"])
-    Lk.new(sp.outputs[0], sm.inputs["Geometry"])
+    # 얼굴 위에서만: 각 점에서 얼굴 뒤쪽(+Y)으로 쏴서 얼굴 메시에 닿는 점만 남김
+    fo = N.new("GeometryNodeObjectInfo")
+    fo.name = fo.label = "Face"
+    fo.location = (-320, 420)
+    fo.transform_space = 'RELATIVE'
+    clip = N.new("FunctionNodeInputBool")
+    clip.name = clip.label = "Clip"
+    clip.boolean = True
+    clip.location = (-320, 560)
+    pos = N.new("GeometryNodeInputPosition")
+    pos.location = (-320, 240)
+    st0 = N.new("ShaderNodeVectorMath")
+    st0.operation = 'ADD'
+    st0.inputs[1].default_value = (0.0, -100.0, 0.0)
+    st0.location = (-120, 240)
+    rc = N.new("GeometryNodeRaycast")
+    rc.location = (80, 420)
+    rc.inputs["Ray Direction"].default_value = (0.0, 1.0, 0.0)
+    rc.inputs["Ray Length"].default_value = 200.0
+    ds = N.new("GeometryNodeAttributeDomainSize")
+    ds.location = (-120, 560)
+    emp = N.new("FunctionNodeCompare")
+    emp.data_type = 'INT'
+    emp.operation = 'EQUAL'
+    emp.location = (80, 620)
+    off = N.new("FunctionNodeBooleanMath")
+    off.operation = 'NOT'
+    off.location = (80, 760)
+    or1 = N.new("FunctionNodeBooleanMath")
+    or1.operation = 'OR'
+    or1.location = (280, 620)
+    or2 = N.new("FunctionNodeBooleanMath")
+    or2.operation = 'OR'
+    or2.location = (460, 520)
+    fl = N.new("ShaderNodeMath")              # bool → 0/1
+    fl.operation = 'MULTIPLY'
+    fl.inputs[1].default_value = 1.0
+    fl.location = (640, 520)
+    sa = N.new("GeometryNodeStoreNamedAttribute")
+    sa.data_type = 'FLOAT'
+    sa.domain = 'POINT'
+    sa.location = (820, 200)
+    sa.inputs["Name"].default_value = "fskr_face"
+    na = N.new("GeometryNodeInputNamedAttribute")
+    na.data_type = 'FLOAT'
+    na.inputs["Name"].default_value = "fskr_face"
+    na.location = (820, 420)
+    lt = N.new("FunctionNodeCompare")
+    lt.data_type = 'FLOAT'
+    lt.operation = 'LESS_THAN'
+    lt.location = (1000, 420)
+    dg = N.new("GeometryNodeDeleteGeometry")   # 전부 빗나간 면만 지움
+    dg.domain = 'FACE'
+    dg.location = (1180, 200)
+    Lk.new(fo.outputs["Geometry"], rc.inputs["Target Geometry"])
+    Lk.new(pos.outputs[0], st0.inputs[0])
+    Lk.new(st0.outputs[0], rc.inputs["Source Position"])
+    Lk.new(fo.outputs["Geometry"], ds.inputs[0])
+    ea, eb = [i for i in emp.inputs if i.enabled][:2]   # 버전마다 소켓 수가 다름
+    Lk.new(ds.outputs["Point Count"], ea)
+    eb.default_value = 0
+    Lk.new(clip.outputs[0], off.inputs[0])
+    Lk.new(emp.outputs[0], or1.inputs[0])
+    Lk.new(off.outputs[0], or1.inputs[1])
+    Lk.new(rc.outputs["Is Hit"], or2.inputs[0])
+    Lk.new(or1.outputs[0], or2.inputs[1])
+    Lk.new(or2.outputs[0], fl.inputs[0])
+    Lk.new(sp.outputs[0], sa.inputs["Geometry"])
+    Lk.new(fl.outputs[0], sa.inputs["Value"])
+    Lk.new(sa.outputs[0], dg.inputs["Geometry"])
+    la, lb = [i for i in lt.inputs if i.enabled][:2]
+    lb.default_value = 0.001
+    Lk.new(na.outputs[0], la)
+    Lk.new(lt.outputs[0], dg.inputs["Selection"])
+    sm.location = (1380, 0)
+    Lk.new(dg.outputs[0], sm.inputs["Geometry"])
     # 앞 모디파이어가 만든 다른 머리카락 그림자와 한 메시로 합침
     jn = N.new("GeometryNodeJoinGeometry")
-    jn.location = (180, 120)
-    go.location = (380, 0)
+    jn.location = (1580, 120)
+    go.location = (1780, 0)
     Lk.new(gi.outputs["Geometry"], jn.inputs[0])
     Lk.new(sm.outputs[0], jn.inputs[0])
     Lk.new(jn.outputs[0], go.inputs[0])
     sm.inputs["Material"].default_value = hsh_material()
-    for nm, v in keep.items():
-        ng.nodes[nm].outputs[0].default_value = v
+    for nm in HSH_VALUES:
+        if nm in keep:
+            ng.nodes[nm].outputs[0].default_value = keep[nm]
+    if keep.get("Face") is not None:
+        fo.inputs[0].default_value = keep["Face"]
+    if "Clip" in keep:
+        clip.boolean = keep["Clip"]
     return ng
+
+
+def hsh_node(name):
+    ng = bpy.data.node_groups.get(HSH_GROUP)
+    return ng.nodes.get(name) if ng is not None else None
+
+
+def hsh_outdated():
+    ng = bpy.data.node_groups.get(HSH_GROUP)
+    return ng is not None and ng.get("fskr_v", 1) != HSH_VER
+
+
+def _hsh_guess_face(s, hairs):
+    """그림자를 받을 얼굴 메시: 지금 캔버스가 붙은 얼굴."""
+    sts = []
+    try:
+        cur = _canvas_cur(s)
+        sts = ([cur] if cur else []) + [e for e in s.eyes if e != cur]
+    except Exception:
+        pass
+    for st in sts:
+        cv = bpy.data.objects.get(getattr(st, "target", ""))
+        f = canvas_face(cv) if cv is not None else None
+        if f is not None and f not in hairs:
+            return f
+    return None
 
 
 def _hsh_head(s, hair):
@@ -7152,7 +7300,12 @@ def hsh_make(context, s, hairs):
         (h0.users_collection[0] if h0.users_collection
          else context.scene.collection).objects.link(sh)
     fresh = bpy.data.node_groups.get(HSH_GROUP) is None
+    hsh_material()
     ng = _hsh_group()
+    fo = ng.nodes["Face"]
+    if fo.inputs[0].default_value is None:
+        fo.inputs[0].default_value = _hsh_guess_face(
+            s, hairs + hsh_sources())
     ident = PP._sock_id(ng, "Hair")
     have = {h for _m, h in hsh_mods(sh)}
     for h in hairs:
@@ -7229,6 +7382,10 @@ class FSKR_OT_hair_shadow(bpy.types.Operator):
             except Exception:
                 pass
         n = hsh_migrate(context, s)
+        if hsh_outdated() and hsh_sources():
+            # 예전 버전 노드 → 새로 (값·대상은 그대로)
+            hsh_make(context, s, hsh_sources())
+            n += 1
         hairs = [] if self.merge else self._hairs(context)
         if not hairs and not n:
             self.report({'ERROR'}, _tr("앞머리 메시를 선택하세요"))

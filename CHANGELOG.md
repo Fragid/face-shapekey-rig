@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.255
+
+### Added
+- Bangs Shadow: "Show Only on the Face". Shadow parts that don't fall on the
+  face mesh (seen along the face's front axis) are hidden, so nothing shows
+  over the background or back hair. The face mesh is picked from the canvas
+  automatically and can be changed. Shadows made in 1.0.253/1.0.254 show an
+  "Update to New Version" button that keeps the current values.
+
 ## v1.0.254
 
 ### Fixed
