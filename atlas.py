@@ -3996,7 +3996,9 @@ class FSKR_PT_atlas(bpy.types.Panel):
         lb = layout.box()
         lb.label(text=_tr("오디오 립싱크"), icon='SPEAKER')
         if not atlas_lip_enabled(s):
-            lb.label(text=_tr("시트의 '립싱크에 사용'을 켜 주세요"),
+            lb.label(text=MO._tr("위의 '립싱크: 모음 슬라이더로 굽기'를 켜 주세요")
+                     if any(is_morph(a) for a in s.atlases)
+                     else _tr("시트의 '립싱크에 사용'을 켜 주세요"),
                      icon='INFO')
         r = lb.row(align=True)
         r.enabled = atlas_lip_enabled(s)

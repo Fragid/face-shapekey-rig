@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.274
+
+### Changed
+- Viewport mouth pad redesign: rounded frame, a small ring at each
+  assigned anchor and at the center, round handle; sliders are a single
+  rail with ticks.
+- Sliders for mouths that are not on the pad now sit to the left of it.
+- New mouths start with lip sync enabled, and the hint under "Audio lip
+  sync" names the right toggle.
+
 ## v1.0.273
 
 ### Changed

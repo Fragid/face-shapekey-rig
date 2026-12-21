@@ -95,6 +95,10 @@ _T = [
     ("이 음량이면 다 벌림", "Fully open at this loudness",
      "この音量で全開", "达到此音量时完全张开"),
     ("입 세트 %d", "Mouth set %d", "口セット %d", "嘴型组 %d"),
+    ("위의 '립싱크: 모음 슬라이더로 굽기'를 켜 주세요",
+     "Turn on 'Lip sync: bake to vowel sliders' above",
+     "上の「リップシンク: 母音スライダーにベイク」をオンにしてください",
+     "请开启上方的“口型同步：烘焙到元音滑块”"),
     ("뷰포트 입 패드", "Viewport mouth pad", "ビューポートの口パッド", "视口嘴型面板"),
     ("비움", "Empty", "空き", "空"),
     ("패드 칸에 입 지정", "Assign a mouth to the pad slot", "パッドの枠に口を割り当て",
@@ -1514,6 +1518,7 @@ def _to_mouth(context, s, st, L):
     if e is not None:
         _bake_cell(rig, L, P, e, syb)
     it["mbake"] = 1
+    it.lip_on = True       # 오디오 립싱크를 바로 쓸 수 있게
     ensure_sets(it, base=(idx // max(1, int(it.cols)),
                           idx % max(1, int(it.cols))))
     measure(it)
@@ -1610,6 +1615,7 @@ class FSKR_OT_mouth_create(bpy.types.Operator):
                                   AT._get_val(rig, AT._prop_col(it))))
             measure(it)
             it.mver = 1
+            it.lip_on = True
             refresh(s, it)
         _redraw_ui(context)
         return {'FINISHED'}

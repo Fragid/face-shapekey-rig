@@ -132,18 +132,18 @@ def _sliders_morph(it):
                     "s": b + "_seq_sel", "n": len(names), "names": names,
                     "name": "", "prop": MO.prop_set(it), "raw": True})
     pm = MO.pad_map(it)
-    if pm:
-        out.append({"kind": "pad", "h": b + "_pad", "f": b + "_pad_frame",
-                    "s": b + "_pad_sel", "n": 2, "name": "",
-                    "slots": pm,
-                    "props": {k: MO.prop(it, k) for k in set(pm.values())},
-                    "labels": {sl: MO.label(it, k) for sl, k in pm.items()}})
     for k in MO.keys(it)[1:]:
         if k in pm.values():
             continue          # 패드에 있는 입은 슬라이더를 따로 안 만듦
         out.append({"kind": "vow", "h": b + "_v" + k, "f": b + "_v" + k
                     + "_frame", "s": b + "_v" + k + "_sel", "n": 2,
                     "name": MO.label(it, k), "prop": MO.prop(it, k)})
+    if pm:
+        out.append({"kind": "pad", "h": b + "_pad", "f": b + "_pad_frame",
+                    "s": b + "_pad_sel", "n": 2, "name": "",
+                    "slots": pm,
+                    "props": {k: MO.prop(it, k) for k in set(pm.values())},
+                    "labels": {sl: MO.label(it, k) for sl, k in pm.items()}})
     return out
 
 
@@ -188,7 +188,7 @@ def _meta(rig, it):
 def vp_stale(rig, it):
     m = _meta(rig, it)
     return m is not None and (m.get("sig") != _sig(it)
-                              or int(m.get("fv", 0) or 0) < 4)
+                              or int(m.get("fv", 0) or 0) < 5)
 
 
 def _geom(it):
@@ -276,6 +276,72 @@ def _none_widget(coll):
     if ob is not None:
         return ob
     return _mesh_obj(coll, name, [], [])
+
+
+def _ring_widget(coll, n=28):
+    """손잡이: 지름 1의 동그라미 + 가운데 점."""
+    from math import cos, sin, pi
+    v = [(0.5 * cos(2 * pi * i / n), 0.5 * sin(2 * pi * i / n), 0.0)
+         for i in range(n)]
+    e = [(i, (i + 1) % n) for i in range(n)]
+    k = len(v)
+    d = 0.09
+    v += [(-d, 0, 0), (d, 0, 0), (0, -d, 0), (0, d, 0)]
+    e += [(k, k + 1), (k + 2, k + 3)]
+    return _mesh_obj(coll, "WGT_FP_spr_ring", v, e)
+
+
+def _pad_widget(coll, name, P, slots):
+    """입 패드 틀: 모서리가 둥근 네모 + 가운데 고리(닫힘) + 입이 놓인
+    자리마다 작은 고리. 원점 = 가운데."""
+    from math import cos, sin, pi
+    from .mouth import _pad_sq, _PAD_ANG
+    v, e = [], []
+
+    def loop(pts, closed=True):
+        b = len(v)
+        v.extend(pts)
+        for i in range(len(pts) - 1):
+            e.append((b + i, b + i + 1))
+        if closed:
+            e.append((b + len(pts) - 1, b))
+
+    r = P * 0.16
+    out = []
+    for cx, cy, a0 in ((P - r, P - r, 0.0), (-P + r, P - r, 90.0),
+                       (-P + r, -P + r, 180.0), (P - r, -P + r, 270.0)):
+        for i in range(7):
+            a = (a0 + 15.0 * i) * pi / 180.0
+            out.append((cx + r * cos(a), cy + r * sin(a), 0.0))
+    loop(out)
+
+    def circle(cx, cy, rad, n=14):
+        loop([(cx + rad * cos(2 * pi * i / n), cy + rad * sin(2 * pi * i / n),
+               0.0) for i in range(n)])
+    circle(0.0, 0.0, P * 0.085)                    # 가운데 = 닫힘
+    k = 1.0 - 0.16 * (1.0 - 0.7071)                # 둥근 모서리 위의 점
+    for sl in slots:
+        ux, uy = _pad_sq(_PAD_ANG[sl])
+        if abs(ux) > 0.99 and abs(uy) > 0.99:
+            ux, uy = ux * k, uy * k
+        circle(ux * P, uy * P, P * 0.06, 10)
+        # 가운데에서 그 자리로 가는 짧은 안내선
+        loop([(ux * P * 0.20, uy * P * 0.20, 0.0),
+              (ux * P * 0.34, uy * P * 0.34, 0.0)], closed=False)
+    return _mesh_obj(coll, name, v, e)
+
+
+def _rail_widget(coll, name, H):
+    """세로 슬라이더 레일: 선 하나 + 위·가운데·아래 눈금. 원점 = 맨 아래."""
+    v, e = [], []
+
+    def line(a, b):
+        v.extend([a, b])
+        e.append((len(v) - 2, len(v) - 1))
+    line((0, 0, 0), (0, H, 0))
+    for y, w in ((0.0, 0.011), (H, 0.011), (H / 2, 0.006)):
+        line((-w, y, 0), (w, y, 0))
+    return _mesh_obj(coll, name, v, e)
 
 
 def _hide_bone(rig, name):
@@ -634,10 +700,15 @@ def _layout(it, cols, rows, cw, ch, step):
             foot = max(foot, -(y0 - _LIST_STEP * (d["n"] - 1)
                                - _LIST_STEP / 2 - 0.005))
         elif d["kind"] == "pad":
-            y0 = top_y - 0.05 - _PADM
-            pos.append((x + 0.045 + _PADM, y0))
-            x += 2 * _PADM + 0.10
-            foot = max(foot, -(y0 - _PADM - 0.045))
+            y0 = top_y - 0.055 - _PADM
+            lb9 = d.get("labels") or {}
+            ml = max([_name_w(lb9.get(k, ""), 0.018)
+                      for k in ("ul", "left", "dl")] + [0.0])
+            mr = max([_name_w(lb9.get(k, ""), 0.018)
+                      for k in ("ur", "right", "dr")] + [0.0])
+            pos.append((x + 0.04 + ml / 2 + _PADM, y0))
+            x += 2 * _PADM + 0.08 + ml / 2 + mr / 2 + 0.02
+            foot = max(foot, -(y0 - _PADM - 0.05))
         elif d["kind"] == "vow":
             y0 = top_y - 0.03 - _VOW_H
             w9 = max(_VOW_GAP, _name_w(d.get("name", ""), 0.016) + 0.016)
@@ -786,7 +857,7 @@ def vp_build(context, s, it):
     fb["fskr_fixed"] = 1
     meta = {"cols": cols, "rows": rows, "cw": cw, "ch": ch,
             "step": step, "sig": _sig(it), "uid": it.uid, "foot": foot,
-            "fv": 4,
+            "fv": 5,
             "xr": max([x + 0.06 for d, (x, _y) in zip(sls, spos)
                        if d["kind"] == "talk"] or [0.0]),
             "ls": _LIST_STEP, "vh": _VOW_H,
@@ -837,15 +908,11 @@ def vp_build(context, s, it):
                  {"y": (rig, tp)})
         elif d["kind"] == "pad":
             P9 = _PADM
-            v9p = [(-P9, -P9, 0), (P9, -P9, 0), (P9, P9, 0), (-P9, P9, 0),
-                   (-P9, 0, 0), (P9, 0, 0), (0, -P9, 0), (0, P9, 0),
-                   (-P9 * .12, -P9 * .12, 0), (P9 * .12, P9 * .12, 0),
-                   (-P9 * .12, P9 * .12, 0), (P9 * .12, -P9 * .12, 0)]
-            w_pad = _mesh_obj(coll, "%s_pad%d" % (nm["wt"], int(P9 * 1000)),
-                              v9p, [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5),
-                                    (6, 7), (8, 9), (10, 11)])
+            w_pad = _pad_widget(coll, "%s_pad%d_%s" % (
+                nm["wt"], int(P9 * 1000), "".join(sorted(d["slots"]))),
+                P9, d["slots"])
             _bone_setup(rig, tf, w_pad, (1.0, 1.0, 1.0))
-            _bone_setup(rig, th, w_sel, (0.026, 0.026, 1.0))
+            _bone_setup(rig, th, _ring_widget(coll), (0.03, 0.03, 1.0))
             _limit(th, (-P9, P9), (-P9, P9))
             tpx = 'pose.bones["%s"].location[0]' % d["h"]
             _drv(rig, 'pose.bones["%s"].location' % d["s"],
@@ -853,11 +920,11 @@ def vp_build(context, s, it):
                   "min(max(y,%r),%r)" % (-P9, P9), "0.0"],
                  {"x": (rig, tpx), "y": (rig, tp)})
         elif d["kind"] == "vow":
-            w_vow = _talk_widget(coll, "%s_v%d" % (nm["wt"],
+            w_vow = _rail_widget(coll, "%s_r%d" % (nm["wt"],
                                                    int(_VOW_H * 1000)),
-                                 _VOW_H, 2)
+                                 _VOW_H)
             _bone_setup(rig, tf, w_vow, (1.0, 1.0, 1.0))
-            _bone_setup(rig, th, w_sel, (0.036, 0.014, 1.0))
+            _bone_setup(rig, th, _ring_widget(coll), (0.024, 0.024, 1.0))
             _limit(th, (0.0, 0.0), (0.0, _VOW_H))
             _drv(rig, 'pose.bones["%s"].location' % d["s"],
                  ["0.0", "min(max(y,0),%r)" % _VOW_H, "0.0"],
@@ -924,9 +991,9 @@ def vp_build(context, s, it):
             from .mouth import _pad_sq, _PAD_ANG
             for sl, body in d["labels"].items():
                 ux, uy = _pad_sq(_PAD_ANG[sl])
-                g9 = _PADM + 0.022
+                g9 = _PADM + 0.026
                 ob = _label(context, rig, "%s_p%s" % (nm["lbl"], sl), body,
-                            0.016, nm["f"],
+                            0.018, nm["f"],
                             at((sx + ux * g9, sy + uy * g9 - 0.006, 0.0)))
                 ob.data.align_x = 'CENTER'
         elif d["kind"] == "vow":
