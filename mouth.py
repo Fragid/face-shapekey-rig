@@ -920,6 +920,25 @@ def ex_size_set(it, idx, k, val):
     ex_tw_set(it, idx, k, val)
 
 
+def ex_size_both(it, idx, val):
+    """가로·세로를 한꺼번에: 가로를 val로 맞추고 세로는 같은 비율로 따라감."""
+    tw = list(ex_tw(it, idx))
+    val = max(5.0, min(400.0, float(val)))
+    old = max(5.0, tw[0])
+    sy = tw[0] if tw[4] >= 0.5 else tw[1]
+    tw[0] = val
+    tw[1] = max(5.0, min(400.0, sy * val / old))
+    ex_tw_put(it, idx, tw)
+
+
+def pos_mul(it):
+    """입 위치 패드 배율 (패드 끝까지 밀었을 때 = MPOS_R × 배율)."""
+    try:
+        return max(0.2, min(5.0, float(it.get("mpos_mul", 1.0))))
+    except Exception:
+        return 1.0
+
+
 def ex_tw_put(it, idx, tup):
     """추가 입 설정을 통째로 되돌림 (끌다가 취소할 때)."""
     d = _ex_tw_all(it)

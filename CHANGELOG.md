@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.296
+
+### Added
+- Viewport: "Size" slider that scales the picked extra mouth's width and
+  height together (keeps their ratio), above the width / height sliders.
+- Viewport: "Range" slider under the mouth-position pad (x0.2 … x5, centre
+  = x1): how far the pad moves the mouth at full deflection.
+
 ## v1.0.295
 
 ### Added

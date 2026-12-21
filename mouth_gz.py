@@ -40,6 +40,7 @@ def _disc(r0, r1, n=28):
 def elements(s, rig):
     """기즈모를 올릴 손잡이 목록 (입 패드 + 가로 슬라이더)."""
     from . import atlas_vp as AV
+    from . import mouth as MO
     out = []
     if rig is None or rig.type != 'ARMATURE':
         return out
@@ -80,6 +81,7 @@ def elements(s, rig):
                                 "pm": float(m.get("pp", AV._POSM)),
                                 "vh": AV.tw_geo(m, d)[1],
                                 "ax": AV.tw_geo(m, d)[0],
+                                "mul": MO.pos_mul(it),
                                 "d": d, "m": m, "target": it.target})
                 continue
             if d.get("kind") not in ("pad", "vow"):
@@ -192,9 +194,10 @@ def uv_clamp(el, x, y, snap=False):
         if k == 7:
             t = round(t * 2.0) / 2.0          # 위 · 가운데 · 아래
         elif snap:
-            t = round(t * 20.0) / 20.0        # Ctrl: 10 % 단위
-        elif abs(t - 0.5) < 0.015 and k in (0, 1):
-            t = 0.5                           # 100 % 근처는 살짝 붙음
+            t = round(t * (8.0 if k == 9 else 20.0)) / (8.0 if k == 9
+                                                        else 20.0)
+        elif abs(t - 0.5) < (0.03 if k == 9 else 0.015) and k in (0, 1, 8, 9):
+            t = 0.5                           # 100 % (×1) 근처는 살짝 붙음
         return t, 0.0
     if el["kind"] in ("pad", "gaze", "pos"):
         u = max(-1.0, min(1.0, x / el["pm"]))
@@ -237,7 +240,7 @@ def values(el, uv):
         v = AV.tw_from_t(k, uv[0])
         if k == 7:
             return {("TOP", "MID", "BOT")[int(v) % 3]: 1.0}
-        return {"%": v}
+        return {"x" if k == 9 else "%": v}
     if el["kind"] in ("gaze", "pos"):
         return {"X": round(float(uv[0]), 3), "Y": round(float(uv[1]), 3)}
     if el["kind"] == "pad":
@@ -323,10 +326,11 @@ def live(s, rig, el, uv):
         from . import atlas_vp as AV
         k = int(el["d"].get("tw", 6))
         idx = MO.ex_now(rig, it)
-        if idx < 0:
+        if not AV.tw_on(rig, it, k):
             return False
         if el["h"] not in _GRID0:
-            _GRID0[el["h"]] = (idx, tuple(MO.ex_tw(it, idx)))
+            _GRID0[el["h"]] = (idx, MO.pos_mul(it) if k == 9
+                               else tuple(MO.ex_tw(it, idx)))
         AV.tw_set(it, idx, k, AV.tw_from_t(k, uv[0]))
         return True
     if el["kind"] == "pos":
@@ -379,7 +383,7 @@ _GRID0 = {}         # 격자 손잡이 -> 끌기 전의 추가 입 번호 (취�
 def _pos_target(el, uv):
     d = el["d"]
     bx, by = d.get("base") or (0.0, 0.0)
-    R = float(d.get("R") or 0.04)
+    R = float(d.get("R") or 0.04) * el.get("mul", 1.0)
     return bx + uv[0] * R, by + uv[1] * R
 
 
@@ -440,7 +444,7 @@ def _pos_commit(s, rig, it, el, uv):
     lv = AV._LAST.setdefault(it.uid, {}).setdefault("lv", {})
     lv[el["h"]] = ((round(b.location[0], 5), round(b.location[1], 5)),
                    (round(float(rig[d["px"]]), 6),
-                    round(float(rig[d["py"]]), 6)))
+                    round(float(rig[d["py"]]), 6), MO.pos_mul(it)))
     if AT._autokey_on(it):
         MO.key_lin(rig, d["px"])
         MO.key_lin(rig, d["py"])
@@ -461,7 +465,10 @@ def cancel(s, el):
         v0 = _GRID0.pop(el["h"], None)
         it = AT._find(s, el["uid"])
         if v0 is not None and it is not None:
-            MO.ex_tw_put(it, v0[0], v0[1])
+            if int(el["d"].get("tw", 6)) == 9:
+                it["mpos_mul"] = float(v0[1])
+            else:
+                MO.ex_tw_put(it, v0[0], v0[1])
         return
     if el["kind"] == "pos":
         _pos_clear(el)
@@ -489,7 +496,7 @@ def commit(s, rig, el, uv):
         k = int(el["d"].get("tw", 6))
         idx = MO.ex_now(rig, it)
         _GRID0.pop(el["h"], None)
-        if idx < 0:
+        if not AV.tw_on(rig, it, k):
             return False
         AV.tw_set(it, idx, k, AV.tw_from_t(k, uv[0]))
         v = AV.tw_get(it, idx, k)
