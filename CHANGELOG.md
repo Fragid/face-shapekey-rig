@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.278
+
+### Added
+- Gizmo handles on the viewport mouth pad and sliders: click-drag the ring
+  directly (Ctrl snaps, RMB/Esc cancels). While dragging, neither the bone
+  nor any rig property is touched, so the character is not re-evaluated;
+  rig values, the bone handle and the auto-key are written once on release.
+
+### Changed
+- Live drag values now reach the shader through object attributes on the
+  canvas instead of node edits, so the material is not re-evaluated on
+  every mouse move either.
+
 ## v1.0.277
 
 ### Fixed

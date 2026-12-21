@@ -468,7 +468,7 @@ def _topo(s, it, cs=None):
     ks = keys(it)
     same = [[[cs[si][k][lo:hi] == cs[0][k][lo:hi] for _f, lo, hi in _CF]
              for k in ks] for si in range(1, len(cs))]
-    return json.dumps([5, ks, len(cs), prop_set(it),
+    return json.dumps([6, ks, len(cs), prop_set(it),
                        [prop(it, k) for k in ks[1:]],
                        s.rig.name if s.rig else "", same])
 
@@ -665,15 +665,19 @@ def group_build(s, it):
         W[k] = vn.outputs[0]
     # 뷰포트 손잡이를 끄는 동안: 리그 값을 기다리지 않고 여기 값(L_*)을 바로 씀
     # (리그를 건드리면 캐릭터 전체가 다시 계산돼서 끌 때마다 버벅임)
-    live = node("ShaderNodeValue")
+    # 값은 노드가 아니라 캔버스 오브젝트의 커스텀 프로퍼티에서 읽음: 노드 값을
+    # 고치면 머티리얼 전체가 다시 평가되지만, 오브젝트 속성은 숫자만 넘어감
+    live = node("ShaderNodeAttribute")
     live.name = live.label = "Live"
-    live.outputs[0].default_value = 0.0
+    live.attribute_type = 'OBJECT'
+    live.attribute_name = live_name(it, "on")
     for k in ks[1:]:
-        ln = node("ShaderNodeValue")
+        ln = node("ShaderNodeAttribute")
         ln.name = ln.label = "L_" + k
-        ln.outputs[0].default_value = 0.0
-        d9 = math('SUBTRACT', ln.outputs[0], W[k])
-        W[k] = math('MULTIPLY_ADD', d9, live.outputs[0])
+        ln.attribute_type = 'OBJECT'
+        ln.attribute_name = live_name(it, k)
+        d9 = math('SUBTRACT', ln.outputs["Fac"], W[k])
+        W[k] = math('MULTIPLY_ADD', d9, live.outputs["Fac"])
         Lk.new(ng.nodes["W_" + k].outputs[0], W[k].node.inputs[2])
     thr = node("ShaderNodeValue")
     thr.name = thr.label = "Threshold"
@@ -793,36 +797,64 @@ def on_change(self, context):
     _redraw_ui(context)
 
 
+def live_name(it, k):
+    return "fskr_ml_%s_%s" % (it.uid, k)
+
+
+def _live_obs(it):
+    ob = bpy.data.objects.get(it.target) if it.target else None
+    return [ob] if ob is not None else []
+
+
 def live_set(rig, it, vals):
-    """끄는 중인 값({입 키: 값})을 셰이더에 바로 넣음. 리그는 안 건드림."""
+    """끄는 중인 값({입 키: 값})을 셰이더에 바로 넣음. 리그도 노드도 안 건드리고
+    캔버스 오브젝트의 속성 숫자만 바꾼다."""
     ng = bpy.data.node_groups.get(group_name(it))
-    if ng is None or "Live" not in ng.nodes:
+    if ng is None:
         return False
-    for k in keys(it)[1:]:
-        n = ng.nodes.get("L_" + k)
-        if n is None:
+    if "Live" not in ng.nodes or \
+            ng.nodes["Live"].bl_idname != "ShaderNodeAttribute":
+        # 예전 버전에서 만든 노드: 한 번만 새로 만듦
+        try:
+            ng = group_build(bpy.context.scene.fskr, it)
+        except Exception as e:
+            print("FSKR mouth live upgrade:", e)
             return False
-        if k in vals:
-            v = float(vals[k])
-        else:
-            try:
-                v = max(0.0, min(1.0, float(rig[prop(it, k)])))
-            except Exception:
-                v = 0.0
-        if abs(n.outputs[0].default_value - v) > 1e-6:
-            n.outputs[0].default_value = v
-    lv = ng.nodes["Live"].outputs[0]
-    if lv.default_value < 0.5:
-        lv.default_value = 1.0
+        if "Live" not in ng.nodes or \
+                ng.nodes["Live"].bl_idname != "ShaderNodeAttribute":
+            return False
+    obs = _live_obs(it)
+    if not obs:
+        return False
+    for ob in obs:
+        ch = False
+        for k in keys(it)[1:]:
+            if k in vals:
+                v = float(vals[k])
+            else:
+                try:
+                    v = max(0.0, min(1.0, float(rig[prop(it, k)])))
+                except Exception:
+                    v = 0.0
+            n = live_name(it, k)
+            if abs(float(ob.get(n, -1.0)) - v) > 1e-6:
+                ob[n] = v
+                ch = True
+        n = live_name(it, "on")
+        if float(ob.get(n, 0.0)) < 0.5:
+            ob[n] = 1.0
+            ch = True
+        if ch:
+            ob.update_tag()
     return True
 
 
 def live_off(it):
-    ng = bpy.data.node_groups.get(group_name(it))
-    if ng is not None and "Live" in ng.nodes:
-        lv = ng.nodes["Live"].outputs[0]
-        if lv.default_value > 0.5:
-            lv.default_value = 0.0
+    for ob in _live_obs(it):
+        n = live_name(it, "on")
+        if float(ob.get(n, 0.0)) > 0.5:
+            ob[n] = 0.0
+            ob.update_tag()
 
 
 def refresh(s, it):
@@ -1945,9 +1977,19 @@ def mouth_register():
         app_handler_add(bpy.app.handlers.load_post, _on_load)
     except Exception as e:
         print("FSKR mouth register:", e)
+    try:
+        from . import mouth_gz
+        mouth_gz.register()
+    except Exception as e:
+        print("FSKR mouth gizmo:", e)
 
 
 def mouth_unregister():
+    try:
+        from . import mouth_gz
+        mouth_gz.unregister()
+    except Exception:
+        pass
     try:
         if _on_load in bpy.app.handlers.load_post:
             bpy.app.handlers.load_post.remove(_on_load)
