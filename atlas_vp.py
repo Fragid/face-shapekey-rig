@@ -113,6 +113,7 @@ def _auto_src(it):
 
 _VOW_H = 0.11       # 모음 슬라이더 레일 길이 (0 ~ 1)
 _VOW_GAP = 0.05     # 모음 슬라이더 사이 간격
+_PADM = 0.075       # 입 패드 반지름 (가운데 → 변)
 
 
 def _morph(it):
@@ -130,7 +131,16 @@ def _sliders_morph(it):
         out.append({"kind": "list", "h": b + "_seq", "f": b + "_seq_frame",
                     "s": b + "_seq_sel", "n": len(names), "names": names,
                     "name": "", "prop": MO.prop_set(it), "raw": True})
+    pm = MO.pad_map(it)
+    if pm:
+        out.append({"kind": "pad", "h": b + "_pad", "f": b + "_pad_frame",
+                    "s": b + "_pad_sel", "n": 2, "name": "",
+                    "slots": pm,
+                    "props": {k: MO.prop(it, k) for k in set(pm.values())},
+                    "labels": {sl: MO.label(it, k) for sl, k in pm.items()}})
     for k in MO.keys(it)[1:]:
+        if k in pm.values():
+            continue          # 패드에 있는 입은 슬라이더를 따로 안 만듦
         out.append({"kind": "vow", "h": b + "_v" + k, "f": b + "_v" + k
                     + "_frame", "s": b + "_v" + k + "_sel", "n": 2,
                     "name": MO.label(it, k), "prop": MO.prop(it, k)})
@@ -157,7 +167,7 @@ def _sig(it):
     return json.dumps([int(it.rows), int(it.cols), it.image, it.layout,
                        [(d["kind"], d["n"], d.get("names"),
                          d.get("name") if d["kind"] == "vow" else None,
-                         d.get("prop"))
+                         d.get("prop"), d.get("slots"), d.get("labels"))
                         for d in _sliders(it)]])
 
 
@@ -623,6 +633,11 @@ def _layout(it, cols, rows, cw, ch, step):
             x += lw + 0.04
             foot = max(foot, -(y0 - _LIST_STEP * (d["n"] - 1)
                                - _LIST_STEP / 2 - 0.005))
+        elif d["kind"] == "pad":
+            y0 = top_y - 0.05 - _PADM
+            pos.append((x + 0.045 + _PADM, y0))
+            x += 2 * _PADM + 0.10
+            foot = max(foot, -(y0 - _PADM - 0.045))
         elif d["kind"] == "vow":
             y0 = top_y - 0.03 - _VOW_H
             w9 = max(_VOW_GAP, _name_w(d.get("name", ""), 0.016) + 0.016)
@@ -775,8 +790,10 @@ def vp_build(context, s, it):
             "xr": max([x + 0.06 for d, (x, _y) in zip(sls, spos)
                        if d["kind"] == "talk"] or [0.0]),
             "ls": _LIST_STEP, "vh": _VOW_H,
+            "pm": _PADM,
             "sl": [{"h": d["h"], "kind": d["kind"], "n": d["n"],
-                    "prop": d.get("prop", "")}
+                    "prop": d.get("prop", ""), "slots": d.get("slots"),
+                    "props": d.get("props")}
                    for d in sls]}
     fb["fskr_spr"] = json.dumps(meta)
     fb["fskr_spr_top"] = 0.05
@@ -818,6 +835,23 @@ def vp_build(context, s, it):
                   "-min(max(floor(-y/%r+0.5),0),%d)*%r" % (ls, n - 1, ls),
                   "0.0"],
                  {"y": (rig, tp)})
+        elif d["kind"] == "pad":
+            P9 = _PADM
+            v9p = [(-P9, -P9, 0), (P9, -P9, 0), (P9, P9, 0), (-P9, P9, 0),
+                   (-P9, 0, 0), (P9, 0, 0), (0, -P9, 0), (0, P9, 0),
+                   (-P9 * .12, -P9 * .12, 0), (P9 * .12, P9 * .12, 0),
+                   (-P9 * .12, P9 * .12, 0), (P9 * .12, -P9 * .12, 0)]
+            w_pad = _mesh_obj(coll, "%s_pad%d" % (nm["wt"], int(P9 * 1000)),
+                              v9p, [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5),
+                                    (6, 7), (8, 9), (10, 11)])
+            _bone_setup(rig, tf, w_pad, (1.0, 1.0, 1.0))
+            _bone_setup(rig, th, w_sel, (0.026, 0.026, 1.0))
+            _limit(th, (-P9, P9), (-P9, P9))
+            tpx = 'pose.bones["%s"].location[0]' % d["h"]
+            _drv(rig, 'pose.bones["%s"].location' % d["s"],
+                 ["min(max(x,%r),%r)" % (-P9, P9),
+                  "min(max(y,%r),%r)" % (-P9, P9), "0.0"],
+                 {"x": (rig, tpx), "y": (rig, tp)})
         elif d["kind"] == "vow":
             w_vow = _talk_widget(coll, "%s_v%d" % (nm["wt"],
                                                    int(_VOW_H * 1000)),
@@ -886,6 +920,15 @@ def vp_build(context, s, it):
                             src=(_auto_src(it) if k == 0
                                  and not d.get("raw") else None))
                 ob.data.align_x = 'LEFT'
+        elif d["kind"] == "pad":
+            from .mouth import _pad_sq, _PAD_ANG
+            for sl, body in d["labels"].items():
+                ux, uy = _pad_sq(_PAD_ANG[sl])
+                g9 = _PADM + 0.022
+                ob = _label(context, rig, "%s_p%s" % (nm["lbl"], sl), body,
+                            0.016, nm["f"],
+                            at((sx + ux * g9, sy + uy * g9 - 0.006, 0.0)))
+                ob.data.align_x = 'CENTER'
         elif d["kind"] == "vow":
             ob = _label(context, rig, "%s_v%s" % (nm["lbl"], d["h"][-2:]
                         if d["h"][-2] == "X" else d["h"][-1:]), d["name"],
@@ -1034,7 +1077,25 @@ def _absorb(scene, s, rig, it, m):
     if lh:
         keep_h = _loc_cell(m, ev(lh, 0, cur), ev(lh, 1, cur))
     keep_qt = {}
+    keep_pad = []
     for d in sls:
+        if d.get("kind") == "pad":
+            from .mouth import key_lin, pad_weights
+            ld = locs(d["h"])
+            pmx = m.get("pm", _PADM)
+            for f in frames(ld):
+                ws = pad_weights(d["slots"], ev(ld, 0, f) / pmx,
+                                 ev(ld, 1, f) / pmx)
+                for k9, w9 in ws.items():
+                    p9 = d["props"].get(k9)
+                    if p9 in rig.keys():
+                        rig[p9] = float(w9)
+                        key_lin(rig, p9, f)
+                n += 1
+            if ld:
+                keep_pad.append((d, pad_weights(
+                    d["slots"], ev(ld, 0, cur) / pmx, ev(ld, 1, cur) / pmx)))
+            continue
         prop = d.get("prop") or (pq if d.get("kind") == "list" else ptk)
         if prop not in rig.keys():
             continue
@@ -1051,6 +1112,11 @@ def _absorb(scene, s, rig, it, m):
         rig[pr], rig[pc] = keep_h
     for prop, v in keep_qt.items():
         rig[prop] = v
+    for d, ws in keep_pad:
+        for k9, w9 in ws.items():
+            p9 = d["props"].get(k9)
+            if p9 in rig.keys():
+                rig[p9] = float(w9)
     return n
 
 
@@ -1110,6 +1176,9 @@ def _sync_one(scene, s, rig, it, from_frame=False):
         b = rig.pose.bones.get(d["h"])
         if b is None or "kind" not in d:
             continue
+        if d["kind"] == "pad":
+            key = _sync_pad(rig, it, m, d, b, lv_last, from_frame, key)
+            continue
         prop = d.get("prop") or (pq if d["kind"] == "list" else ptk)
         if prop not in rig.keys():
             continue
@@ -1132,6 +1201,43 @@ def _sync_one(scene, s, rig, it, from_frame=False):
             else:
                 b.location[1] = _level_loc(m, d, cur)
         lv_last[d["h"]] = cur
+
+
+def _sync_pad(rig, it, m, d, b, last, from_frame, key):
+    """입 패드: 값이 밖에서 바뀌면 손잡이를 옮기고, 손잡이를 끌면 값을 쓴다."""
+    from .mouth import key_lin, pad_pos, pad_weights
+    pmx = m.get("pm", _PADM)
+    props = {k: p for k, p in (d.get("props") or {}).items()
+             if p in rig.keys()}
+    if not props:
+        return key
+    vals = {}
+    for k, p in props.items():
+        try:
+            vals[k] = round(max(0.0, min(1.0, float(rig[p]))), 4)
+        except Exception:
+            vals[k] = 0.0
+    loc = (round(max(-pmx, min(pmx, b.location[0])), 5),
+           round(max(-pmx, min(pmx, b.location[1])), 5))
+    prev = last.get(d["h"])
+    if from_frame or prev is None or prev[1] != vals:
+        # 값이 기준 (프레임 이동 · 패널 · 립싱크 키)
+        u, v = pad_pos(d["slots"], vals)
+        b.location[0], b.location[1] = u * pmx, v * pmx
+        loc = (round(b.location[0], 5), round(b.location[1], 5))
+    elif prev[0] != loc:
+        # 사용자가 손잡이를 끎 → 값 기록
+        ws = pad_weights(d["slots"], loc[0] / pmx, loc[1] / pmx)
+        key = _autokey_on(it) if key is None else key
+        for k, p in props.items():
+            w = float(ws.get(k, 0.0))
+            rig[p] = w
+            vals[k] = round(w, 4)
+            if key:
+                key_lin(rig, p)
+        _tag(rig, it)
+    last[d["h"]] = (loc, vals)
+    return key
 
 
 _AUTO = {"pending": set(), "tried": {}}

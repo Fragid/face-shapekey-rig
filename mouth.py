@@ -95,6 +95,20 @@ _T = [
     ("이 음량이면 다 벌림", "Fully open at this loudness",
      "この音量で全開", "达到此音量时完全张开"),
     ("입 세트 %d", "Mouth set %d", "口セット %d", "嘴型组 %d"),
+    ("뷰포트 입 패드", "Viewport mouth pad", "ビューポートの口パッド", "视口嘴型面板"),
+    ("비움", "Empty", "空き", "空"),
+    ("패드 칸에 입 지정", "Assign a mouth to the pad slot", "パッドの枠に口を割り当て",
+     "为面板格指定嘴型"),
+    ("뷰포트 입 패드의 이 방향에 둘 입을 고릅니다. 패드에 없는 입은 옆에 "
+     "슬라이더로 나옵니다",
+     "Pick the mouth for this direction of the viewport mouth pad. Mouths "
+     "not on the pad get a slider beside it",
+     "ビューポートの口パッドのこの方向に置く口を選びます。パッドにない口は"
+     "横にスライダーで出ます",
+     "选择放在视口嘴型面板此方向的嘴型。不在面板上的嘴型会在旁边显示为滑块"),
+    ("패드 배치 · 가운데 = 닫힘, 끝으로 갈수록 크게",
+     "Pad layout · center = closed, bigger toward the edge",
+     "パッド配置 · 中央 = 閉じ、端ほど大きく", "面板布局 · 中心 = 闭合，越靠边越大"),
     ("뷰포트 입 슬라이더", "Viewport mouth sliders", "ビューポートの口スライダー",
      "视口嘴型滑块"),
     ("입 위치·크기", "Mouth position · size", "口の位置・サイズ", "嘴的位置·大小"),
@@ -1131,6 +1145,197 @@ class FSKR_OT_mouth_extra_remove(bpy.types.Operator):
         return {'FINISHED'}
 
 
+# ------------------------------------------------------------------
+# 뷰포트 입 패드 (2D): 가운데 = 닫힘, 8방향 = 입 모양
+# ------------------------------------------------------------------
+
+PAD_SLOTS = (("right", 0.0), ("ur", 45.0), ("up", 90.0), ("ul", 135.0),
+             ("left", 180.0), ("dl", 225.0), ("down", 270.0), ("dr", 315.0))
+_PAD_ANG = dict(PAD_SLOTS)
+_PAD_DEF = (("left", "I"), ("ul", "E"), ("up", "A"), ("ur", "O"),
+            ("right", "U"))
+_PAD_FREE = ("down", "dl", "dr")
+
+
+def pad_map(it):
+    """패드 칸 → 입 키. 저장값이 없으면 기본 배치 (I·E·A·O·U 위쪽 반원,
+    추가 입은 아래쪽)."""
+    ks = set(keys(it)[1:])
+    try:
+        raw = json.loads(it.get("mpad", "") or "null")
+    except Exception:
+        raw = None
+    if isinstance(raw, dict):
+        return {sl: k for sl, k in raw.items()
+                if sl in _PAD_ANG and k in ks}
+    pm = {sl: k for sl, k in _PAD_DEF if k in ks}
+    ex = [k for k in keys(it)[1:] if k not in VOWELS]
+    for sl, k in zip(_PAD_FREE, ex):
+        pm[sl] = k
+    return pm
+
+
+def pad_set(it, slot, key):
+    pm = pad_map(it)
+    if key and key != '-':
+        for sl in [sl for sl, k in pm.items() if k == key]:
+            del pm[sl]          # 한 입은 한 칸에만
+        pm[slot] = key
+    else:
+        pm.pop(slot, None)
+    it["mpad"] = json.dumps(pm)
+
+
+def _pad_ring(pm):
+    return sorted(((_PAD_ANG[sl], sl) for sl in pm), key=lambda a: a[0])
+
+
+def _pad_sq(deg):
+    """둘레 위치(칸 하나 = 45) → 정사각형 테두리 위의 점."""
+    q = (deg / 45.0) % 8.0
+    if q <= 1.0:
+        return 1.0, q
+    if q <= 3.0:
+        return 2.0 - q, 1.0
+    if q <= 5.0:
+        return -1.0, 4.0 - q
+    if q <= 7.0:
+        return q - 6.0, -1.0
+    return 1.0, q - 8.0
+
+
+def _pad_deg(u, v):
+    """손잡이 방향 → 둘레 위치. 변의 한가운데가 두 칸의 정확히 절반."""
+    m = max(abs(u), abs(v)) or 1.0
+    x, y = u / m, v / m
+    if x >= 1.0 - 1e-9:
+        q = y
+    elif y >= 1.0 - 1e-9:
+        q = 2.0 - x
+    elif x <= -1.0 + 1e-9:
+        q = 4.0 - y
+    else:
+        q = 6.0 + x
+    return (q * 45.0) % 360.0
+
+
+def pad_weights(pm, u, v):
+    """손잡이 위치(-1~1) → {입 키: 값}. 가운데서 멀수록 크게, 방향은
+    가까운 두 칸 사이를 섞는다."""
+    out = {k: 0.0 for k in pm.values()}
+    r = min(1.0, max(abs(u), abs(v)))
+    ring = _pad_ring(pm)
+    if r < 1e-5 or not ring:
+        return out
+    if len(ring) == 1:
+        out[pm[ring[0][1]]] = r
+        return out
+    th = _pad_deg(u, v)
+    ia = max([i for i, (a, _s) in enumerate(ring) if a <= th + 1e-9]
+             or [len(ring) - 1])
+    ib = (ia + 1) % len(ring)
+    span = (ring[ib][0] - ring[ia][0]) % 360.0 or 360.0
+    t = ((th - ring[ia][0]) % 360.0) / span
+    out[pm[ring[ia][1]]] += r * (1.0 - t)
+    out[pm[ring[ib][1]]] += r * t
+    return {k: round(w, 4) for k, w in out.items()}
+
+
+def pad_pos(pm, vals):
+    """{입 키: 값} → 손잡이 위치(-1~1). 가장 큰 입과 그 이웃 칸으로 잡는다."""
+    ring = _pad_ring(pm)
+    if not ring:
+        return 0.0, 0.0
+    ws = [max(0.0, float(vals.get(pm[sl], 0.0))) for _a, sl in ring]
+    i = max(range(len(ring)), key=lambda j: ws[j])
+    a = ws[i]
+    if a < 1e-5:
+        return 0.0, 0.0
+    n = len(ring)
+    ip, inx = (i - 1) % n, (i + 1) % n
+    b, j, sign = 0.0, i, 1.0
+    if n > 1:
+        if ws[inx] >= ws[ip] and inx != i:
+            b, j, sign = ws[inx], inx, 1.0
+        elif ip != i:
+            b, j, sign = ws[ip], ip, -1.0
+        if pm[ring[j][1]] == pm[ring[i][1]]:
+            b = 0.0
+    r = min(1.0, a + b)
+    if b < 1e-5:
+        th = ring[i][0]
+    else:
+        span = ((ring[j][0] - ring[i][0]) * sign) % 360.0 or 360.0
+        th = ring[i][0] + sign * span * (b / (a + b))
+    x, y = _pad_sq(th)
+    return x * r, y * r
+
+
+_PAD_ITEMS = []
+
+
+def _pad_key_items(self, context):
+    global _PAD_ITEMS
+    out = [('-', _tr("비움"), "")]
+    try:
+        _s, it = _item(context, self.uid)
+        if it is not None:
+            out += [(k, label(it, k), "") for k in keys(it)[1:]]
+    except Exception:
+        pass
+    _PAD_ITEMS = out
+    return _PAD_ITEMS
+
+
+class FSKR_OT_mouth_pad_slot(bpy.types.Operator):
+    bl_idname = "fskr.mouth_pad_slot"
+    bl_label = "패드 칸에 입 지정"
+    bl_description = ("뷰포트 입 패드의 이 방향에 둘 입을 고릅니다. 패드에 없는 "
+                      "입은 옆에 슬라이더로 나옵니다")
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    slot: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    key: bpy.props.EnumProperty(items=_pad_key_items)
+
+    def execute(self, context):
+        s, it = _item(context, self.uid)
+        if it is None or self.slot not in _PAD_ANG:
+            return {'CANCELLED'}
+        pad_set(it, self.slot, self.key)
+        try:
+            from .atlas_vp import vp_exists, vp_schedule
+            if s.rig is not None and vp_exists(s.rig, it):
+                vp_schedule(it.uid)
+        except Exception:
+            pass
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+def draw_pad_map(col, it):
+    """⑥ 패드 배치: 3×3 칸 (가운데 = 닫힘)."""
+    pm = pad_map(it)
+    b = col.column(align=True)
+    g = b.column(align=True)
+    g.active = False
+    g.scale_y = 0.8
+    g.label(text=_tr("패드 배치 · 가운데 = 닫힘, 끝으로 갈수록 크게"))
+    for rowsl in (("ul", "up", "ur"), ("left", None, "right"),
+                  ("dl", "down", "dr")):
+        r = b.row(align=True)
+        for sl in rowsl:
+            if sl is None:
+                c = r.row(align=True)
+                c.enabled = False
+                c.operator("fskr.mouth_pad_slot", text=_tr("닫힘"))
+                continue
+            k = pm.get(sl)
+            op = r.operator_menu_enum("fskr.mouth_pad_slot", "key",
+                                      text=label(it, k) if k else "·")
+            op.uid, op.slot = it.uid, sl
+
+
 def key_lin(rig, p, frame=None):
     """모음 슬라이더 키 (LINEAR: 입이 서서히 벌어지게)."""
     fr = bpy.context.scene.frame_current if frame is None else frame
@@ -1587,9 +1792,10 @@ def draw(col, context, s, rig, it, has_icons):
     lr.active = it.lip_on
     lr.prop(it, "lip_th_open", text=_tr("이 음량이면 다 벌림"), slider=True)
     vb = col.box().column(align=True)
-    vb.label(text=_tr("뷰포트 입 슬라이더"), icon='ARMATURE_DATA')
+    vb.label(text=_tr("뷰포트 입 패드"), icon='ARMATURE_DATA')
     from .atlas_vp import vp_draw
     vp_draw(vb, rig, it)
+    draw_pad_map(vb, it)
 
 
 def draw_mini(b, rig, it):
@@ -1617,6 +1823,7 @@ def draw_mini(b, rig, it):
 
 mouth_classes = (
     FSKR_OT_mouth_from_part, FSKR_OT_mouth_create, FSKR_OT_mouth_place_fix,
+    FSKR_OT_mouth_pad_slot,
     FSKR_OT_mouth_setup, FSKR_OT_mouth_set_add, FSKR_OT_mouth_set_remove,
     FSKR_OT_mouth_set_use, FSKR_OT_mouth_extra_add,
     FSKR_OT_mouth_extra_remove, FSKR_OT_mouth_key, FSKR_OT_mouth_measure,

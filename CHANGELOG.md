@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.273
+
+### Changed
+- The viewport mouth controller is now a 2D pad like the driver-mode mouth
+  pad: one handle, center = closed, directions = mouths (default
+  I·E·A·O·U along the top half), mixing the two nearest mouths in between.
+  The pad layout is editable in the ⑥ Mouth tab; mouths not on the pad get
+  a slider beside it.
+
 ## v1.0.272
 
 ### Added
