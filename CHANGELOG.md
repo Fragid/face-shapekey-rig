@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.281
+
+### Added
+- Frame and handle colour pickers for the viewport mouth pad in the ⑥
+  Mouth tab; the handle gizmo follows the handle colour.
+
+### Changed
+- Brighter default frame colour and slightly thicker frame lines for the
+  mouth pad and sliders (controllers still on the old default switch on
+  the next update).
+
 ## v1.0.280
 
 ### Added

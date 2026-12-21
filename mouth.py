@@ -95,6 +95,8 @@ _T = [
     ("이 음량이면 다 벌림", "Fully open at this loudness",
      "この音量で全開", "达到此音量时完全张开"),
     ("입 세트 %d", "Mouth set %d", "口セット %d", "嘴型组 %d"),
+    ("틀 색", "Frame color", "枠の色", "框颜色"),
+    ("손잡이 색", "Handle color", "ハンドルの色", "手柄颜色"),
     ("위의 '립싱크: 모음 슬라이더로 굽기'를 켜 주세요",
      "Turn on 'Lip sync: bake to vowel sliders' above",
      "上の「リップシンク: 母音スライダーにベイク」をオンにしてください",
@@ -1963,6 +1965,23 @@ def draw(col, context, s, rig, it, has_icons):
     from .atlas_vp import vp_draw
     vp_draw(vb, rig, it)
     vb.prop(it, "msnap", text=_tr("앵커 스냅 임계값"))
+    try:        # 색: 틀(선·눈금) / 손잡이
+        from .atlas_vp import _names, vp_exists
+        if rig is not None and vp_exists(rig, it):
+            nm9 = _names(it)
+            fb9 = rig.pose.bones.get(nm9["f"])
+            hb9 = rig.pose.bones.get(nm9["h"])
+            cr = vb.row(align=True)
+            if fb9 is not None:
+                sp = cr.split(factor=0.45, align=True)
+                sp.label(text=_tr("틀 색"))
+                sp.prop(fb9, "fskr_vcol", text="")
+            if hb9 is not None:
+                sp = cr.split(factor=0.55, align=True)
+                sp.label(text=_tr("손잡이 색"))
+                sp.prop(hb9, "fskr_vcol", text="")
+    except Exception:
+        pass
     draw_pad_map(vb, it)
 
 

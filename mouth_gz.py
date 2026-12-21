@@ -525,6 +525,12 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
                 if gz.drag:
                     continue
                 gz.el = el
+                try:                      # 고리 색 = 손잡이 색
+                    c9 = tuple(rig.pose.bones[el["h"]].color.custom.normal)
+                    if rig.pose.bones[el["h"]].color.palette == 'CUSTOM':
+                        gz.color = c9
+                except Exception:
+                    pass
                 ov = _OVERRIDE.get(el["h"])
                 if ov is not None:            # G로 끄는 중: 고리가 따라감
                     gz.hide = False

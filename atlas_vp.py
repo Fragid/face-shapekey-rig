@@ -71,6 +71,7 @@ _PAD_MAX = 0.24     # 격자 패드의 긴 변 길이 (패널 단위)
 _TALK_N = 4         # 말하기 단계 수: 0 기본, 1 닫힘, 2 반, 3 열림
 _GRID_COLOR = (0.30, 0.42, 0.55)   # 격자/레일: 차분하게
 _SEL_COLOR = (1.00, 0.86, 0.10)    # 지금 고른 칸: 눈에 띄게
+_PAD_COLOR = (0.62, 0.80, 1.00)    # 입 패드/슬라이더 틀: 밝은 하늘색
 _TALK_COLOR = (0.55, 0.40, 0.28)
 _SEL_WIRE = 2.5                    # 선택 칸 테두리 두께 (픽셀)
 
@@ -786,10 +787,16 @@ def vp_build(context, s, it):
                 0.0 if old.get("fv") else _old_gap(rig, nm, old_foot))
     from .layer_vp import _cur_col
     cols_keep = (_GRID_COLOR, _SEL_COLOR)
+    if _morph(it):
+        cols_keep = (_PAD_COLOR, _SEL_COLOR)   # 어두운 배경에서도 보이는 밝은 색
     if nm["f"] in rig.pose.bones:
         hb0 = rig.pose.bones.get(nm["h"])
-        cols_keep = (_cur_col(rig.pose.bones[nm["f"]], _GRID_COLOR),
+        cols_keep = (_cur_col(rig.pose.bones[nm["f"]], cols_keep[0]),
                      _cur_col(hb0, _SEL_COLOR) if hb0 else _SEL_COLOR)
+        if _morph(it) and all(abs(a - b) < 0.004 for a, b in
+                              zip(cols_keep[0], _GRID_COLOR)):
+            # 예전 기본색(어두운 남색)을 한 번도 안 바꾼 틀: 밝은 색으로
+            cols_keep = (_PAD_COLOR, cols_keep[1])
     vp_remove(context, rig, it)
     _to_object_mode(context, rig)
 
@@ -946,6 +953,9 @@ def vp_build(context, s, it):
                  {"y": (rig, tp)})
         if hasattr(th, "custom_shape_wire_width"):
             th.custom_shape_wire_width = _SEL_WIRE
+        if d["kind"] in ("pad", "vow") and \
+                hasattr(tf, "custom_shape_wire_width"):
+            tf.custom_shape_wire_width = 1.6     # 틀 선을 조금 굵게
         _set_color(tf, True, cols_keep[0])
         _set_color(th, True, cols_keep[1])
         _set_color(ts, True, cols_keep[1])
