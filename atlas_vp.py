@@ -45,6 +45,9 @@ from .atlas import (
 
 
 _EN.update({
+    "벌림": "Open", "다묾": "Closed", "다 벌림": "Fully open",
+    "다문 높이": "Closed height", "고정": "Fixed edge", "입 위치": "Mouth position",
+    "아래": "Bottom", "가운데": "Middle", "위": "Top",
     "뷰포트 컨트롤러 만들기": "Create viewport controller",
     "뷰포트 컨트롤러 갱신": "Update viewport controller",
     "뷰포트 컨트롤러 삭제": "Remove viewport controller",
@@ -56,6 +59,9 @@ _EN.update({
     "핸들 키 %d개를 칸 키로 변환": "Converted %d handle keys to cell keys",
 })
 _JA.update({
+    "벌림": "開き", "다묾": "閉じ", "다 벌림": "全開",
+    "다문 높이": "閉じた高さ", "고정": "固定", "입 위치": "口の位置",
+    "아래": "下", "가운데": "中央", "위": "上",
     "뷰포트 컨트롤러 만들기": "ビューポートコントローラー作成",
     "뷰포트 컨트롤러 갱신": "ビューポートコントローラー更新",
     "뷰포트 컨트롤러 삭제": "ビューポートコントローラー削除",
@@ -117,6 +123,8 @@ _VOW_H = 0.11       # 모음 슬라이더 레일 길이 (0 ~ 1)
 _VOW_GAP = 0.05     # 모음 슬라이더 사이 간격
 _VOW_ROW = 0.055    # 가로 슬라이더 줄 간격
 _NONE_W = 0.7       # 추가 입 격자 왼쪽 '없음' 칸의 폭 (칸 폭 대비)
+_POSM = 0.05        # 입 위치 패드 반지름
+_TW_H = 0.10        # 추가 입 설정 세로 슬라이더의 길이
 _PADM = 0.075       # 입 패드 반지름 (가운데 → 변)
 
 
@@ -137,6 +145,25 @@ def _sliders_morph(it):
                     "s": b + "_ex_sel", "n": 2, "name": "",
                     "prop": MO.prop_ex(it), "cols": cols, "rows": rows,
                     "cw": cw, "ch": ch, "ok": list(ok)})
+    if len(MO.keys(it)) > 1:
+        # 벌림: 길고 정교한 세로 슬라이더 (격자 높이만큼). 키가 찍힘
+        H9 = 0.2
+        for d9 in out:
+            if d9["kind"] == "grid":
+                H9 = max(0.16, min(0.36, d9["rows"] * d9["ch"]))
+        out.append({"kind": "open", "h": b + "_opn", "f": b + "_opn_frame",
+                    "s": b + "_opn_sel", "n": 2, "name": _tr("벌림"),
+                    "H": round(H9, 4),
+                    "ticks": [_tr("다묾"), _tr("다 벌림")],
+                    "props": {k: MO.prop(it, k) for k in MO.keys(it)[1:]}})
+    if ok:      # 지금 고른 추가 입의 '다문 높이'와 '고정할 곳'
+        out.append({"kind": "tw", "h": b + "_twC", "f": b + "_twC_frame",
+                    "s": b + "_twC_sel", "n": 2, "tw": 6,
+                    "name": _tr("다문 높이")})
+        out.append({"kind": "tw", "h": b + "_twA", "f": b + "_twA_frame",
+                    "s": b + "_twA_sel", "n": 2, "tw": 7,
+                    "name": _tr("고정"),
+                    "ticks": [_tr("아래"), _tr("가운데"), _tr("위")]})
     if len(it.msets) > 1:
         names = [ms.name or ("%d" % (i + 1)) for i, ms in enumerate(it.msets)]
         out.append({"kind": "list", "h": b + "_seq", "f": b + "_seq_frame",
@@ -155,6 +182,19 @@ def _sliders_morph(it):
                     "slots": pm,
                     "props": {k: MO.prop(it, k) for k in set(pm.values())},
                     "labels": {sl: MO.label(it, k) for sl, k in pm.items()}})
+    # 입 전체 위치 (상하좌우) 패드: AEIOU 패드 오른쪽
+    try:
+        s9 = bpy.context.scene.fskr
+        pp = MO.pos_props(s9, it)
+        if pp is not None:
+            bx, by = MO.pos_base(s9.rig, it, pp[0], pp[1])
+            out.append({"kind": "pos", "h": b + "_pos", "f": b + "_pos_frame",
+                        "s": b + "_pos_sel", "n": 2, "name": _tr("입 위치"),
+                        "px": pp[0], "py": pp[1],
+                        "base": [round(bx, 6), round(by, 6)],
+                        "R": MO.MPOS_R})
+    except Exception as e:
+        print("FSKR mouth pos pad:", e)
     return out
 
 
@@ -177,9 +217,11 @@ def _sliders(it):
 def _sig(it):
     return json.dumps([int(it.rows), int(it.cols), it.image, it.layout,
                        [(d["kind"], d["n"], d.get("names"),
-                         d.get("name") if d["kind"] == "vow" else None,
+                         d.get("name") if d["kind"] in ("vow", "tw", "pos")
+                         else None,
                          d.get("prop"), d.get("slots"), d.get("labels"),
-                         d.get("ok"), d.get("cols"), d.get("rows"))
+                         d.get("ok"), d.get("cols"), d.get("rows"),
+                         d.get("tw"), d.get("base"), d.get("px"), "v", d.get("H"))
                         for d in _sliders(it)]])
 
 
@@ -200,7 +242,7 @@ def _meta(rig, it):
 def vp_stale(rig, it):
     m = _meta(rig, it)
     return m is not None and (m.get("sig") != _sig(it)
-                              or int(m.get("fv", 0) or 0) < 8)
+                              or int(m.get("fv", 0) or 0) < 9)
 
 
 def _geom(it):
@@ -334,16 +376,33 @@ def _pad_widget(coll, name, P, slots):
     return _mesh_obj(coll, name, v, e)
 
 
-def _rail_widget(coll, name, H):
-    """가로 슬라이더 레일: 선 하나 + 눈금 셋. 원점 = 왼쪽 끝(0)."""
+def _rail_widget(coll, name, H, vert=False):
+    """슬라이더 레일: 선 하나 + 눈금 셋. 원점 = 왼쪽 끝(0) (세로면 아래 끝)."""
     v, e = [], []
 
     def line(a, b):
+        if vert:
+            a, b = (a[1], a[0], 0), (b[1], b[0], 0)
         v.extend([a, b])
         e.append((len(v) - 2, len(v) - 1))
     line((0, 0, 0), (H, 0, 0))
     for x, w in ((0.0, 0.011), (H, 0.011), (H / 2, 0.006)):
         line((x, -w, 0), (x, w, 0))
+    return _mesh_obj(coll, name, v, e)
+
+
+def _ruler_widget(coll, name, H):
+    """긴 세로 슬라이더 레일: 10 % 마다 눈금, 0·50·100 %는 길게. 원점 = 아래 끝."""
+    v, e = [], []
+
+    def line(a, b):
+        v.extend([a, b])
+        e.append((len(v) - 2, len(v) - 1))
+    line((0, 0, 0), (0, H, 0))
+    for i in range(21):
+        w = 0.016 if i in (0, 20) else 0.012 if i == 10 else \
+            0.008 if i % 2 == 0 else 0.004
+        line((-w, H * i / 20.0, 0), (w, H * i / 20.0, 0))
     return _mesh_obj(coll, name, v, e)
 
 
@@ -790,6 +849,22 @@ def _layout(it, cols, rows, cw, ch, step):
             pos.append((x + 0.04 + ml / 2 + _PADM, y0))
             x += 2 * _PADM + 0.08 + ml / 2 + mr / 2 + 0.02
             foot = max(foot, -(y0 - _PADM - 0.05))
+        elif d["kind"] == "pos":
+            y0 = top_y - 0.055 - _POSM
+            pos.append((x + 0.02 + _POSM, y0))
+            x += 2 * _POSM + 0.06
+            foot = max(foot, -(y0 - _POSM - 0.03))
+        elif d["kind"] == "open":
+            y0 = top_y - 0.04 - d["H"]             # 격자와 위·아래를 맞춤
+            pos.append((x + 0.03, y0))
+            x += 0.105
+            foot = max(foot, -(y0 - 0.03))
+        elif d["kind"] == "tw":
+            # 세로 슬라이더: 원점 = 아래 끝, 이름은 레일 위
+            y0 = top_y - 0.06 - _TW_H
+            pos.append((x + 0.035, y0))
+            x += 0.07 + (0.035 if d.get("ticks") else 0.0)
+            foot = max(foot, -(y0 - 0.03))
         elif d["kind"] == "vow":
             # 가로 슬라이더: 한 줄에 하나씩 아래로 쌓음 (이름은 레일 위)
             vows = [e9 for e9 in sls if e9["kind"] == "vow"]
@@ -951,14 +1026,17 @@ def vp_build(context, s, it):
     fb["fskr_fixed"] = 1
     meta = {"cols": cols, "rows": rows, "cw": cw, "ch": ch,
             "step": step, "sig": _sig(it), "uid": it.uid, "foot": foot,
-            "fv": 8,
+            "fv": 9,
             "xr": max([x + 0.06 for d, (x, _y) in zip(sls, spos)
                        if d["kind"] == "talk"] or [0.0]),
-            "ls": _LIST_STEP, "vh": _VOW_H,
+            "ls": _LIST_STEP, "vh": _VOW_H, "pp": _POSM, "th": _TW_H,
             "pm": _PADM,
             "sl": [{"h": d["h"], "kind": d["kind"], "n": d["n"],
                     "prop": d.get("prop", ""), "slots": d.get("slots"),
                     "props": d.get("props"), "ok": d.get("ok"),
+                    "tw": d.get("tw"), "px": d.get("px"), "py": d.get("py"),
+                    "H": d.get("H"),
+                    "base": d.get("base"), "R": d.get("R"),
                     "cols": d.get("cols"), "rows": d.get("rows"),
                     "cw": d.get("cw"), "ch": d.get("ch")}
                    for d in sls]}
@@ -1033,6 +1111,39 @@ def vp_build(context, s, it):
                  ["min(max(x,%r),%r)" % (-P9, P9),
                   "min(max(y,%r),%r)" % (-P9, P9), "0.0"],
                  {"x": (rig, tpx), "y": (rig, tp)})
+        elif d["kind"] == "pos":
+            w_pp = _pad_widget(coll, "%s_posq%d" % (nm["wt"],
+                                                    int(_POSM * 1000)),
+                               _POSM, {})
+            _bone_setup(rig, tf, w_pp, (1.0, 1.0, 1.0))
+            _bone_setup(rig, th, _ring_widget(coll), (0.024, 0.024, 1.0))
+            _limit(th, (-_POSM, _POSM), (-_POSM, _POSM))
+            tpx = 'pose.bones["%s"].location[0]' % d["h"]
+            _drv(rig, 'pose.bones["%s"].location' % d["s"],
+                 ["min(max(x,%r),%r)" % (-_POSM, _POSM),
+                  "min(max(y,%r),%r)" % (-_POSM, _POSM), "0.0"],
+                 {"x": (rig, tpx), "y": (rig, tp)})
+        elif d["kind"] == "open":
+            H9 = float(d["H"])
+            _bone_setup(rig, tf, _ruler_widget(coll, "%s_ru%d" % (
+                nm["wt"], int(H9 * 1000)), H9), (1.0, 1.0, 1.0))
+            _bone_setup(rig, th, w_sel, (0.056, 0.02, 1.0))
+            _limit(th, (0.0, 0.0), (0.0, H9))
+            _drv(rig, 'pose.bones["%s"].location' % d["s"],
+                 ["0.0", "min(max(y,0),%r)" % H9, "0.0"], {"y": (rig, tp)})
+        elif d["kind"] == "tw":
+            w_tw = _rail_widget(coll, "%s_tv%d" % (nm["wt"],
+                                                   int(_TW_H * 1000)),
+                                _TW_H, True)
+            _bone_setup(rig, tf, w_tw, (1.0, 1.0, 1.0))
+            _bone_setup(rig, th, _ring_widget(coll), (0.024, 0.024, 1.0))
+            _limit(th, (0.0, 0.0), (0.0, _TW_H))
+            ex9 = "min(max(y,0),%r)" % _TW_H
+            if d.get("tw") == 7:      # 세 자리(위·가운데·아래)에 딱 붙어 보이게
+                ex9 = "floor(min(max(y,0),%r)/%r*2+0.5)/2*%r" % (
+                    _TW_H, _TW_H, _TW_H)
+            _drv(rig, 'pose.bones["%s"].location' % d["s"],
+                 ["0.0", ex9, "0.0"], {"y": (rig, tp)})
         elif d["kind"] == "vow":
             w_vow = _rail_widget(coll, "%s_h%d" % (nm["wt"],
                                                    int(_VOW_H * 1000)),
@@ -1055,7 +1166,7 @@ def vp_build(context, s, it):
                  {"y": (rig, tp)})
         if hasattr(th, "custom_shape_wire_width"):
             th.custom_shape_wire_width = _SEL_WIRE
-        if d["kind"] in ("pad", "vow") and \
+        if d["kind"] in ("pad", "vow", "tw", "pos", "open") and \
                 hasattr(tf, "custom_shape_wire_width"):
             tf.custom_shape_wire_width = 1.6     # 틀 선을 조금 굵게
         _set_color(tf, True, cols_keep[0])
@@ -1180,6 +1291,31 @@ def vp_build(context, s, it):
                             0.018, nm["f"],
                             at((sx + ux * g9, sy + uy * g9 - 0.006, 0.0)))
                 ob.data.align_x = 'CENTER'
+        elif d["kind"] == "pos":
+            ob = _label(context, rig, "%s_pos" % nm["lbl"], d["name"],
+                        0.014, nm["f"], at((sx, sy + _POSM + 0.016, 0.0)))
+            ob.data.align_x = 'CENTER'
+        elif d["kind"] == "open":
+            ob = _label(context, rig, "%s_opn" % nm["lbl"], d["name"],
+                        0.014, nm["f"], at((sx, sy + d["H"] + 0.018, 0.0)))
+            ob.data.align_x = 'CENTER'
+            for i9, tx9 in enumerate(d.get("ticks") or ()):
+                ob = _label(context, rig, "%s_opn%d" % (nm["lbl"], i9),
+                            tx9, 0.010, nm["f"],
+                            at((sx + 0.034, sy + d["H"] * i9 - 0.004, 0.0)))
+                ob.data.align_x = 'LEFT'
+        elif d["kind"] == "tw":
+            ob = _label(context, rig, "%s_w%s" % (nm["lbl"], d["h"][-1:]),
+                        d["name"], 0.0125, nm["f"],
+                        at((sx, sy + _TW_H + 0.02, 0.0)))
+            ob.data.align_x = 'CENTER'
+            for i9, tx9 in enumerate(d.get("ticks") or ()):
+                ob = _label(context, rig, "%s_w%s%d" % (nm["lbl"],
+                                                        d["h"][-1:], i9),
+                            tx9, 0.010, nm["f"],
+                            at((sx + 0.018, sy + _TW_H * i9 / 2.0 - 0.004,
+                                0.0)))
+                ob.data.align_x = 'LEFT'
         elif d["kind"] == "vow":
             ob = _label(context, rig, "%s_v%s" % (nm["lbl"], d["h"][-2:]
                         if d["h"][-2] == "X" else d["h"][-1:]), d["name"],
@@ -1347,6 +1483,8 @@ def _absorb(scene, s, rig, it, m):
                 keep_pad.append((d, pad_weights(
                     d["slots"], ev(ld, 0, cur) / pmx, ev(ld, 1, cur) / pmx)))
             continue
+        if d.get("kind") in ("tw", "pos", "open"):
+            continue
         prop = d.get("prop") or (pq if d.get("kind") == "list" else ptk)
         if prop not in rig.keys():
             continue
@@ -1443,6 +1581,15 @@ def _sync_one(scene, s, rig, it, from_frame=False):
         if d["kind"] == "grid":
             _sync_grid(rig, it, m, d, b, lv_last, from_frame)
             continue
+        if d["kind"] == "tw":
+            _sync_tw(rig, it, m, d, b, lv_last, from_frame)
+            continue
+        if d["kind"] == "open":
+            _sync_open(rig, it, m, d, b, lv_last, from_frame)
+            continue
+        if d["kind"] == "pos":
+            _sync_pos(rig, it, m, d, b, lv_last, from_frame)
+            continue
         prop = d.get("prop") or (pq if d["kind"] == "list" else ptk)
         if prop not in rig.keys():
             continue
@@ -1473,6 +1620,97 @@ def _sync_one(scene, s, rig, it, from_frame=False):
             else:
                 b.location[ax9] = _level_loc(m, d, cur)
         lv_last[d["h"]] = cur
+
+
+def tw_to_t(k, v):
+    """추가 입 설정값 → 슬라이더 위치 (0~1). k: 6 다문 높이, 7 고정할 곳."""
+    if k == 7:        # 0 위 · 1 가운데 · 2 아래 → 슬라이더는 위가 위
+        return max(0.0, min(1.0, 1.0 - int(round(v)) / 2.0))
+    return max(0.0, min(1.0, (float(v) - 2.0) / 98.0))
+
+
+def tw_from_t(k, t):
+    if k == 7:
+        return float(2 - int(round(max(0.0, min(1.0, t)) * 2.0)))
+    return round(2.0 + 98.0 * max(0.0, min(1.0, t)), 1)
+
+
+def _sync_tw(rig, it, m, d, b, last, from_frame):
+    """지금 고른 추가 입의 설정 슬라이더 (다문 높이 / 고정할 곳)."""
+    from . import mouth as MO
+    k = int(d.get("tw", 6))
+    H = m.get("th", _TW_H)
+    idx = MO.ex_now(rig, it)
+    t = round(tw_to_t(k, MO.ex_tw(it, idx)[k]), 4) if idx >= 0 else 0.0
+    h = d["h"]
+    rk = h + "#r"
+    raw = round(max(0.0, min(1.0, b.location[1] / H)), 4)
+    cur = (idx, t)
+    if from_frame or rk not in last or last.get(h) != cur:
+        if raw != t:                         # 값(또는 고른 입)이 기준
+            b.location[1] = t * H
+            raw = t
+    elif last[rk] != raw:                    # 사용자가 끎
+        if idx >= 0:
+            v = tw_from_t(k, raw)
+            if abs(v - MO.ex_tw(it, idx)[k]) > 1e-6:
+                MO.ex_tw_set(it, idx, k, v)
+            cur = (idx, round(tw_to_t(k, v), 4))
+    last[h] = cur
+    last[rk] = raw
+
+
+def _sync_open(rig, it, m, d, b, last, from_frame):
+    """벌림 슬라이더: 모음 값 중 가장 큰 값을 보여 주고, 끌면 모음 비율은 그대로
+    두고 크기만 바꿈."""
+    from . import mouth as MO
+    H = float(d.get("H") or 0.2)
+    cur = round(MO.open_now(rig, it), 4)
+    raw = round(max(0.0, min(1.0, b.location[1] / H)), 4)
+    h = d["h"]
+    rk = h + "#r"
+    if from_frame or rk not in last or last.get(h) != cur:
+        if raw != cur:                       # 값이 기준
+            b.location[1] = cur * H
+            raw = cur
+    elif last[rk] != raw:                    # 사용자가 끎
+        vals = MO.open_vals(rig, it, raw)
+        props = []
+        for k, v in vals.items():
+            p = MO.prop(it, k)
+            if p in rig.keys():
+                rig[p] = float(v)
+                props.append(p)
+        _live_touch(rig, it, vals, props)
+        cur = round(MO.open_now(rig, it), 4)
+    last[h] = cur
+    last[rk] = raw
+
+
+def _sync_pos(rig, it, m, d, b, last, from_frame):
+    """입 위치 패드: 손잡이 = 기준 위치에서 얼마나 옮겼는지."""
+    px, py = d.get("px"), d.get("py")
+    if not px or px not in rig.keys() or py not in rig.keys():
+        return
+    P = m.get("pp", _POSM)
+    R = float(d.get("R") or 0.04)
+    bx, by = d.get("base") or (0.0, 0.0)
+    cur = (round(float(rig[px]), 6), round(float(rig[py]), 6))
+    loc = (round(max(-P, min(P, b.location[0])), 5),
+           round(max(-P, min(P, b.location[1])), 5))
+    h = d["h"]
+    prev = last.get(h)
+    if from_frame or prev is None or prev[1] != cur:
+        u = max(-1.0, min(1.0, (cur[0] - bx) / R))
+        v = max(-1.0, min(1.0, (cur[1] - by) / R))
+        b.location[0], b.location[1] = u * P, v * P
+        loc = (round(b.location[0], 5), round(b.location[1], 5))
+    elif prev[0] != loc:                     # 사용자가 본 손잡이를 직접 옮김
+        rig[px] = bx + loc[0] / P * R
+        rig[py] = by + loc[1] / P * R
+        cur = (round(float(rig[px]), 6), round(float(rig[py]), 6))
+        _tag(rig, it)
+    last[h] = (loc, cur)
 
 
 def _sync_grid(rig, it, m, d, b, last, from_frame):

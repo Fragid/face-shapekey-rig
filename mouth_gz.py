@@ -61,6 +61,26 @@ def elements(s, rig):
                                 "prop": d.get("prop") or "", "snap": 0.0,
                                 "pm": 1.0, "vh": 1.0, "d": d, "m": m})
                 continue
+            if d.get("kind") == "open":
+                h = d.get("h", "")
+                if h in rig.pose.bones and (h + "_frame") in rig.pose.bones:
+                    out.append({"uid": it.uid, "kind": "open", "h": h,
+                                "f": h + "_frame", "slots": {},
+                                "props": dict(d.get("props") or {}),
+                                "prop": "", "snap": 0.0, "pm": 1.0,
+                                "vh": float(d.get("H") or 0.2),
+                                "d": d, "m": m, "target": it.target})
+                continue
+            if d.get("kind") in ("tw", "pos"):
+                h = d.get("h", "")
+                if h in rig.pose.bones and (h + "_frame") in rig.pose.bones:
+                    out.append({"uid": it.uid, "kind": d["kind"], "h": h,
+                                "f": h + "_frame", "slots": {}, "props": {},
+                                "prop": "", "snap": 0.0,
+                                "pm": float(m.get("pp", AV._POSM)),
+                                "vh": float(m.get("th", AV._TW_H)),
+                                "d": d, "m": m, "target": it.target})
+                continue
             if d.get("kind") not in ("pad", "vow"):
                 continue
             h = d.get("h", "")
@@ -109,7 +129,9 @@ def uv_now(rig, el):
     b = rig.pose.bones[el["h"]]
     if el["kind"] == "grid":
         return (float(b.location[0]), float(b.location[1]))
-    if el["kind"] in ("pad", "gaze"):
+    if el["kind"] in ("tw", "open"):
+        return (max(0.0, min(1.0, b.location[1] / el["vh"])), 0.0)
+    if el["kind"] in ("pad", "gaze", "pos"):
         return (max(-1.0, min(1.0, b.location[0] / el["pm"])),
                 max(-1.0, min(1.0, b.location[1] / el["pm"])))
     return (max(0.0, min(1.0, b.location[0] / el["vh"])), 0.0)
@@ -118,7 +140,9 @@ def uv_now(rig, el):
 def uv_local(el, uv):
     if el["kind"] == "grid":
         return uv[0], uv[1]
-    if el["kind"] in ("pad", "gaze"):
+    if el["kind"] in ("tw", "open"):
+        return 0.0, uv[0] * el["vh"]
+    if el["kind"] in ("pad", "gaze", "pos"):
         return uv[0] * el["pm"], uv[1] * el["pm"]
     return uv[0] * el["vh"], 0.0
 
@@ -152,7 +176,21 @@ def uv_clamp(el, x, y, snap=False):
         return AV._grid_loc(el["m"], el["d"],
                             AV._grid_idx(el["m"], el["d"], x, y))
     r = float(el.get("snap", 0.0))
-    if el["kind"] in ("pad", "gaze"):
+    if el["kind"] == "open":
+        t = max(0.0, min(1.0, y / el["vh"]))
+        if snap:
+            t = round(t * 10.0) / 10.0        # Ctrl: 10 % 단위
+        return t, 0.0
+    if el["kind"] == "tw":
+        from . import atlas_vp as AV
+        k = int(el["d"].get("tw", 6))
+        t = max(0.0, min(1.0, y / el["vh"]))
+        if k == 7:
+            t = round(t * 2.0) / 2.0          # 위 · 가운데 · 아래
+        elif snap:
+            t = round(t * 10.0) / 10.0
+        return t, 0.0
+    if el["kind"] in ("pad", "gaze", "pos"):
         u = max(-1.0, min(1.0, x / el["pm"]))
         v = max(-1.0, min(1.0, y / el["pm"]))
         if snap:
@@ -176,7 +214,22 @@ def values(el, uv):
         i9 = AV._grid_idx(el["m"], el["d"], uv[0], uv[1])
         c9 = max(1, int(el["d"]["cols"]))
         return {("%d-%d" % (i9 // c9, i9 % c9)) if i9 >= 0 else "-": 1.0}
-    if el["kind"] == "gaze":
+    if el["kind"] == "open":
+        import bpy as _b
+        from . import atlas as AT
+        s9 = _b.context.scene.fskr
+        it9 = AT._find(s9, el["uid"])
+        if it9 is None or s9.rig is None:
+            return {}
+        return MO.open_vals(s9.rig, it9, uv[0])
+    if el["kind"] == "tw":
+        from . import atlas_vp as AV
+        k = int(el["d"].get("tw", 6))
+        v = AV.tw_from_t(k, uv[0])
+        if k == 7:
+            return {("TOP", "MID", "BOT")[int(v) % 3]: 1.0}
+        return {"%": v}
+    if el["kind"] in ("gaze", "pos"):
         return {"X": round(float(uv[0]), 3), "Y": round(float(uv[1]), 3)}
     if el["kind"] == "pad":
         return MO.pad_weights(el["slots"], uv[0], uv[1])
@@ -256,6 +309,21 @@ def live(s, rig, el, uv):
     it = AT._find(s, el["uid"])
     if it is None:
         return False
+    if el["kind"] == "tw":
+        # 지금 고른 추가 입의 설정: 리그를 안 거치고 셰이더 숫자만 바뀜
+        from . import atlas_vp as AV
+        k = int(el["d"].get("tw", 6))
+        idx = MO.ex_now(rig, it)
+        if idx < 0:
+            return False
+        if el["h"] not in _GRID0:
+            _GRID0[el["h"]] = (idx, MO.ex_tw(it, idx)[k])
+        v = AV.tw_from_t(k, uv[0])
+        if abs(v - MO.ex_tw(it, idx)[k]) > 1e-6:
+            MO.ex_tw_set(it, idx, k, v)
+        return True
+    if el["kind"] == "pos":
+        return _pos_live(s, rig, it, el, uv)
     if el["kind"] == "grid":
         # 칸이 바뀔 때만 리그 값을 씀 (마우스가 움직일 때마다가 아니라)
         from . import atlas_vp as AV
@@ -301,6 +369,78 @@ def select_handle(rig, name):
 _GRID0 = {}         # 격자 손잡이 -> 끌기 전의 추가 입 번호 (취소용)
 
 
+def _pos_target(el, uv):
+    d = el["d"]
+    bx, by = d.get("base") or (0.0, 0.0)
+    R = float(d.get("R") or 0.04)
+    return bx + uv[0] * R, by + uv[1] * R
+
+
+def _pos_ob(el):
+    """입 위치의 '끄는 중' 값을 받는 캔버스 오브젝트 (예전 머티리얼이면 한 번
+    다시 만든다)."""
+    ob = bpy.data.objects.get(el.get("target") or "")
+    if ob is None:
+        return None
+    if ob.get("fskr_lm_ver", 0) < 1:
+        from . import mouth as MO
+        MO.mats_fresh_all()
+        if ob.get("fskr_lm_ver", 0) < 1:
+            return None
+    return ob
+
+
+def _pos_live(s, rig, it, el, uv):
+    from . import eye as EY
+    ob = _pos_ob(el)
+    d = el["d"]
+    if ob is None or d.get("px") not in rig.keys():
+        return False
+    tx, ty = _pos_target(el, uv)
+    lx = tx - float(rig[d["px"]])
+    ly = ty - float(rig[d["py"]])
+    if abs(float(ob.get(EY.MOUTH_LX, 0.0)) - lx) > 1e-8 or \
+            abs(float(ob.get(EY.MOUTH_LY, 0.0)) - ly) > 1e-8:
+        ob[EY.MOUTH_LX], ob[EY.MOUTH_LY] = lx, ly
+        ob.update_tag()
+    return True
+
+
+def _pos_clear(el):
+    from . import eye as EY
+    ob = bpy.data.objects.get(el.get("target") or "")
+    if ob is None:
+        return
+    if abs(float(ob.get(EY.MOUTH_LX, 0.0))) > 0 or \
+            abs(float(ob.get(EY.MOUTH_LY, 0.0))) > 0:
+        ob[EY.MOUTH_LX], ob[EY.MOUTH_LY] = 0.0, 0.0
+        ob.update_tag()
+
+
+def _pos_commit(s, rig, it, el, uv):
+    from . import atlas as AT
+    from . import atlas_vp as AV
+    from . import mouth as MO
+    d = el["d"]
+    if d.get("px") not in rig.keys():
+        return False
+    tx, ty = _pos_target(el, uv)
+    _pos_clear(el)
+    rig[d["px"]], rig[d["py"]] = tx, ty
+    b = rig.pose.bones[el["h"]]
+    x, y = uv_local(el, uv)
+    b.location[0], b.location[1] = x, y
+    lv = AV._LAST.setdefault(it.uid, {}).setdefault("lv", {})
+    lv[el["h"]] = ((round(b.location[0], 5), round(b.location[1], 5)),
+                   (round(float(rig[d["px"]]), 6),
+                    round(float(rig[d["py"]]), 6)))
+    if AT._autokey_on(it):
+        MO.key_lin(rig, d["px"])
+        MO.key_lin(rig, d["py"])
+    AV._tag(rig, it)
+    return True
+
+
 def cancel(s, el):
     from . import atlas as AT
     from . import mouth as MO
@@ -309,6 +449,15 @@ def cancel(s, el):
         if v0 is not None and s.rig is not None:
             s.rig[el["prop"]] = int(v0)
             s.rig.update_tag()
+        return
+    if el["kind"] == "tw":
+        v0 = _GRID0.pop(el["h"], None)
+        it = AT._find(s, el["uid"])
+        if v0 is not None and it is not None:
+            MO.ex_tw_set(it, v0[0], int(el["d"].get("tw", 6)), v0[1])
+        return
+    if el["kind"] == "pos":
+        _pos_clear(el)
         return
     if el["kind"] == "gaze":
         _gaze_clear(s, s.rig, el)
@@ -322,11 +471,31 @@ def commit(s, rig, el, uv):
     """손을 뗌: 리그 값 · 본 손잡이 위치 · (자동 키) 를 한 번에 쓰고 임시 값을 끔."""
     from . import atlas as AT
     from . import atlas_vp as AV
+    from . import mouth as MO
     if el["kind"] == "gaze":
         return _gaze_commit(s, rig, el, uv)
     it = AT._find(s, el["uid"])
     if it is None:
         return False
+    if el["kind"] == "tw":
+        from . import mouth as MO
+        k = int(el["d"].get("tw", 6))
+        idx = MO.ex_now(rig, it)
+        _GRID0.pop(el["h"], None)
+        if idx < 0:
+            return False
+        v = AV.tw_from_t(k, uv[0])
+        if abs(v - MO.ex_tw(it, idx)[k]) > 1e-6:
+            MO.ex_tw_set(it, idx, k, v)
+        t = round(AV.tw_to_t(k, v), 4)
+        b = rig.pose.bones[el["h"]]
+        b.location[1] = t * el["vh"]
+        lv = AV._LAST.setdefault(it.uid, {}).setdefault("lv", {})
+        lv[el["h"]] = (idx, t)
+        lv[el["h"] + "#r"] = t
+        return True
+    if el["kind"] == "pos":
+        return _pos_commit(s, rig, it, el, uv)
     if el["kind"] == "grid":
         idx = AV._grid_idx(el["m"], el["d"], uv[0], uv[1])
         x, y = AV._grid_loc(el["m"], el["d"], idx)
@@ -346,7 +515,17 @@ def commit(s, rig, el, uv):
     b = rig.pose.bones[el["h"]]
     x, y = uv_local(el, uv)
     lv = AV._LAST.setdefault(it.uid, {}).setdefault("lv", {})
-    if el["kind"] == "pad":
+    if el["kind"] == "open":
+        props = {k: p for k, p in el["props"].items() if p in rig.keys()}
+        for k, p in props.items():
+            rig[p] = float(ws.get(k, 0.0))
+        b.location[1] = y
+        u = round(float(uv[0]), 4)
+        lv[el["h"]] = round(MO.open_now(rig, it), 4)
+        lv[el["h"] + "#r"] = round(max(0.0, min(1.0, b.location[1]
+                                                / el["vh"])), 4)
+        touched = set(props.values())
+    elif el["kind"] == "pad":
         props = {k: p for k, p in el["props"].items() if p in rig.keys()}
         vals = {}
         for k, p in props.items():

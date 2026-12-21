@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.0.293
+
+### Added
+- Viewport: long vertical "Open" slider with a square handle (5 % ticks,
+  Ctrl = 10 % steps). It shows the largest vowel value and scales the vowel
+  sliders while keeping their ratio, so it keys and can fix up baked lip sync.
+- Viewport: vertical sliders for the picked extra mouth's closed height and
+  fixed edge (top / middle / bottom).
+- Viewport: 2D pad for the whole mouth position, right of the A/I/U/E/O pad.
+
+### Changed
+- Closed height, fixed edge and mouth position are sent to the shader through
+  canvas object properties while dragging and written once on release (no
+  material re-evaluation per step). One-time material rebuild on upgrade.
+- Default fixed edge for talking extra mouths is now the middle.
+- Legacy "extra mouth" sliders are removed automatically; the pad holds
+  A/I/U/E/O only.
+
 ## v1.0.292
 
 ### Added

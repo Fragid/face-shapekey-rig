@@ -253,6 +253,7 @@ def _part_edit_cb(self, context):
 
 
 GAZE_LX, GAZE_LY = "fskr_lgx", "fskr_lgy"   # 끄는 중인 시선 (캔버스 오브젝트)
+MOUTH_LX, MOUTH_LY = "fskr_lmx", "fskr_lmy"  # 끄는 중인 입 위치 (캔버스 오브젝트)
 
 
 def _pad_name(st):
@@ -4220,6 +4221,12 @@ def _eye_mat(s, st, over=False):
             if _k9 not in gob.keys():
                 gob[_k9] = 0.0
         gob["fskr_lg_ver"] = 2
+    mob = _canvas_ob(st)
+    if mob is not None:
+        for _k9 in (MOUTH_LX, MOUTH_LY):
+            if _k9 not in mob.keys():
+                mob[_k9] = 0.0
+        mob["fskr_lm_ver"] = 1
 
     # 숨긴 파츠도 셰이더에 넣고 '보이기' 값(키 가능)으로 끈다
     # 메시로 꺼낸 파츠는 캔버스에서 그리지 않음 (메시 오브젝트가 그림)
@@ -4288,6 +4295,12 @@ def _eye_mat(s, st, over=False):
             ex, ey = "-px-(%.6g)" % xmu, "-py-(%.6g)" % xmv
             px_ = [("px", rig, '["%s"]' % _p_px(xast, xaL))]
             py_ = [("py", rig, '["%s"]' % _p_py(xast, xaL))]
+            if mob is not None and X.kind == 'MOUTH':
+                # 입 위치를 뷰포트에서 끄는 중: 리그 값 대신 캔버스 값만 바뀜
+                ex = "-(px+mx)-(%.6g)" % xmu
+                ey = "-(py+my)-(%.6g)" % xmv
+                px_.append(("mx", mob, '["%s"]' % MOUTH_LX))
+                py_.append(("my", mob, '["%s"]' % MOUTH_LY))
             gmx = gmy = (X.look_mul if X.look else 0.0)
             if (gmx or gmy) and gpad in rig.pose.bones:
                 rr, rl = st.range_x, (st.range_x if st.link_x

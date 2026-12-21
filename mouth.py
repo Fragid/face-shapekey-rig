@@ -446,6 +446,57 @@ def _keep_tick():
     return 45.0
 
 
+def drop_extras(s, it):
+    """예전 '추가 입 슬라이더'(패드 아래쪽 칸에 들어가던 것)를 없앤다.
+    추가 입은 이제 시트에서 바로 고르는 방식만 쓴다. 지웠으면 True."""
+    if not len(it.mextras):
+        return False
+    while len(it.mextras):
+        it.mextras.remove(len(it.mextras) - 1)
+    sync_slots(it)
+    try:
+        pm = json.loads(it.get("mpad", "") or "null")
+        if isinstance(pm, dict):
+            it["mpad"] = json.dumps({sl: k for sl, k in pm.items()
+                                     if k in VOWELS})
+    except Exception:
+        pass
+    try:
+        refresh(s, it)
+    except Exception as e:
+        print("FSKR mouth extras:", e)
+    return True
+
+
+MPOS_R = 0.04       # 뷰포트 입 위치 패드: 끝까지 밀었을 때 움직이는 거리 (캔버스 대비)
+
+
+def pos_props(s, it):
+    """입 전체 위치의 리그 프로퍼티 (좌우, 상하). 없으면 None."""
+    from . import eye as EY
+    ml = EY.mouth_layers(s, it)
+    if not ml or s.rig is None:
+        return None
+    st, L = ml[0][0], ml[0][1]
+    ast, aL = EY._anim_source(s, st, L)
+    P = EY._anim_props(ast, aL)
+    if P[1] not in s.rig.keys() or P[2] not in s.rig.keys():
+        return None
+    return P[1], P[2], st
+
+
+def pos_base(rig, it, px, py):
+    """위치 패드의 가운데가 가리키는 입 위치 (처음 한 번 지금 값으로 잡음)."""
+    try:
+        b = list(it.get("mpos_base", []))
+    except Exception:
+        b = []
+    if len(b) != 2:
+        b = [float(rig.get(px, 0.0)), float(rig.get(py, 0.0))]
+        it["mpos_base"] = b
+    return float(b[0]), float(b[1])
+
+
 def group_fresh(s, it):
     """입 노드 그룹이 지금 버전·설정과 맞는지 보고, 아니면 다시 만든다.
     (예전 버전으로 만든 파일은 추가 입 같은 새 기능의 노드가 없음)"""
@@ -471,9 +522,10 @@ def groups_fresh_all():
             if s is None or s.rig is None:
                 continue
             for it in s.atlases:
-                if AT.is_morph(it) and it.mver >= 1 and len(it.msets) and \
-                        bpy.data.node_groups.get(group_name(it)) is not None:
-                    n += int(group_fresh(s, it))
+                if AT.is_morph(it) and it.mver >= 1 and len(it.msets):
+                    drop_extras(s, it)
+                    if bpy.data.node_groups.get(group_name(it)) is not None:
+                        n += int(group_fresh(s, it))
     except Exception as e:
         print("FSKR mouth groups:", e)
     return n
@@ -504,6 +556,7 @@ def _fresh_tick():
 
 def ex_set(rig, it, idx, key=None):
     """추가 입 고르기 (-1 = 없음). 고를 수 없는 칸이면 없음으로."""
+    tk_flush()
     try:
         group_fresh(bpy.context.scene.fskr, it)
     except Exception:
@@ -679,7 +732,23 @@ def _alpha(img):
     return a
 
 
+_MEAS = {}
+
+
 def measure_cell(it, r, c):
+    """measure_cell_raw 의 결과를 기억해 둔 것 (같은 칸을 매번 다시 재지 않게)."""
+    img = bpy.data.images.get(it.image)
+    key = (it.image, tuple(img.size) if img is not None else (0, 0),
+           int(it.cols), int(it.rows), int(r), int(c))
+    if key in _MEAS:
+        return _MEAS[key]
+    v = measure_cell_raw(it, r, c)
+    if img is not None and img.size[0] > 0:
+        _MEAS[key] = v
+    return v
+
+
+def measure_cell_raw(it, r, c):
     """칸 (r, c) 안에서 그림이 차지하는 영역 (중심 x, y, 폭, 높이), 칸 = 1.
 
     y 는 아래가 0. 그림이 없거나 이미지를 못 읽으면 None.
@@ -772,7 +841,7 @@ def _ex_tw_all(it):
         return {}
 
 
-_TW_DEF = (100.0, 100.0, 0.0, 0.0, 1.0, 0.0, 30.0, 0.0)
+_TW_DEF = (100.0, 100.0, 0.0, 0.0, 1.0, 0.0, 30.0, 1.0)
 # 가로%, 세로%, 좌우, 상하, 같이, 말할 때 뻐끔(0/1), 다문 높이%, 고정(0 위·1 가운데·2 아래)
 
 
@@ -799,7 +868,92 @@ def ex_tw_set(it, idx, k, val):
         v[1] = v[0]                      # 같이: 세로도 가로 값으로
     d[str(int(idx))] = [round(x, 3) for x in v]
     it["mex_tw"] = json.dumps(d)
+    if k in (6, 7) and _tk_live(it, idx):
+        return          # 끄는 동안은 숫자만 넘기고, 손을 떼면 한 번에 적어 넣음
     on_change(it, bpy.context)
+
+
+def open_now(rig, it):
+    """지금 벌림 (0 다묾 ~ 1 다 벌림) = 모음 값 중 가장 큰 값."""
+    m = 0.0
+    for k in keys(it)[1:]:
+        try:
+            m = max(m, float(rig[prop(it, k)]))
+        except Exception:
+            pass
+    return max(0.0, min(1.0, m))
+
+
+def open_vals(rig, it, t):
+    """벌림을 t로 맞춘 모음 값 {키: 값}: 입 모양(모음 비율)은 그대로 두고 크기만
+    바꿈. 전부 0이면 첫 모음(A)으로 벌림."""
+    ks = keys(it)[1:]
+    cur = {}
+    for k in ks:
+        try:
+            cur[k] = max(0.0, min(1.0, float(rig[prop(it, k)])))
+        except Exception:
+            cur[k] = 0.0
+    t = max(0.0, min(1.0, float(t)))
+    m = max(cur.values()) if cur else 0.0
+    if m < 1e-4:
+        return {k: (t if i == 0 else 0.0) for i, k in enumerate(ks)}
+    return {k: round(min(1.0, v * t / m), 4) for k, v in cur.items()}
+
+
+_TK = {}            # 시트 uid -> 마지막으로 끈 시각 (손 떼면 노드에 적어 넣음)
+
+
+def _tk_live(it, idx):
+    """다문 높이·고정할 곳의 값을 캔버스 속성으로 바로 넘김. 못 하면 False."""
+    import time
+    ng = bpy.data.node_groups.get(group_name(it))
+    if ng is None or "LT_on" not in ng.nodes:
+        return False
+    obs = _live_obs(it)
+    if not obs:
+        return False
+    k9, d9 = ex_talk(it, idx)
+    for ob in obs:
+        ob[live_name(it, "tkk")] = float(k9)
+        ob[live_name(it, "tkd")] = float(d9)
+        ob[live_name(it, "tkon")] = 1.0
+        ob.update_tag()
+    _TK[it.uid] = time.time()
+    if not bpy.app.timers.is_registered(_tk_tick):
+        bpy.app.timers.register(_tk_tick, first_interval=0.25)
+    return True
+
+
+def tk_flush(uid=None):
+    """끌던 값을 노드에 적어 넣고 '끄는 중' 표시를 끔."""
+    try:
+        s = bpy.context.scene.fskr
+    except Exception:
+        return
+    for u in ([uid] if uid else list(_TK)):
+        if _TK.pop(u, None) is None:
+            continue
+        it = AT._find(s, u)
+        if it is None:
+            continue
+        try:
+            refresh(s, it)
+        except Exception as e:
+            print("FSKR mouth tk flush:", e)
+        for ob in _live_obs(it):
+            if float(ob.get(live_name(it, "tkon"), 0.0)) > 0.5:
+                ob[live_name(it, "tkon")] = 0.0
+                ob.update_tag()
+
+
+def _tk_tick():
+    import time
+    now = time.time()
+    for u, t in list(_TK.items()):
+        if now - t > 0.35:
+            tk_flush(u)
+    return 0.15 if _TK else None
 
 
 def ex_talk(it, idx):
@@ -847,7 +1001,7 @@ def _topo(s, it, cs=None):
     ks = keys(it)
     same = [[[cs[si][k][lo:hi] == cs[0][k][lo:hi] for _f, lo, hi in _CF]
              for k in ks] for si in range(1, len(cs))]
-    return json.dumps([10, ks, len(cs), prop_set(it), prop_ex(it),
+    return json.dumps([11, ks, len(cs), prop_set(it), prop_ex(it),
                        list(ex_allowed(it)),
                        int(it.cols), int(it.rows),
                        [prop(it, k) for k in ks[1:]],
@@ -1144,6 +1298,20 @@ def group_build(s, it):
         ex_bc = vmix(ex_bc, cb, is9)
         ex_one = vmix(ex_one, cr, is9)
         ex_tk = vmix(ex_tk, ck, is9)
+    # '다문 높이'·'고정할 곳'을 끄는 동안: 노드 숫자를 고치면 머티리얼이 통째로
+    # 다시 평가돼서 버벅이므로, 캔버스 오브젝트 속성(LT_*)으로 바로 받음
+    lt_on = node("ShaderNodeAttribute")
+    lt_on.name = lt_on.label = "LT_on"
+    lt_on.attribute_type = 'OBJECT'
+    lt_on.attribute_name = live_name(it, "tkon")
+    lt_c = node("ShaderNodeCombineXYZ")
+    for i8, k8 in enumerate(("tkk", "tkd")):
+        la = node("ShaderNodeAttribute")
+        la.name = la.label = "LT_" + k8
+        la.attribute_type = 'OBJECT'
+        la.attribute_name = live_name(it, k8)
+        Lk.new(la.outputs["Fac"], lt_c.inputs[i8])
+    ex_tk = vmix(ex_tk, lt_c.outputs[0], lt_on.outputs["Fac"])
     # 말할 때 세로로만 뻐끔: 벌림 = 모음 슬라이더 중 가장 큰 값
     #   f = 1 - K·(1 - 벌림),  세로 비율 ÷ f,  놓일 중심 y += D·(1 - f)
     if best is not None:
@@ -1279,10 +1447,13 @@ def mats_need_bend(s):
                 continue
             uses = any(n.type == 'GROUP' and n.node_tree == ng
                        for n in nt.nodes)
-            if uses and (BEND_NODE + "_" + it.uid) not in nt.nodes:
-                for st, _L in EY.mouth_layers(s, it):
-                    if st.uid not in [x.uid for x in out]:
-                        out.append(st)
+            old9 = (BEND_NODE + "_" + it.uid) not in nt.nodes
+            for st, _L in EY.mouth_layers(s, it):
+                ob9 = bpy.data.objects.get(st.target) if st.target else None
+                nolive = ob9 is not None and ob9.get("fskr_lm_ver", 0) < 1
+                if uses and (old9 or nolive) and \
+                        st.uid not in [x.uid for x in out]:
+                    out.append(st)
     return out
 
 
@@ -2143,6 +2314,8 @@ class FSKR_OT_mouth_measure(bpy.types.Operator):
         s, it = _item(context, self.uid)
         if it is None:
             return {'CANCELLED'}
+        _MEAS.clear()
+        _ALPHA.clear()
         if not measure(it, force=True):
             self.report({'WARNING'}, _tr("시트 이미지를 읽을 수 없어 크기를 "
                                          "재지 못했습니다"))
