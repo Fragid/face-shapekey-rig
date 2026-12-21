@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.291
+
+### Added
+- Sprite sheets are preloaded on file load / add-on enable: image pixels
+  and viewport textures, all cell thumbnails (mouth sheet, part sheets,
+  per-part) and the mouth cell measurements. Sheet textures are touched
+  periodically so Blender's texture garbage collection doesn't drop them.
+
 ## v1.0.290
 
 ### Changed

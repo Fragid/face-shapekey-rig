@@ -466,6 +466,26 @@ _PREV_PENDING = set()
 _PREV_FILLED = {}  # uid -> {(r, c): 그림이 있는지}
 
 
+_PIX = {}           # 미리 불러오는 동안만: (이미지 이름, w, h) -> 픽셀 배열
+_PIX_KEEP = [False]
+
+
+def pixels_full(img):
+    """이미지 전체 픽셀 (h, w, 4). 미리 불러오는 중에는 같은 이미지를 한 번만 읽음."""
+    import numpy as np
+    w, h = int(img.size[0]), int(img.size[1])
+    key = (img.name, w, h)
+    hit = _PIX.get(key)
+    if hit is not None:
+        return hit
+    full = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(full)
+    full = full.reshape(h, w, 4)
+    if _PIX_KEEP[0]:
+        _PIX[key] = full
+    return full
+
+
 def _thumb_sig(it):
     img = bpy.data.images.get(it.image) if it.image else None
     if img is None:
@@ -520,13 +540,11 @@ def _thumbs_build(it):
     W, H = tw * cols, th * rows
     if w * h <= 4096 * 4096:
         # 원본 픽셀을 직접 읽어 샘플링 (저장 안 된 이미지도 정확)
-        full = np.empty(w * h * 4, dtype=np.float32)
-        img.pixels.foreach_get(full)
-        full = full.reshape(h, w, 4)
+        full = pixels_full(img)
         xs = np.minimum(((np.arange(W) + 0.5) * (w / W)).astype(int), w - 1)
         ys = np.minimum(((np.arange(H) + 0.5) * (h / H)).astype(int), h - 1)
         arr = full[np.ix_(ys, xs)].copy()
-        del full
+        full = None
     else:
         tmp = img.copy()
         try:

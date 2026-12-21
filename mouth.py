@@ -329,6 +329,108 @@ def ex_allowed(it):
     return out
 
 
+def preload_all():
+    """시트 이미지와 썸네일을 미리 다 불러 둔다 (처음 고를 때 기다리지 않게).
+
+    * 이미지 픽셀을 읽어 메모리에 올림 + 뷰포트용 텍스처도 미리 올림
+    * 칸 썸네일(입 시트 · 파츠 시트 · 파츠별)을 전부 만들어 둠
+    * 입: 그림이 있는 칸·칸별 크기 측정을 미리 해 둠
+    돌려주는 값: (이미지 수, 새로 만든 썸네일 묶음 수)
+    """
+    from . import eye as EY
+    from . import face_ui as FU
+    imgs, built = {}, 0
+    AT._PIX_KEEP[0] = True
+    try:
+        for sc in bpy.data.scenes:
+            s = getattr(sc, "fskr", None)
+            if s is None:
+                continue
+            ducks = []
+            for it in s.atlases:
+                ducks.append((it, it.image))
+            for st in getattr(s, "eyes", []):
+                for sh in st.sheets:
+                    try:
+                        ducks.append((FU._sheet_duck(st, sh), sh.image))
+                    except Exception:
+                        pass
+                for L in st.layers:
+                    if getattr(L, "image", ""):
+                        try:
+                            ducks.append((EY._Duck(EY._thumb_uid(st, L), L),
+                                          L.image))
+                        except Exception:
+                            pass
+            for d, iname in ducks:
+                img = bpy.data.images.get(iname) if iname else None
+                if img is None:
+                    continue
+                try:
+                    if img.size[0] == 0:
+                        img.pixels[0]            # 아직 안 읽힌 이미지 읽기
+                except Exception:
+                    pass
+                imgs[img.name] = img
+                try:
+                    if not AT._thumbs_ready(d):
+                        if AT._thumbs_build(d):
+                            built += 1
+                except Exception as e:
+                    print("FSKR preload thumbs:", e)
+            for it in s.atlases:
+                if AT.is_morph(it) and len(it.msets):
+                    try:
+                        ex_allowed(it)
+                    except Exception as e:
+                        print("FSKR preload mouth:", e)
+        if not bpy.app.background:               # 화면이 있을 때만
+            for img in imgs.values():
+                try:
+                    img.gl_load()                # 뷰포트 텍스처 미리 올리기
+                except Exception:
+                    pass
+    finally:
+        AT._PIX_KEEP[0] = False
+        AT._PIX.clear()
+    return len(imgs), built
+
+
+def _preload_tick():
+    try:
+        preload_all()
+        _redraw_ui(bpy.context)
+    except Exception as e:
+        print("FSKR preload:", e)
+    return None
+
+
+def _keep_tick():
+    """시트 텍스처가 '오래 안 썼다'고 블렌더가 비워 버리지 않게 가끔 건드림."""
+    if bpy.app.background:
+        return 45.0
+    try:
+        seen = set()
+        for sc in bpy.data.scenes:
+            s = getattr(sc, "fskr", None)
+            if s is None:
+                continue
+            names = [it.image for it in s.atlases]
+            for st in getattr(s, "eyes", []):
+                names += [sh.image for sh in st.sheets]
+            for n in names:
+                img = bpy.data.images.get(n) if n else None
+                if img is not None and img.name not in seen:
+                    seen.add(img.name)
+                    try:
+                        img.gl_touch()
+                    except Exception:
+                        pass
+    except Exception:
+        pass
+    return 45.0
+
+
 def group_fresh(s, it):
     """입 노드 그룹이 지금 버전·설정과 맞는지 보고, 아니면 다시 만든다.
     (예전 버전으로 만든 파일은 추가 입 같은 새 기능의 노드가 없음)"""
@@ -525,12 +627,11 @@ def _alpha(img):
     if hit is not None and hit[0] == (w, h):
         return hit[1]
     try:
-        buf = np.empty(w * h * 4, dtype=np.float32)
-        img.pixels.foreach_get(buf)
+        buf = AT.pixels_full(img)
     except Exception:
         return None
-    a = buf.reshape(h, w, 4)[..., 3] > 0.25
-    del buf
+    a = buf[..., 3] > 0.25
+    buf = None
     _ALPHA[img.name] = ((w, h), a)
     return a
 
@@ -1310,6 +1411,10 @@ def _on_load(*_a):
         except Exception as e:
             print("FSKR mouth load:", e)
         groups_fresh_all()
+        try:
+            preload_all()
+        except Exception as e:
+            print("FSKR preload:", e)
         return None
     try:
         bpy.app.timers.register(run, first_interval=0.5)
@@ -2361,9 +2466,21 @@ def mouth_register():
         bpy.app.timers.register(_fresh_tick, first_interval=1.2)
     except Exception:
         pass
+    try:      # 시트 이미지·썸네일 미리 불러오기 + 텍스처 유지
+        bpy.app.timers.register(_preload_tick, first_interval=1.6)
+        if not bpy.app.timers.is_registered(_keep_tick):
+            bpy.app.timers.register(_keep_tick, first_interval=45.0,
+                                    persistent=True)
+    except Exception:
+        pass
 
 
 def mouth_unregister():
+    try:
+        if bpy.app.timers.is_registered(_keep_tick):
+            bpy.app.timers.unregister(_keep_tick)
+    except Exception:
+        pass
     try:
         from . import mouth_gz
         mouth_gz.unregister()
