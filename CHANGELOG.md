@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.275
+
+### Changed
+- Sliders for mouths that are not on the viewport pad are horizontal now,
+  stacked one per row to the left of the pad.
+
 ## v1.0.274
 
 ### Changed

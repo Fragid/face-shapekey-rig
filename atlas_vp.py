@@ -113,6 +113,7 @@ def _auto_src(it):
 
 _VOW_H = 0.11       # 모음 슬라이더 레일 길이 (0 ~ 1)
 _VOW_GAP = 0.05     # 모음 슬라이더 사이 간격
+_VOW_ROW = 0.055    # 가로 슬라이더 줄 간격
 _PADM = 0.075       # 입 패드 반지름 (가운데 → 변)
 
 
@@ -188,7 +189,7 @@ def _meta(rig, it):
 def vp_stale(rig, it):
     m = _meta(rig, it)
     return m is not None and (m.get("sig") != _sig(it)
-                              or int(m.get("fv", 0) or 0) < 5)
+                              or int(m.get("fv", 0) or 0) < 6)
 
 
 def _geom(it):
@@ -332,15 +333,15 @@ def _pad_widget(coll, name, P, slots):
 
 
 def _rail_widget(coll, name, H):
-    """세로 슬라이더 레일: 선 하나 + 위·가운데·아래 눈금. 원점 = 맨 아래."""
+    """가로 슬라이더 레일: 선 하나 + 눈금 셋. 원점 = 왼쪽 끝(0)."""
     v, e = [], []
 
     def line(a, b):
         v.extend([a, b])
         e.append((len(v) - 2, len(v) - 1))
-    line((0, 0, 0), (0, H, 0))
-    for y, w in ((0.0, 0.011), (H, 0.011), (H / 2, 0.006)):
-        line((-w, y, 0), (w, y, 0))
+    line((0, 0, 0), (H, 0, 0))
+    for x, w in ((0.0, 0.011), (H, 0.011), (H / 2, 0.006)):
+        line((x, -w, 0), (x, w, 0))
     return _mesh_obj(coll, name, v, e)
 
 
@@ -710,11 +711,15 @@ def _layout(it, cols, rows, cw, ch, step):
             x += 2 * _PADM + 0.08 + ml / 2 + mr / 2 + 0.02
             foot = max(foot, -(y0 - _PADM - 0.05))
         elif d["kind"] == "vow":
-            y0 = top_y - 0.03 - _VOW_H
-            w9 = max(_VOW_GAP, _name_w(d.get("name", ""), 0.016) + 0.016)
-            pos.append((x + w9 / 2 - 0.005, y0))
-            x += w9
-            foot = max(foot, -(y0 - 0.045))
+            # 가로 슬라이더: 한 줄에 하나씩 아래로 쌓음 (이름은 레일 위)
+            vows = [e9 for e9 in sls if e9["kind"] == "vow"]
+            vi = vows.index(d)
+            y0 = top_y - 0.05 - vi * _VOW_ROW
+            pos.append((x + 0.012, y0))
+            foot = max(foot, -(y0 - 0.03))
+            if vi == len(vows) - 1:
+                x += max([_VOW_H] + [_name_w(e9.get("name", ""), 0.014)
+                                     for e9 in vows]) + 0.045
         else:
             y0 = top_y - 0.012 - step * (d["n"] - 1)
             pos.append((x + 0.02, y0))
@@ -857,7 +862,7 @@ def vp_build(context, s, it):
     fb["fskr_fixed"] = 1
     meta = {"cols": cols, "rows": rows, "cw": cw, "ch": ch,
             "step": step, "sig": _sig(it), "uid": it.uid, "foot": foot,
-            "fv": 5,
+            "fv": 6,
             "xr": max([x + 0.06 for d, (x, _y) in zip(sls, spos)
                        if d["kind"] == "talk"] or [0.0]),
             "ls": _LIST_STEP, "vh": _VOW_H,
@@ -920,15 +925,15 @@ def vp_build(context, s, it):
                   "min(max(y,%r),%r)" % (-P9, P9), "0.0"],
                  {"x": (rig, tpx), "y": (rig, tp)})
         elif d["kind"] == "vow":
-            w_vow = _rail_widget(coll, "%s_r%d" % (nm["wt"],
+            w_vow = _rail_widget(coll, "%s_h%d" % (nm["wt"],
                                                    int(_VOW_H * 1000)),
                                  _VOW_H)
             _bone_setup(rig, tf, w_vow, (1.0, 1.0, 1.0))
             _bone_setup(rig, th, _ring_widget(coll), (0.024, 0.024, 1.0))
-            _limit(th, (0.0, 0.0), (0.0, _VOW_H))
+            _limit(th, (0.0, _VOW_H), (0.0, 0.0))
             _drv(rig, 'pose.bones["%s"].location' % d["s"],
-                 ["0.0", "min(max(y,0),%r)" % _VOW_H, "0.0"],
-                 {"y": (rig, tp)})
+                 ["min(max(x,0),%r)" % _VOW_H, "0.0", "0.0"],
+                 {"x": (rig, 'pose.bones["%s"].location[0]' % d["h"])})
         else:
             w_talk = _talk_widget(coll, "%s_%d" % (nm["wt"], n), step, n)
             _bone_setup(rig, tf, w_talk, (1.0, 1.0, 1.0))
@@ -999,8 +1004,8 @@ def vp_build(context, s, it):
         elif d["kind"] == "vow":
             ob = _label(context, rig, "%s_v%s" % (nm["lbl"], d["h"][-2:]
                         if d["h"][-2] == "X" else d["h"][-1:]), d["name"],
-                        0.016, nm["f"], at((sx, sy - 0.034, 0.0)))
-            ob.data.align_x = 'CENTER'
+                        0.014, nm["f"], at((sx - 0.004, sy + 0.014, 0.0)))
+            ob.data.align_x = 'LEFT'
         else:
             tl_names = ("기본", "닫힘", "반", "열림")
             for k, body in enumerate(tl_names[:d["n"]]):
@@ -1167,12 +1172,13 @@ def _absorb(scene, s, rig, it, m):
         if prop not in rig.keys():
             continue
         ld = locs(d["h"])
+        ax9 = 0 if d.get("kind") == "vow" else 1
         for f in frames(ld):
-            rig[prop] = _loc_level(m, d, ev(ld, 1, f))
+            rig[prop] = _loc_level(m, d, ev(ld, ax9, f))
             _key_d(rig, d, prop, f)
             n += 1
         if ld:
-            keep_qt[prop] = _loc_level(m, d, ev(ld, 1, cur))
+            keep_qt[prop] = _loc_level(m, d, ev(ld, ax9, cur))
     _remove_fcurves(ad, mine)
     # 현재 프레임 값 복원 (키 삽입 중 바뀐 값)
     if keep_h is not None:
@@ -1256,7 +1262,8 @@ def _sync_one(scene, s, rig, it, from_frame=False):
                 cur = 0.0
         else:
             cur = _clamp(_get_val(rig, prop), d["n"])
-        lv = _loc_level(m, d, b.location[1])
+        ax9 = 0 if d["kind"] == "vow" else 1
+        lv = _loc_level(m, d, b.location[ax9])
         if lv != cur:
             if not from_frame and d["h"] in lv_last and lv != lv_last[d["h"]]:
                 key = _autokey_on(it) if key is None else key
@@ -1266,7 +1273,7 @@ def _sync_one(scene, s, rig, it, from_frame=False):
                 _tag(rig, it)
                 cur = lv
             else:
-                b.location[1] = _level_loc(m, d, cur)
+                b.location[ax9] = _level_loc(m, d, cur)
         lv_last[d["h"]] = cur
 
 
