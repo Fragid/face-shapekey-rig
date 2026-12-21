@@ -1266,15 +1266,69 @@ def _sync_one(scene, s, rig, it, from_frame=False):
         lv = _loc_level(m, d, b.location[ax9])
         if lv != cur:
             if not from_frame and d["h"] in lv_last and lv != lv_last[d["h"]]:
-                key = _autokey_on(it) if key is None else key
                 rig[prop] = lv
-                if key:
-                    _key_d(rig, d, prop)
-                _tag(rig, it)
+                if d["kind"] == "vow":
+                    k9 = d["h"].rsplit("_v", 1)[-1]
+                    _live_touch(rig, it, {k9: float(lv)}, [prop])
+                else:
+                    key = _autokey_on(it) if key is None else key
+                    if key:
+                        _key_d(rig, d, prop)
+                    _tag(rig, it)
                 cur = lv
             else:
                 b.location[ax9] = _level_loc(m, d, cur)
         lv_last[d["h"]] = cur
+
+
+_LIVE = {}          # uid -> {"t": 마지막으로 끈 시각, "props": 바뀐 프로퍼티}
+
+
+def _live_touch(rig, it, vals, props):
+    """끄는 중: 셰이더에만 바로 반영. 안 되면(옛 노드) 예전처럼 리그를 갱신."""
+    import time
+    from .mouth import live_set
+    if not live_set(rig, it, vals):
+        _tag(rig, it)
+        return
+    e = _LIVE.setdefault(it.uid, {"props": set()})
+    e["t"] = time.time()
+    e["props"].update(props)
+    try:
+        if not bpy.app.timers.is_registered(_live_tick):
+            bpy.app.timers.register(_live_tick, first_interval=0.12)
+    except Exception:
+        _live_end(it.uid)
+
+
+def _live_end(uid):
+    """끌기가 끝남: 키(자동 키가 켜져 있으면) + 리그 갱신 한 번 + 임시 값 끔."""
+    e = _LIVE.pop(uid, None)
+    if e is None:
+        return
+    try:
+        s = bpy.context.scene.fskr
+        rig = s.rig
+        it = _find(s, uid)
+        if it is None or rig is None:
+            return
+        from .mouth import key_lin, live_off
+        if _autokey_on(it):
+            for p in e["props"]:
+                if p in rig.keys():
+                    key_lin(rig, p)
+        _tag(rig, it)
+        live_off(it)
+    except Exception as ex:
+        print("FSKR mouth live:", ex)
+
+
+def _live_tick():
+    import time
+    now = time.time()
+    for uid in [u for u, e in _LIVE.items() if now - e.get("t", 0) > 0.3]:
+        _live_end(uid)
+    return 0.12 if _LIVE else None
 
 
 def _sync_pad(rig, it, m, d, b, last, from_frame, key):
@@ -1294,22 +1348,22 @@ def _sync_pad(rig, it, m, d, b, last, from_frame, key):
     loc = (round(max(-pmx, min(pmx, b.location[0])), 5),
            round(max(-pmx, min(pmx, b.location[1])), 5))
     prev = last.get(d["h"])
+    if from_frame and it.uid in _LIVE:
+        _live_end(it.uid)
     if from_frame or prev is None or prev[1] != vals:
         # 값이 기준 (프레임 이동 · 패널 · 립싱크 키)
         u, v = pad_pos(d["slots"], vals)
         b.location[0], b.location[1] = u * pmx, v * pmx
         loc = (round(b.location[0], 5), round(b.location[1], 5))
     elif prev[0] != loc:
-        # 사용자가 손잡이를 끎 → 값 기록
+        # 사용자가 손잡이를 끎 → 값 기록. 끄는 동안은 셰이더 값만 바로 바꾸고,
+        # 리그 갱신과 키 넣기는 손을 멈춘 뒤 한 번만 (_live_tick)
         ws = pad_weights(d["slots"], loc[0] / pmx, loc[1] / pmx)
-        key = _autokey_on(it) if key is None else key
         for k, p in props.items():
             w = float(ws.get(k, 0.0))
             rig[p] = w
             vals[k] = round(w, 4)
-            if key:
-                key_lin(rig, p)
-        _tag(rig, it)
+        _live_touch(rig, it, {k: vals[k] for k in props}, props.values())
     last[d["h"]] = (loc, vals)
     return key
 
@@ -1433,6 +1487,13 @@ def _on_frame(scene, depsgraph=None):
 @bpy.app.handlers.persistent
 def _on_load(*_args):
     _LAST.clear()
+    _LIVE.clear()
+    try:      # 끄는 도중에 저장된 파일: 임시 값이 켜진 채 남지 않게
+        from .mouth import live_off
+        for it in bpy.context.scene.fskr.atlases:
+            live_off(it)
+    except Exception:
+        pass
 
 
 # ------------------------------------------------------------------

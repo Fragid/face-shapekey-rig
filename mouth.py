@@ -468,7 +468,7 @@ def _topo(s, it, cs=None):
     ks = keys(it)
     same = [[[cs[si][k][lo:hi] == cs[0][k][lo:hi] for _f, lo, hi in _CF]
              for k in ks] for si in range(1, len(cs))]
-    return json.dumps([4, ks, len(cs), prop_set(it),
+    return json.dumps([5, ks, len(cs), prop_set(it),
                        [prop(it, k) for k in ks[1:]],
                        s.rig.name if s.rig else "", same])
 
@@ -663,6 +663,18 @@ def group_build(s, it):
         if rig is not None:
             _drive(vn.outputs[0], rig, "min(max(v,0),1)", prop(it, k))
         W[k] = vn.outputs[0]
+    # 뷰포트 손잡이를 끄는 동안: 리그 값을 기다리지 않고 여기 값(L_*)을 바로 씀
+    # (리그를 건드리면 캐릭터 전체가 다시 계산돼서 끌 때마다 버벅임)
+    live = node("ShaderNodeValue")
+    live.name = live.label = "Live"
+    live.outputs[0].default_value = 0.0
+    for k in ks[1:]:
+        ln = node("ShaderNodeValue")
+        ln.name = ln.label = "L_" + k
+        ln.outputs[0].default_value = 0.0
+        d9 = math('SUBTRACT', ln.outputs[0], W[k])
+        W[k] = math('MULTIPLY_ADD', d9, live.outputs[0])
+        Lk.new(ng.nodes["W_" + k].outputs[0], W[k].node.inputs[2])
     thr = node("ShaderNodeValue")
     thr.name = thr.label = "Threshold"
     thr.outputs[0].default_value = float(it.mthr)
@@ -781,11 +793,49 @@ def on_change(self, context):
     _redraw_ui(context)
 
 
+def live_set(rig, it, vals):
+    """끄는 중인 값({입 키: 값})을 셰이더에 바로 넣음. 리그는 안 건드림."""
+    ng = bpy.data.node_groups.get(group_name(it))
+    if ng is None or "Live" not in ng.nodes:
+        return False
+    for k in keys(it)[1:]:
+        n = ng.nodes.get("L_" + k)
+        if n is None:
+            return False
+        if k in vals:
+            v = float(vals[k])
+        else:
+            try:
+                v = max(0.0, min(1.0, float(rig[prop(it, k)])))
+            except Exception:
+                v = 0.0
+        if abs(n.outputs[0].default_value - v) > 1e-6:
+            n.outputs[0].default_value = v
+    lv = ng.nodes["Live"].outputs[0]
+    if lv.default_value < 0.5:
+        lv.default_value = 1.0
+    return True
+
+
+def live_off(it):
+    ng = bpy.data.node_groups.get(group_name(it))
+    if ng is not None and "Live" in ng.nodes:
+        lv = ng.nodes["Live"].outputs[0]
+        if lv.default_value > 0.5:
+            lv.default_value = 0.0
+
+
 def refresh(s, it):
     """노드 그룹 값을 다시 쓰고 화면을 갱신."""
     if s.rig is None:
         return
-    group_build(s, it)
+    ng0 = bpy.data.node_groups.get(group_name(it))
+    n0 = len(ng0.nodes) if ng0 is not None else -1
+    p0 = ng0.nodes[0].as_pointer() if n0 > 0 else 0
+    ng1 = group_build(s, it)
+    if (ng1 is ng0 and n0 > 0 and len(ng1.nodes) == n0
+            and ng1.nodes[0].as_pointer() == p0):
+        return      # 숫자만 바뀜: 노드가 알아서 갱신됨 (리그까지 다시 계산 안 함)
     try:
         s.rig.update_tag()
         ob = bpy.data.objects.get(it.target)

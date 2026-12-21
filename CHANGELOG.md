@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.277
+
+### Fixed
+- Dragging the viewport mouth pad / sliders re-evaluated the whole
+  character a second time on every mouse move (the add-on tagged the rig
+  after writing the slider values). While dragging, values now go straight
+  to the shader; the rig update and auto-key happen once after the handle
+  stops.
+- Tweaking a mouth shape's size/position no longer tags the rig either.
+
 ## v1.0.276
 
 ### Fixed
