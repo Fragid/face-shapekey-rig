@@ -95,6 +95,48 @@ _T = [
     ("이 음량이면 다 벌림", "Fully open at this loudness",
      "この音量で全開", "达到此音量时完全张开"),
     ("입 세트 %d", "Mouth set %d", "口セット %d", "嘴型组 %d"),
+    ("⑥ 입 (슬라이더·립싱크)", "⑥ Mouth (sliders · lip sync)",
+     "⑥ 口（スライダー・リップシンク）", "⑥ 嘴（滑块·口型同步）"),
+    ("이 파츠를 입으로 쓰기", "Use this part as the mouth",
+     "このパーツを口として使う", "将此部件用作嘴"),
+    ("이미 올려 둔 입 그림 파츠를 입 슬라이더로 움직이는 입으로 바꿉니다. 지금 "
+     "보이는 그림이 닫힌 입이 되고, 위치와 크기는 그대로입니다",
+     "Turns a mouth drawing you already placed into a slider-driven mouth. "
+     "The drawing shown now becomes the closed mouth; position and size stay",
+     "すでに置いた口の絵パーツを、スライダーで動く口に変えます。今見えている"
+     "絵が閉じ口になり、位置とサイズはそのままです",
+     "将已放置的嘴型图部件变为由滑块驱动的嘴。当前显示的图成为闭合嘴型，"
+     "位置和大小不变"),
+    ("이 파츠의 시트를 찾지 못했습니다", "Couldn't find this part's sheet",
+     "このパーツのシートが見つかりません", "找不到此部件的图集"),
+    ("입 만들기", "Create mouth", "口を作る", "创建嘴"),
+    ("입 모양 시트로 입 파츠를 만듭니다. 시트를 안 골랐으면 이미지 파일을 고르는 "
+     "창이 뜹니다 (오른쪽에서 열·행 수 입력)",
+     "Creates the mouth part from a mouth-shape sheet. Without a sheet, a "
+     "file browser opens (enter columns/rows on the right)",
+     "口形シートから口パーツを作ります。シート未選択なら画像ファイル選択が"
+     "開きます（右側で列・行数を入力）",
+     "用嘴型图集创建嘴部件。未选择图集时会打开文件浏览器（在右侧输入列/行数）"),
+    ("① 얼굴 캔버스를 먼저 만드세요", "Create the ① face canvas first",
+     "先に ① 顔キャンバスを作ってください", "请先创建 ① 脸部画布"),
+    ("입 파츠를 만들지 못했습니다", "Couldn't create the mouth part",
+     "口パーツを作れませんでした", "未能创建嘴部件"),
+    ("올려 둔 입 그림 파츠가 있습니다", "There is a mouth drawing part already",
+     "すでに口の絵パーツがあります", "已有嘴型图部件"),
+    ("'%s' 파츠를 입으로 쓰기", "Use the '%s' part as the mouth",
+     "「%s」パーツを口として使う", "将“%s”部件用作嘴"),
+    ("지금 보이는 그림이 닫힌 입이 됩니다 · 위치와 크기는 그대로",
+     "The drawing shown now becomes the closed mouth · position and size stay",
+     "今見えている絵が閉じ口になります · 位置とサイズはそのまま",
+     "当前显示的图成为闭合嘴型 · 位置和大小不变"),
+    ("시트 '%s' 로 입 만들기", "Create mouth from sheet '%s'",
+     "シート「%s」で口を作る", "用图集“%s”创建嘴"),
+    ("입 시트 이미지를 불러와서 만들기", "Load a mouth sheet image and create",
+     "口シート画像を読み込んで作る", "加载嘴型图集图像并创建"),
+    ("칸마다 입 모양이 하나씩 그려진 이미지 한 장이면 됩니다",
+     "One image with one mouth shape drawn per cell is all you need",
+     "セルごとに口形が一つ描かれた画像一枚で十分です",
+     "只需一张每格画有一个嘴型的图像"),
     ("4. 여기에 입 시트가 생기면 닫힘·A·I·U·E·O 칸을 고르고 슬라이더로 움직임",
      "4. Once the mouth sheet appears here, pick the Closed / A / I / U / E / "
      "O cells and move them with the sliders",
@@ -1139,9 +1181,187 @@ class FSKR_OT_mouth_measure(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def part_candidates(s):
+    """입으로 바꿀 수 있는 일반 파츠: '입' 태그(입 켬)인데 아직 일반 파츠인 것."""
+    from . import eye as EY
+    out = []
+    for st in s.eyes:
+        for L in st.layers:
+            if getattr(L, "kind", 'PART') != 'PART':
+                continue
+            g = EY.find_tag(st, L.tag)
+            if g is not None and g.mouth:
+                out.append((st, L))
+    return out
+
+
+def _to_mouth(context, s, st, L):
+    """일반 파츠 → 입 파츠 (지금 보이는 칸이 닫힌 입이 됨)."""
+    from . import eye as EY
+    from . import face_ui as FU
+    rig = s.rig
+    sh = next((x for x in st.sheets if x.uid == L.sheet), None)
+    if sh is None:
+        sh = next((x for x in st.sheets if x.image == L.image), None)
+    if sh is None or rig is None:
+        return None
+    try:
+        idx = int(EY.part_cell_now(rig, st, L))
+    except Exception:
+        idx = 0
+    it = FU._mouth_atlas_for(context, s, st, sh, idx)
+    L["atlas"] = it.uid
+    L["kind"] = 1
+    ensure_sets(it, base=(idx // max(1, int(it.cols)),
+                          idx % max(1, int(it.cols))))
+    measure(it)
+    it.mver = 1
+    AT._build(s, it)
+    EY.eye_build(s, st)
+    return it
+
+
+class FSKR_OT_mouth_from_part(bpy.types.Operator):
+    bl_idname = "fskr.mouth_from_part"
+    bl_label = "이 파츠를 입으로 쓰기"
+    bl_description = ("이미 올려 둔 입 그림 파츠를 입 슬라이더로 움직이는 입으로 "
+                      "바꿉니다. 지금 보이는 그림이 닫힌 입이 되고, 위치와 "
+                      "크기는 그대로입니다")
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    lid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        from . import eye as EY
+        s = context.scene.fskr
+        st = EY._find(s, self.uid)
+        L = EY._layer(st, self.lid) if st is not None else None
+        if L is None or s.rig is None:
+            return {'CANCELLED'}
+        if _to_mouth(context, s, st, L) is None:
+            self.report({'ERROR'}, _tr("이 파츠의 시트를 찾지 못했습니다"))
+            return {'CANCELLED'}
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+class FSKR_OT_mouth_create(bpy.types.Operator):
+    bl_idname = "fskr.mouth_create"
+    bl_label = "입 만들기"
+    bl_description = ("입 모양 시트로 입 파츠를 만듭니다. 시트를 안 골랐으면 "
+                      "이미지 파일을 고르는 창이 뜹니다 (오른쪽에서 열·행 수 입력)")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    sheet: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    filepath: bpy.props.StringProperty(subtype='FILE_PATH')
+    filter_image: bpy.props.BoolProperty(default=True, options={'HIDDEN'})
+    filter_folder: bpy.props.BoolProperty(default=True, options={'HIDDEN'})
+    cols: bpy.props.IntProperty(name="열 (가로 칸 수)", default=4, min=1,
+                                max=64)
+    rows: bpy.props.IntProperty(name="행 (세로 칸 수)", default=4, min=1,
+                                max=64)
+
+    def invoke(self, context, event):
+        if self.sheet:
+            return self.execute(context)
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def draw(self, context):
+        col = self.layout.column()
+        col.prop(self, "cols")
+        col.prop(self, "rows")
+
+    def execute(self, context):
+        from . import eye as EY
+        from . import face_ui as FU
+        s = context.scene.fskr
+        st = FU._canvas(s)
+        if st is None or s.rig is None:
+            self.report({'ERROR'}, _tr("① 얼굴 캔버스를 먼저 만드세요"))
+            return {'CANCELLED'}
+        if not self.sheet:
+            n0 = len(st.sheets)
+            r = bpy.ops.fskr.sheet_add(filepath=self.filepath,
+                                       cols=self.cols, rows=self.rows)
+            if 'FINISHED' not in r or len(st.sheets) <= n0:
+                return {'CANCELLED'}
+            self.sheet = st.sheets[len(st.sheets) - 1].uid
+        sh = next((x for x in st.sheets if x.uid == self.sheet), None)
+        if sh is None:
+            return {'CANCELLED'}
+        g = next((t for t in st.tags if t.mouth), None)
+        if g is None:
+            g = FU.new_tag(st, _tr("입"))
+            g.mouth = True
+        n0 = len(st.layers)
+        r = bpy.ops.fskr.part_add(sheet=sh.uid, tag=g.uid)
+        if 'FINISHED' not in r or len(st.layers) <= n0:
+            self.report({'ERROR'}, _tr("입 파츠를 만들지 못했습니다"))
+            return {'CANCELLED'}
+        L = st.layers[st.layer_index]
+        it = EY._layer_atlas(s, L)
+        if it is not None:
+            rig = s.rig
+            ensure_sets(it, base=(AT._get_val(rig, AT._prop_row(it)),
+                                  AT._get_val(rig, AT._prop_col(it))))
+            measure(it)
+            it.mver = 1
+            refresh(s, it)
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
 # ------------------------------------------------------------------
 # 패널
 # ------------------------------------------------------------------
+
+def draw_start(layout, context, s, first):
+    """⑥ 맨 위: 입이 아직 없으면 만드는 방법, 있으면 한 줄 안내."""
+    from . import face_ui as FU
+    st = FU._canvas(s)
+    cands = part_candidates(s)
+    if not first and not cands:
+        g = layout.column(align=True)
+        g.scale_y = 0.85
+        g.active = False
+        g.label(text=_tr("닫힘·A·I·U·E·O 칸을 고르고 슬라이더로 움직입니다"),
+                icon='INFO')
+        return
+    b = layout.box().column(align=True)
+    if cands:
+        b.label(text=_tr("올려 둔 입 그림 파츠가 있습니다"), icon='INFO')
+        for cst, L in cands:
+            r = b.row()
+            r.scale_y = 1.4
+            op = r.operator("fskr.mouth_from_part", icon='FORWARD',
+                            text=_tr("'%s' 파츠를 입으로 쓰기") % L.name)
+            op.uid, op.lid = cst.uid, L.lid
+        g = b.column(align=True)
+        g.active = False
+        g.scale_y = 0.8
+        g.label(text=_tr("지금 보이는 그림이 닫힌 입이 됩니다 · 위치와 크기는 "
+                         "그대로"))
+        return
+    if st is None:
+        b.label(text=_tr("① 얼굴 캔버스를 먼저 만드세요"), icon='INFO')
+        return
+    b.label(text=_tr("입 만들기"), icon='INFO')
+    for sh in st.sheets:
+        r = b.row()
+        r.scale_y = 1.2
+        r.operator("fskr.mouth_create", icon='IMAGE_DATA',
+                   text=_tr("시트 '%s' 로 입 만들기") % sh.name).sheet = sh.uid
+    r = b.row()
+    r.scale_y = 1.2
+    r.operator("fskr.mouth_create", icon='FILE_FOLDER',
+               text=_tr("입 시트 이미지를 불러와서 만들기"))
+    g = b.column(align=True)
+    g.active = False
+    g.scale_y = 0.8
+    g.label(text=_tr("칸마다 입 모양이 하나씩 그려진 이미지 한 장이면 됩니다"))
+
 
 def draw(col, context, s, rig, it, has_icons):
     if not len(it.msets) or it.mver < 1:
@@ -1263,6 +1483,7 @@ def draw_mini(b, rig, it):
 
 
 mouth_classes = (
+    FSKR_OT_mouth_from_part, FSKR_OT_mouth_create,
     FSKR_OT_mouth_setup, FSKR_OT_mouth_set_add, FSKR_OT_mouth_set_remove,
     FSKR_OT_mouth_set_use, FSKR_OT_mouth_extra_add,
     FSKR_OT_mouth_extra_remove, FSKR_OT_mouth_key, FSKR_OT_mouth_measure,

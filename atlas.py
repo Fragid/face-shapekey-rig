@@ -3943,7 +3943,7 @@ class FSKR_PT_atlas(bpy.types.Panel):
     # idname을 새로 줘서 예전 버전에서 저장된 패널 위치(맨 위)를 버리고
     # bl_order 순서(⑤ 다음)로 다시 놓이게 한다
     bl_idname = "FSKR_PT_mouth_seq"
-    bl_label = "⑥ 입 (시퀀스·립싱크)"
+    bl_label = "⑥ 입 (슬라이더·립싱크)"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "Face Rig"
@@ -3964,28 +3964,10 @@ class FSKR_PT_atlas(bpy.types.Panel):
         if rig is None:
             layout.label(text=_tr("①에서 리그를 먼저 지정하세요"), icon='INFO')
             return
+        from . import mouth as MO
         has_mouth = any(a.method == 'CANVAS' for a in s.atlases)
-        g = layout.column(align=True)
-        g.scale_y = 0.85
-        if not has_mouth:
-            g.label(text=_tr("입 파츠 추가 방법"), icon='INFO')
-            for ln in (_tr("1. ②에서 '입' 마커를 입 위치에 찍기"),
-                       _tr("2. ③에서 입 모양 시트 불러오기 (칸마다 입 모양 "
-                           "하나)"),
-                       _tr("3. ④에서 + → 그 시트의 입 모양 → 태그 '입' → OK"),
-                       _tr("   ('입' 태그의 '입 (시퀀스·립싱크)'가 켜져 있어야 "
-                           "함)"),
-                       _tr("4. 여기에 입 시트가 생기면 닫힘·A·I·U·E·O 칸을 "
-                           "고르고 슬라이더로 움직임")):
-                g.label(text=ln)
-        else:
-            g.label(text=_tr("닫힘·A·I·U·E·O 칸을 고르고 슬라이더로 "
-                             "움직입니다"), icon='INFO')
+        MO.draw_start(layout, context, s, first=not has_mouth)
         if not len(s.atlases):
-            sub = layout.row(align=True)
-            sub.active = False
-            sub.operator("fskr.atlas_add", text=_tr("(고급) 별도 입 데칼에 "
-                                                    "시트 추가"), icon='ADD')
             return
         for it in s.atlases:
             self._draw_item(context, layout, s, rig, it)

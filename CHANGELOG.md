@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.269
+
+### Changed
+- ⑥ Mouth panel: the empty state now offers one button that fits the
+  situation: turn an already placed mouth drawing part into the mouth,
+  create the mouth from a loaded sheet, or load a sheet image and create it.
+- Removed the "(Advanced) add sheet to a separate mouth decal" button, a
+  leftover from before the face canvas existed.
+
 ## v1.0.268
 
 ### Changed: sprite mouth rebuilt around vowel sliders
