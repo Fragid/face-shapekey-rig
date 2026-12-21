@@ -95,6 +95,13 @@ _T = [
     ("이 음량이면 다 벌림", "Fully open at this loudness",
      "この音量で全開", "达到此音量时完全张开"),
     ("입 세트 %d", "Mouth set %d", "口セット %d", "嘴型组 %d"),
+    ("추가 입을 하나 고르면 그 입의 크기를 맞출 수 있습니다",
+     "Pick an extra mouth to adjust its size", "追加の口を選ぶとサイズを調整できます",
+     "选择一个附加嘴型即可调整其大小"),
+    ("지금 고른 추가 입 하나에만 먹고, 입마다 따로 저장됩니다",
+     "Applies only to the extra mouth picked now; saved per mouth",
+     "今選んでいる追加の口だけに効き、口ごとに保存されます",
+     "仅作用于当前选择的附加嘴型，并按嘴型分别保存"),
     ("추가 입 위치·크기", "Extra mouth position · size", "追加の口の位置・サイズ",
      "附加嘴型的位置·大小"),
     ("시트에서 고른 추가 입에만 먹습니다 · 닫힘·A·I·U·E·O는 각 칸의 톱니에서",
@@ -613,16 +620,50 @@ def group_name(it):
     return GROUP_PREFIX + it.uid
 
 
-def ex_place(it):
-    """추가 입 전용 배치 → (놓일 중심 x, y, 배율 역수 x, y)."""
-    sx = max(5.0, float(it.mex_sx))
-    sy = sx if it.mex_lock else max(5.0, float(it.mex_sy))
-    return (0.5 + float(it.mex_px) / 100.0, 0.5 + float(it.mex_py) / 100.0,
-            100.0 / sx, 100.0 / sy)
+def _ex_tw_all(it):
+    try:
+        d = json.loads(it.get("mex_tw", "") or "{}")
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def ex_tw(it, idx):
+    """추가 입 칸 하나의 보정값 (가로%, 세로%, 좌우, 상하, 같이 여부).
+    따로 맞춘 적이 없는 칸은 1.0.289에서 넣어 둔 공통값(있으면)을 따른다."""
+    v = _ex_tw_all(it).get(str(int(idx)))
+    if isinstance(v, list) and len(v) >= 5:
+        return tuple(float(x) for x in v[:5])
+    try:
+        return (float(it.get("mex_sx", 100.0)), float(it.get("mex_sy", 100.0)),
+                float(it.get("mex_px", 0.0)), float(it.get("mex_py", 0.0)),
+                1.0 if it.get("mex_lock", 1) else 0.0)
+    except Exception:
+        return (100.0, 100.0, 0.0, 0.0, 1.0)
+
+
+def ex_tw_set(it, idx, k, val):
+    d = _ex_tw_all(it)
+    v = list(ex_tw(it, idx))
+    v[k] = float(val)
+    if v[4] >= 0.5 and k == 0:
+        v[1] = v[0]                      # 같이: 세로도 가로 값으로
+    d[str(int(idx))] = [round(x, 3) for x in v]
+    it["mex_tw"] = json.dumps(d)
+    on_change(it, bpy.context)
+
+
+def ex_place(it, idx):
+    """추가 입 칸의 배치 → (놓일 중심 x, y, 배율 역수 x, y)."""
+    sx, sy, px, py, lock = ex_tw(it, idx)
+    sx = max(5.0, sx)
+    sy = sx if lock >= 0.5 else max(5.0, sy)
+    return (0.5 + px / 100.0, 0.5 + py / 100.0, 100.0 / sx, 100.0 / sy)
 
 
 def _sig(s, it):
-    return json.dumps([consts(it), keys(it), float(it.mthr), ex_place(it),
+    return json.dumps([consts(it), keys(it), float(it.mthr),
+                       [ex_place(it, i9) for i9 in ex_allowed(it)],
                        prop_set(it), [prop(it, k) for k in keys(it)[1:]],
                        s.rig.name if s.rig else ""])
 
@@ -636,7 +677,8 @@ def _topo(s, it, cs=None):
     ks = keys(it)
     same = [[[cs[si][k][lo:hi] == cs[0][k][lo:hi] for _f, lo, hi in _CF]
              for k in ks] for si in range(1, len(cs))]
-    return json.dumps([8, ks, len(cs), prop_set(it), prop_ex(it),
+    return json.dumps([9, ks, len(cs), prop_set(it), prop_ex(it),
+                       list(ex_allowed(it)),
                        int(it.cols), int(it.rows),
                        [prop(it, k) for k in ks[1:]],
                        s.rig.name if s.rig else "", same])
@@ -658,15 +700,16 @@ def _values_only(s, it, ng):
                 for i in range(3):
                     if abs(n.inputs[i].default_value - float(v[i])) > 1e-9:
                         n.inputs[i].default_value = float(v[i])
-    xp = ex_place(it)
-    for nm9, v9 in (("EX_bc", (xp[0], xp[1], 0.0)),
-                    ("EX_rt", (xp[2], xp[3], 1.0))):
-        n = N.get(nm9)
-        if n is None:
-            return False
-        for i in range(3):
-            if abs(n.inputs[i].default_value - v9[i]) > 1e-9:
-                n.inputs[i].default_value = v9[i]
+    for i9 in ex_allowed(it):
+        xp = ex_place(it, i9)
+        for nm9, v9 in (("EXC_%d_bc" % i9, (xp[0], xp[1], 0.0)),
+                        ("EXC_%d_rt" % i9, (xp[2], xp[3], 1.0))):
+            n = N.get(nm9)
+            if n is None:
+                return False
+            for i in range(3):
+                if abs(n.inputs[i].default_value - v9[i]) > 1e-9:
+                    n.inputs[i].default_value = v9[i]
     t = N.get("Threshold")
     if t is None:
         return False
@@ -907,12 +950,20 @@ def group_build(s, it):
     Lk.new(math('DIVIDE', math('MULTIPLY', ex_r, -1.0), float(nrow)),
            ex_cmb.inputs[1])
     # 추가 입 전용 위치·크기 (닫힘·A·I·U·E·O에는 안 먹음)
-    xp = ex_place(it)
+    # 칸마다 따로: 지금 고른 칸 번호와 같은 줄의 값을 고름
     ex_half = vec((0.5, 0.5, 0.0))
-    ex_bc = vec((xp[0], xp[1], 0.0))
-    ex_bc.node.name = "EX_bc"
-    ex_one = vec((xp[2], xp[3], 1.0))
-    ex_one.node.name = "EX_rt"
+    ex_bc = vec((0.5, 0.5, 0.0))
+    ex_one = vec((1.0, 1.0, 1.0))
+    for i9 in ex_allowed(it):
+        xp = ex_place(it, i9)
+        cb = vec((xp[0], xp[1], 0.0))
+        cb.node.name = "EXC_%d_bc" % i9
+        cr = vec((xp[2], xp[3], 1.0))
+        cr.node.name = "EXC_%d_rt" % i9
+        is9 = math('COMPARE', exn.outputs[0], float(i9))
+        is9.node.inputs[2].default_value = 0.25
+        ex_bc = vmix(ex_bc, cb, is9)
+        ex_one = vmix(ex_one, cr, is9)
 
     def exmix(sock, alt):
         return vmix(sock, alt, ex_on)
@@ -2078,7 +2129,17 @@ def draw_place(col, s, rig, it):
     # ---- 추가 입 전용 (닫힘·A·I·U·E·O에는 안 먹음) ----
     b = col.box().column(align=True)
     hr = b.row(align=True)
-    hr.label(text=_tr("추가 입 위치·크기"), icon='OBJECT_ORIGIN')
+    xi = ex_now(rig, it)
+    cols9 = max(1, int(it.cols))
+    hr.label(text=_tr("추가 입 위치·크기")
+             + ((" · %d-%d" % (xi // cols9, xi % cols9)) if xi >= 0 else ""),
+             icon='OBJECT_ORIGIN')
+    if xi < 0:
+        g = b.column(align=True)
+        g.active = False
+        g.label(text=_tr("추가 입을 하나 고르면 그 입의 크기를 맞출 수 있습니다"))
+        b = b.column(align=True)
+        b.enabled = False
     r = b.row(align=True)
     r.prop(it, "mex_px", text=_tr("좌우"))
     r.prop(it, "mex_py", text=_tr("상하"))
@@ -2091,8 +2152,7 @@ def draw_place(col, s, rig, it):
     g = b.column(align=True)
     g.active = False
     g.scale_y = 0.8
-    g.label(text=_tr("시트에서 고른 추가 입에만 먹습니다 · 닫힘·A·I·U·E·O는 "
-                     "각 칸의 톱니에서"))
+    g.label(text=_tr("지금 고른 추가 입 하나에만 먹고, 입마다 따로 저장됩니다"))
     # ---- 입 전체 (모든 입 공통): 접어 둠 ----
     b = col.box().column(align=True)
     if place_lost(s, it) is not None:

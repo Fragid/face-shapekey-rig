@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.290
+
+### Changed
+- Extra mouth position/size is stored per sheet cell: the box edits the
+  extra mouth picked right now, and every extra mouth keeps its own
+  width, height and offset.
+
 ## v1.0.289
 
 ### Changed

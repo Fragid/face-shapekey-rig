@@ -1927,6 +1927,25 @@ def _mex_set(self, v):
         print("FSKR mouth extra:", e)
 
 
+def _mextw_get(self, k):
+    try:
+        from . import mouth as MO
+        return float(MO.ex_tw(self, MO.ex_now(_rig(), self))[k])
+    except Exception:
+        return (100.0, 100.0, 0.0, 0.0, 1.0)[k]
+
+
+def _mextw_set(self, k, v):
+    try:
+        from . import mouth as MO
+        idx = MO.ex_now(_rig(), self)
+        if idx < 0:
+            return
+        MO.ex_tw_set(self, idx, k, float(v))
+    except Exception as e:
+        print("FSKR mouth extra size:", e)
+
+
 def _mexpick_prop():
     """추가 입 썸네일 목록: 입 세트에 쓴 칸은 빼고 보여 줌."""
     def items(self, context):
@@ -2010,25 +2029,33 @@ class FSKR_AtlasItem(bpy.types.PropertyGroup):
         size=2, get=lambda self: _mex_get(self),
         set=lambda self, v: _mex_set(self, v))
     mex_pick: _mexpick_prop()
+    # 추가 입 전용 위치·크기: 지금 고른 추가 입 칸의 값 (칸마다 따로 저장)
     mex_sx: bpy.props.FloatProperty(
-        name="가로", default=100.0, min=5.0, max=400.0, subtype='PERCENTAGE',
-        precision=0, update=_mo_update,
-        description="추가 입의 가로 크기 (닫힘·A·I·U·E·O에는 영향 없음)")
+        name="가로", min=5.0, max=400.0, subtype='PERCENTAGE', precision=0,
+        get=lambda self: _mextw_get(self, 0),
+        set=lambda self, v: _mextw_set(self, 0, v),
+        description="지금 고른 추가 입의 가로 크기 (칸마다 따로 저장, "
+                    "닫힘·A·I·U·E·O에는 영향 없음)")
     mex_sy: bpy.props.FloatProperty(
-        name="세로", default=100.0, min=5.0, max=400.0, subtype='PERCENTAGE',
-        precision=0, update=_mo_update,
-        description="추가 입의 세로 크기 (닫힘·A·I·U·E·O에는 영향 없음)")
+        name="세로", min=5.0, max=400.0, subtype='PERCENTAGE', precision=0,
+        get=lambda self: _mextw_get(self, 1),
+        set=lambda self, v: _mextw_set(self, 1, v),
+        description="지금 고른 추가 입의 세로 크기 (칸마다 따로 저장)")
     mex_px: bpy.props.FloatProperty(
-        name="좌우", default=0.0, min=-100.0, max=100.0, precision=1,
-        update=_mo_update,
-        description="추가 입을 옆으로 옮김 (칸 폭의 %, 추가 입에만)")
+        name="좌우", min=-100.0, max=100.0, precision=1,
+        get=lambda self: _mextw_get(self, 2),
+        set=lambda self, v: _mextw_set(self, 2, v),
+        description="지금 고른 추가 입을 옆으로 옮김 (칸 폭의 %, 칸마다 따로)")
     mex_py: bpy.props.FloatProperty(
-        name="상하", default=0.0, min=-100.0, max=100.0, precision=1,
-        update=_mo_update,
-        description="추가 입을 위아래로 옮김 (칸 높이의 %, 추가 입에만)")
+        name="상하", min=-100.0, max=100.0, precision=1,
+        get=lambda self: _mextw_get(self, 3),
+        set=lambda self, v: _mextw_set(self, 3, v),
+        description="지금 고른 추가 입을 위아래로 옮김 (칸 높이의 %, 칸마다 따로)")
     mex_lock: bpy.props.BoolProperty(
-        name="가로세로 같이", default=True,
-        description="켜면 추가 입의 가로·세로 크기를 같이 바꿉니다")
+        name="가로세로 같이",
+        get=lambda self: bool(_mextw_get(self, 4)),
+        set=lambda self, v: _mextw_set(self, 4, 1.0 if v else 0.0),
+        description="켜면 이 추가 입의 가로·세로 크기를 같이 바꿉니다")
     mplace_open: bpy.props.BoolProperty(
         name="입 전체 위치·크기", default=False,
         description="닫힘·A·I·U·E·O·추가 입 전부에 먹는 입 전체의 위치와 크기")
