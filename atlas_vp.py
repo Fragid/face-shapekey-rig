@@ -116,6 +116,7 @@ def _auto_src(it):
 _VOW_H = 0.11       # 모음 슬라이더 레일 길이 (0 ~ 1)
 _VOW_GAP = 0.05     # 모음 슬라이더 사이 간격
 _VOW_ROW = 0.055    # 가로 슬라이더 줄 간격
+_NONE_W = 0.7       # 추가 입 격자 왼쪽 '없음' 칸의 폭 (칸 폭 대비)
 _PADM = 0.075       # 입 패드 반지름 (가운데 → 변)
 
 
@@ -129,6 +130,13 @@ def _sliders_morph(it):
     from . import mouth as MO
     b = "FP_spr_" + it.uid
     out = []
+    ok = MO.ex_allowed(it)
+    if ok:      # 추가 입: 시트 격자 (입 세트에 쓴 칸·빈 칸은 X)
+        cols, rows, cw, ch = _geom(it)
+        out.append({"kind": "grid", "h": b + "_ex", "f": b + "_ex_frame",
+                    "s": b + "_ex_sel", "n": 2, "name": "",
+                    "prop": MO.prop_ex(it), "cols": cols, "rows": rows,
+                    "cw": cw, "ch": ch, "ok": list(ok)})
     if len(it.msets) > 1:
         names = [ms.name or ("%d" % (i + 1)) for i, ms in enumerate(it.msets)]
         out.append({"kind": "list", "h": b + "_seq", "f": b + "_seq_frame",
@@ -170,7 +178,8 @@ def _sig(it):
     return json.dumps([int(it.rows), int(it.cols), it.image, it.layout,
                        [(d["kind"], d["n"], d.get("names"),
                          d.get("name") if d["kind"] == "vow" else None,
-                         d.get("prop"), d.get("slots"), d.get("labels"))
+                         d.get("prop"), d.get("slots"), d.get("labels"),
+                         d.get("ok"), d.get("cols"), d.get("rows"))
                         for d in _sliders(it)]])
 
 
@@ -191,7 +200,7 @@ def _meta(rig, it):
 def vp_stale(rig, it):
     m = _meta(rig, it)
     return m is not None and (m.get("sig") != _sig(it)
-                              or int(m.get("fv", 0) or 0) < 7)
+                              or int(m.get("fv", 0) or 0) < 8)
 
 
 def _geom(it):
@@ -336,6 +345,75 @@ def _rail_widget(coll, name, H):
     for x, w in ((0.0, 0.011), (H, 0.011), (H / 2, 0.006)):
         line((x, -w, 0), (x, w, 0))
     return _mesh_obj(coll, name, v, e)
+
+
+def _cover_mat():
+    """추가 입 격자에서 못 고르는 칸을 가리는 어두운 판의 머티리얼."""
+    m = bpy.data.materials.get("FSKR_VP_Cover")
+    if m is None:
+        m = bpy.data.materials.new("FSKR_VP_Cover")
+        m.diffuse_color = (0.13, 0.13, 0.13, 1.0)
+        try:
+            m.use_nodes = True
+            nt = m.node_tree
+            nt.nodes.clear()
+            em = nt.nodes.new("ShaderNodeEmission")
+            em.inputs["Color"].default_value = (0.13, 0.13, 0.13, 1.0)
+            out = nt.nodes.new("ShaderNodeOutputMaterial")
+            nt.links.new(em.outputs[0], out.inputs["Surface"])
+        except Exception:
+            pass
+    return m
+
+
+def _exgrid_widget(coll, name, cols, rows, cw, ch, ok):
+    """추가 입 격자: 원점 = 왼쪽 위 칸 중심. 못 고르는 칸(입 세트에 쓴 칸·빈 칸)
+    에는 X, 왼쪽에 '없음' 칸."""
+    x0, x1 = -cw / 2, cols * cw - cw / 2
+    y0, y1 = ch / 2, ch / 2 - rows * ch
+    v, e = [], []
+
+    def line(a, b):
+        v.extend([(a[0], a[1], 0.0), (b[0], b[1], 0.0)])
+        e.append((len(v) - 2, len(v) - 1))
+    for i in range(cols + 1):
+        line((x0 + i * cw, y0), (x0 + i * cw, y1))
+    for j in range(rows + 1):
+        line((x0, y0 - j * ch), (x1, y0 - j * ch))
+    for r in range(rows):
+        for c in range(cols):
+            if r * cols + c in ok:
+                continue
+            cx, cy = c * cw, -r * ch
+            m = 0.32
+            line((cx - cw * m, cy - ch * m), (cx + cw * m, cy + ch * m))
+            line((cx - cw * m, cy + ch * m), (cx + cw * m, cy - ch * m))
+    # '없음' 칸
+    nx1 = x0 - 0.012
+    nx0 = nx1 - _NONE_W * cw
+    line((nx0, y0), (nx1, y0))
+    line((nx1, y0), (nx1, y1))
+    line((nx1, y1), (nx0, y1))
+    line((nx0, y1), (nx0, y0))
+    return _mesh_obj(coll, name, v, e)
+
+
+def _grid_idx(m, d, x, y):
+    """격자 손잡이 위치 → 칸 번호 (-1 = 없음 / 못 고르는 칸)."""
+    gc, gr, gw, gh = d["cols"], d["rows"], d["cw"], d["ch"]
+    if x <= -gw / 2:
+        return -1
+    c = max(0, min(gc - 1, int(floor(x / gw + 0.5))))
+    r = max(0, min(gr - 1, int(floor(-y / gh + 0.5))))
+    n = r * gc + c
+    return n if n in (d.get("ok") or ()) else -1
+
+
+def _grid_loc(m, d, idx):
+    gc, gr, gw, gh = d["cols"], d["rows"], d["cw"], d["ch"]
+    if idx < 0:
+        return (-(0.5 + _NONE_W / 2) * gw - 0.012, -(gr - 1) * gh / 2)
+    return ((idx % gc) * gw, -(idx // gc) * gh)
 
 
 def _hide_bone(rig, name):
@@ -611,8 +689,11 @@ def _remove_objects(it, rig):
     nm = _names(it)
     for ob in list(bpy.data.objects):
         n = ob.name
-        if n == nm["img"] or _own(n, nm["lbl"]):
+        if n == nm["img"] or n == nm["img"] + "_cv" or _own(n, nm["lbl"]):
+            me9 = ob.data if ob.type == 'MESH' else None
             bpy.data.objects.remove(ob)
+            if me9 is not None and me9.users == 0:
+                bpy.data.meshes.remove(me9)
     for ob in list(bpy.data.objects):
         if _own(ob.name, nm["wg"]) or _own(ob.name, nm["wt"]):
             me = ob.data
@@ -693,6 +774,12 @@ def _layout(it, cols, rows, cw, ch, step):
             x += lw + 0.04
             foot = max(foot, -(y0 - _LIST_STEP * (d["n"] - 1)
                                - _LIST_STEP / 2 - 0.005))
+        elif d["kind"] == "grid":
+            cw9, ch9 = d["cw"], d["ch"]
+            y0 = top_y - 0.04 - ch9 / 2            # 원점 = 왼쪽 위 칸 중심
+            pos.append((x + _NONE_W * cw9 + 0.012 + cw9 / 2, y0))
+            x += _NONE_W * cw9 + 0.012 + d["cols"] * cw9 + 0.045
+            foot = max(foot, -(y0 - (d["rows"] - 0.5) * ch9 - 0.015))
         elif d["kind"] == "pad":
             y0 = top_y - 0.055 - _PADM
             lb9 = d.get("labels") or {}
@@ -858,14 +945,16 @@ def vp_build(context, s, it):
     fb["fskr_fixed"] = 1
     meta = {"cols": cols, "rows": rows, "cw": cw, "ch": ch,
             "step": step, "sig": _sig(it), "uid": it.uid, "foot": foot,
-            "fv": 7,
+            "fv": 8,
             "xr": max([x + 0.06 for d, (x, _y) in zip(sls, spos)
                        if d["kind"] == "talk"] or [0.0]),
             "ls": _LIST_STEP, "vh": _VOW_H,
             "pm": _PADM,
             "sl": [{"h": d["h"], "kind": d["kind"], "n": d["n"],
                     "prop": d.get("prop", ""), "slots": d.get("slots"),
-                    "props": d.get("props")}
+                    "props": d.get("props"), "ok": d.get("ok"),
+                    "cols": d.get("cols"), "rows": d.get("rows"),
+                    "cw": d.get("cw"), "ch": d.get("ch")}
                    for d in sls]}
     fb["fskr_spr"] = json.dumps(meta)
     fb["fskr_spr_top"] = 0.05
@@ -907,6 +996,24 @@ def vp_build(context, s, it):
                   "-min(max(floor(-y/%r+0.5),0),%d)*%r" % (ls, n - 1, ls),
                   "0.0"],
                  {"y": (rig, tp)})
+        elif d["kind"] == "grid":
+            gc, gr, gw, gh = d["cols"], d["rows"], d["cw"], d["ch"]
+            okset = set(d["ok"])
+            w_g = _exgrid_widget(coll, "%s_ex%d_%d_%d" % (
+                nm["wt"], gc, gr, abs(hash(tuple(sorted(okset)))) % 100000),
+                gc, gr, gw, gh, okset)
+            _bone_setup(rig, tf, w_g, (1.0, 1.0, 1.0))
+            _bone_setup(rig, th, w_sel, (gw, gh, 1.0))
+            nx = -(0.5 + _NONE_W / 2) * gw - 0.012      # '없음' 칸 가운데
+            ny = -(gr - 1) * gh / 2
+            _limit(th, (nx, (gc - 1) * gw), (-(gr - 1) * gh, 0.0))
+            tpx = 'pose.bones["%s"].location[0]' % d["h"]
+            _drv(rig, 'pose.bones["%s"].location' % d["s"],
+                 ["min(max(floor(x/%r+0.5),0),%d)*%r if x>%r else %r"
+                  % (gw, gc - 1, gw, -gw / 2, nx),
+                  "-min(max(floor(-y/%r+0.5),0),%d)*%r if x>%r else %r"
+                  % (gh, gr - 1, gh, -gw / 2, ny), "0.0"],
+                 {"x": (rig, tpx), "y": (rig, tp)})
         elif d["kind"] == "pad":
             P9 = _PADM
             w_pad = _pad_widget(coll, "%s_padq%d_%s" % (
@@ -991,6 +1098,73 @@ def vp_build(context, s, it):
                             src=(_auto_src(it) if k == 0
                                  and not d.get("raw") else None))
                 ob.data.align_x = 'LEFT'
+        elif d["kind"] == "grid":
+            gc, gr, gw, gh = d["cols"], d["rows"], d["cw"], d["ch"]
+            Wg, Hg = gc * gw, gr * gh
+            ob = _label(context, rig, "%s_exn" % nm["lbl"], "", 0.0125,
+                        nm["f"], at((sx - (0.5 + _NONE_W / 2) * gw - 0.012,
+                                     sy - (gr - 1) * gh / 2, 0.0)),
+                        src=[("없음", True)])
+            ob.data.align_x = 'CENTER'
+            img = bpy.data.images.get(it.image) if it.image else None
+            if img is not None:
+                from mathutils import Matrix
+                emp = bpy.data.objects.new(nm["img"], None)
+                emp.empty_display_type = 'IMAGE'
+                emp.data = img
+                emp.empty_display_size = max(Wg, Hg)
+                emp.empty_image_offset = (-0.5, -0.5)
+                emp.use_empty_image_alpha = True
+                emp.color = (1.0, 1.0, 1.0, 1.0)
+                emp.hide_render = True
+                emp.hide_select = True
+                context.scene.collection.objects.link(emp)
+                emp.parent = rig
+                emp.parent_type = 'BONE'
+                emp.parent_bone = nm["f"]
+                context.view_layer.update()
+                c_loc = Vector((sx + Wg / 2 - gw / 2, sy + gh / 2 - Hg / 2,
+                                -0.002))
+                emp.matrix_world = fmw @ Matrix.Translation(c_loc)
+                if tgl:
+                    _drv(emp, "hide_viewport", "t>%s" % TH, tv)
+                # 못 고르는 칸(입 세트에 쓴 칸·빈 칸)은 어두운 판으로 가림
+                okset = set(d["ok"])
+                cv, cf = [], []
+                for r9 in range(gr):
+                    for c9 in range(gc):
+                        if r9 * gc + c9 in okset:
+                            continue
+                        x9, y9 = sx + c9 * gw, sy - r9 * gh
+                        b9 = len(cv)
+                        cv += [(x9 - gw / 2, y9 - gh / 2, 0.0),
+                               (x9 + gw / 2, y9 - gh / 2, 0.0),
+                               (x9 + gw / 2, y9 + gh / 2, 0.0),
+                               (x9 - gw / 2, y9 + gh / 2, 0.0)]
+                        cf.append((b9, b9 + 1, b9 + 2, b9 + 3))
+                if cf:
+                    cme = bpy.data.meshes.new(nm["img"] + "_cv")
+                    cme.from_pydata(cv, [], cf)
+                    cme.materials.append(_cover_mat())
+                    cob = bpy.data.objects.new(nm["img"] + "_cv", cme)
+                    cob.hide_render = True
+                    cob.hide_select = True
+                    cob.color = (0.13, 0.13, 0.13, 1.0)
+                    for a9 in ("visible_shadow", "visible_camera"):
+                        try:
+                            setattr(cob, a9, False if a9 == "visible_shadow"
+                                    else True)
+                        except Exception:
+                            pass
+                    context.scene.collection.objects.link(cob)
+                    cob.parent = rig
+                    cob.parent_type = 'BONE'
+                    cob.parent_bone = nm["f"]
+                    context.view_layer.update()
+                    cob.matrix_world = fmw @ Matrix.Translation(
+                        (0.0, 0.0, -0.001))
+                    if tgl:
+                        _drv(cob, "hide_viewport", "t>%s" % TH, tv)
         elif d["kind"] == "pad":
             from .mouth import _pad_sq, _PAD_ANG
             for sl, body in d["labels"].items():
@@ -1171,6 +1345,15 @@ def _absorb(scene, s, rig, it, m):
         if prop not in rig.keys():
             continue
         ld = locs(d["h"])
+        if d.get("kind") == "grid":
+            for f in frames(ld):
+                rig[prop] = _grid_idx(m, d, ev(ld, 0, f), ev(ld, 1, f))
+                _key(rig, prop, f)
+                n += 1
+            if ld:
+                keep_qt[prop] = _grid_idx(m, d, ev(ld, 0, cur),
+                                          ev(ld, 1, cur))
+            continue
         ax9 = 0 if d.get("kind") == "vow" else 1
         for f in frames(ld):
             rig[prop] = _loc_level(m, d, ev(ld, ax9, f))
@@ -1251,6 +1434,9 @@ def _sync_one(scene, s, rig, it, from_frame=False):
         if d["kind"] == "pad":
             key = _sync_pad(rig, it, m, d, b, lv_last, from_frame, key)
             continue
+        if d["kind"] == "grid":
+            _sync_grid(rig, it, m, d, b, lv_last, from_frame)
+            continue
         prop = d.get("prop") or (pq if d["kind"] == "list" else ptk)
         if prop not in rig.keys():
             continue
@@ -1281,6 +1467,35 @@ def _sync_one(scene, s, rig, it, from_frame=False):
             else:
                 b.location[ax9] = _level_loc(m, d, cur)
         lv_last[d["h"]] = cur
+
+
+def _sync_grid(rig, it, m, d, b, last, from_frame):
+    """추가 입 격자: 값이 밖에서 바뀌면 손잡이를 그 칸으로, 손잡이를 옮기면 값을."""
+    prop = d.get("prop")
+    if not prop or prop not in rig.keys():
+        return
+    try:
+        cur = int(round(float(rig[prop])))
+    except Exception:
+        cur = -1
+    h = d["h"]
+    rk = h + "#r"
+    raw = (round(b.location[0], 5), round(b.location[1], 5))
+    if from_frame or rk not in last or last.get(h) != cur:
+        x, y = _grid_loc(m, d, cur)
+        if _grid_idx(m, d, raw[0], raw[1]) != cur or rk not in last:
+            b.location[0], b.location[1] = x, y
+            raw = (round(x, 5), round(y, 5))
+    elif last[rk] != raw:                      # 사용자가 옮김
+        idx = _grid_idx(m, d, raw[0], raw[1])
+        if idx != cur:
+            rig[prop] = int(idx)
+            if _autokey_on(it):
+                _key(rig, prop)
+            _tag(rig, it)
+            cur = idx
+    last[h] = cur
+    last[rk] = raw
 
 
 def _sync_vow(rig, it, m, d, b, last, from_frame, prop, cur, raw):

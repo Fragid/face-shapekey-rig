@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.287
+
+### Changed
+- "Extra mouth" is now a mouth picked straight from the sheet instead of an
+  extra slider: a sheet grid sits to the left of the viewport mouth pad
+  (cells already used by the mouth sets and empty cells are covered), and
+  the ⑥ panel has a thumbnail picker. A picked extra mouth takes priority
+  over the A/I/U/E/O sliders; "None" returns to them.
+- The button for adding extra-mouth sliders is gone (existing ones remain).
+
 ## v1.0.286
 
 ### Changed

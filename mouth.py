@@ -95,6 +95,22 @@ _T = [
     ("이 음량이면 다 벌림", "Fully open at this loudness",
      "この音量で全開", "达到此音量时完全张开"),
     ("입 세트 %d", "Mouth set %d", "口セット %d", "嘴型组 %d"),
+    ("추가 입 (시트에서 바로 고르기)", "Extra mouth (pick straight from the sheet)",
+     "追加の口（シートから直接選ぶ）", "附加嘴型（直接从图集选择）"),
+    ("추가 입 고르기", "Pick extra mouth", "追加の口を選ぶ", "选择附加嘴型"),
+    ("시트의 이 칸을 추가 입으로 씁니다 (A·I·U·E·O보다 먼저 보임). '없음'은 "
+     "슬라이더대로 돌아갑니다",
+     "Uses this sheet cell as the extra mouth (shown instead of A/I/U/E/O). "
+     "'None' returns to the sliders",
+     "シートのこのセルを追加の口として使います（A·I·U·E·Oより優先）。"
+     "「なし」でスライダーに戻ります",
+     "将图集的此格用作附加嘴型（优先于 A·I·U·E·O）。“无”则回到滑块"),
+    ("고르면 A·I·U·E·O 대신 이 입이 보입니다 · '없음'이면 슬라이더대로",
+     "When picked, this mouth shows instead of A/I/U/E/O · 'None' = sliders",
+     "選ぶとA·I·U·E·Oの代わりにこの口が表示 · 「なし」ならスライダー通り",
+     "选择后显示此嘴型而非 A·I·U·E·O · “无”则按滑块"),
+    ("없음", "None", "なし", "无"),
+    ("추가 입", "Extra mouth", "追加の口", "附加嘴型"),
     ("시선 타깃 (얼굴 앞 컨트롤러)", "Gaze target (in front of the face)",
      "視線ターゲット（顔の前のコントローラー）", "视线目标（脸前控制器）"),
     ("얼굴 앞 타깃으로 바꾸기", "Switch to the face-front target",
@@ -256,8 +272,68 @@ def prop_set(it):
     return (a + "_MouthSet") if a else ("fskr_at_%s_ms" % it.uid)
 
 
+def prop_ex(it):
+    """추가 입(시트에서 바로 고른 칸) 번호: -1 = 없음, 그 외 = 행×열수+열."""
+    a = AT._apk(it)
+    return (a + "_MouthEx") if a else ("fskr_at_%s_mx" % it.uid)
+
+
+def ex_now(rig, it):
+    try:
+        return int(round(float(rig.get(prop_ex(it), -1))))
+    except Exception:
+        return -1
+
+
+_EX_OK = {}
+
+
+def ex_allowed(it):
+    """추가 입으로 고를 수 있는 칸 번호: 그림이 있는 칸 중 닫힘·A·I·U·E·O 등
+    입 세트에 이미 쓴 칸을 뺀 것."""
+    cols, rows = max(1, int(it.cols)), max(1, int(it.rows))
+    used = sorted({(int(sl.cell[0]), int(sl.cell[1]))
+                   for ms in it.msets for sl in ms.slots if sl.cell[0] >= 0})
+    sig = (it.image, cols, rows, tuple(used))
+    hit = _EX_OK.get(it.uid)
+    if hit is not None and hit[0] == sig:
+        return hit[1]
+    out = []
+    for r in range(rows):
+        for c in range(cols):
+            if (r, c) in used:
+                continue
+            try:
+                if measure_cell(it, r, c) is None:
+                    continue                 # 빈 칸
+            except Exception:
+                pass
+            out.append(r * cols + c)
+    _EX_OK[it.uid] = (sig, out)
+    return out
+
+
+def ex_set(rig, it, idx, key=None):
+    """추가 입 고르기 (-1 = 없음). 고를 수 없는 칸이면 없음으로."""
+    ensure_props(rig, it)
+    if idx not in ex_allowed(it):
+        idx = -1
+    rig[prop_ex(it)] = int(idx)
+    if key is None:
+        key = AT._autokey_on(it)
+    if key:
+        AT._key(rig, prop_ex(it))
+    try:
+        rig.update_tag()
+        ob = bpy.data.objects.get(it.target)
+        if ob is not None:
+            ob.update_tag()
+    except Exception:
+        pass
+
+
 def key_props(it):
-    return [prop_set(it)] + [prop(it, k) for k in keys(it)[1:]]
+    return [prop_set(it), prop_ex(it)] + [prop(it, k) for k in keys(it)[1:]]
 
 
 def ensure_props(rig, it):
@@ -273,6 +349,15 @@ def ensure_props(rig, it):
             rig.id_properties_ui(p).update(
                 min=0.0, max=1.0, soft_min=0.0, soft_max=1.0, default=0.0,
                 description="%s: %s" % (it.name, label(it, k)))
+        except Exception:
+            pass
+    p = prop_ex(it)
+    if p not in rig.keys():
+        rig[p] = -1
+        try:
+            rig.id_properties_ui(p).update(
+                min=-1, max=4096, step=1, default=-1,
+                description="%s: extra mouth cell (-1 = none)" % it.name)
         except Exception:
             pass
     p = prop_set(it)
@@ -492,7 +577,8 @@ def _topo(s, it, cs=None):
     ks = keys(it)
     same = [[[cs[si][k][lo:hi] == cs[0][k][lo:hi] for _f, lo, hi in _CF]
              for k in ks] for si in range(1, len(cs))]
-    return json.dumps([6, ks, len(cs), prop_set(it),
+    return json.dumps([7, ks, len(cs), prop_set(it), prop_ex(it),
+                       int(it.cols), int(it.rows),
                        [prop(it, k) for k in ks[1:]],
                        s.rig.name if s.rig else "", same])
 
@@ -736,13 +822,36 @@ def group_build(s, it):
         talk = math('GREATER_THAN', best, math('SUBTRACT', thr.outputs[0],
                                                1e-5))
 
+    # 추가 입 (시트에서 바로 고른 칸): 고르면 A·I·U·E·O보다 먼저 보임
+    exn = node("ShaderNodeValue")
+    exn.name = exn.label = "Ex"
+    exn.outputs[0].default_value = -1.0
+    if rig is not None:
+        _drive(exn.outputs[0], rig, "v", prop_ex(it))
+    ex_on = math('GREATER_THAN', exn.outputs[0], -0.5)
+    ncol, nrow = max(1, int(it.cols)), max(1, int(it.rows))
+    ex_r = math('FLOOR', math('DIVIDE', math('ADD', exn.outputs[0], 0.25),
+                              float(ncol)))
+    ex_c = math('SUBTRACT', exn.outputs[0], math('MULTIPLY', ex_r,
+                                                 float(ncol)))
+    ex_cmb = node("ShaderNodeCombineXYZ")
+    Lk.new(math('DIVIDE', ex_c, float(ncol)), ex_cmb.inputs[0])
+    Lk.new(math('DIVIDE', math('MULTIPLY', ex_r, -1.0), float(nrow)),
+           ex_cmb.inputs[1])
+    ex_half = vec((0.5, 0.5, 0.0))
+    ex_one = vec((1.0, 1.0, 1.0))
+
+    def exmix(sock, alt):
+        return vmix(sock, alt, ex_on)
+
     go = node("NodeGroupOutput")
     if best is None:
-        Lk.new(C["N"]["ofs"], go.inputs["Ofs"])
-        Lk.new(C["N"]["sc"], go.inputs["TopC"])
-        Lk.new(C["N"]["bc"], go.inputs["BoxC"])
-        Lk.new(vmath('DIVIDE', C["N"]["ss"],
-                     vmath('MAXIMUM', C["N"]["bs"], vec((1e-4, 1e-4, 1)))),
+        Lk.new(exmix(C["N"]["ofs"], ex_cmb.outputs[0]), go.inputs["Ofs"])
+        Lk.new(exmix(C["N"]["sc"], ex_half), go.inputs["TopC"])
+        Lk.new(exmix(C["N"]["bc"], ex_half), go.inputs["BoxC"])
+        Lk.new(exmix(vmath('DIVIDE', C["N"]["ss"],
+                           vmath('MAXIMUM', C["N"]["bs"],
+                                 vec((1e-4, 1e-4, 1)))), ex_one),
                go.inputs["Ratio"])
     else:
         # 닫힌 입은 늘이지 않음: 열림 시작 값 아래에서는 닫힌 입 그대로
@@ -755,10 +864,10 @@ def group_build(s, it):
         ratio = vmath('DIVIDE', vmath('ADD', f_ss, one),
                       vmath('MAXIMUM', vmath('ADD', f_bs, one),
                             vec((1e-4, 1e-4, 1.0))))
-        Lk.new(f_ofs, go.inputs["Ofs"])
-        Lk.new(f_sc, go.inputs["TopC"])
-        Lk.new(f_bc, go.inputs["BoxC"])
-        Lk.new(ratio, go.inputs["Ratio"])
+        Lk.new(exmix(f_ofs, ex_cmb.outputs[0]), go.inputs["Ofs"])
+        Lk.new(exmix(f_sc, ex_half), go.inputs["TopC"])
+        Lk.new(exmix(f_bc, ex_half), go.inputs["BoxC"])
+        Lk.new(exmix(ratio, ex_one), go.inputs["Ratio"])
     ng["fskr_sig"] = _sig(s, it)
     ng["fskr_topo"] = _topo(s, it, cs)
     return ng
@@ -907,6 +1016,7 @@ def refresh(s, it):
 
 def state_capture(d, rig, it):
     d["ms"] = set_now(rig, it)
+    d["mx"] = ex_now(rig, it)
 
 
 def state_apply(rig, it, d, key=False, frame=None):
@@ -924,6 +1034,11 @@ def state_apply(rig, it, d, key=False, frame=None):
     rig[p] = max(0, min(len(it.msets) - 1, v))
     if key:
         AT._key(rig, p, frame)
+    if "mx" in d:                # 추가 입 (예전 프리셋에는 없음 → 그대로 둠)
+        px = prop_ex(it)
+        rig[px] = int(d["mx"]) if int(d["mx"]) in ex_allowed(it) else -1
+        if key:
+            AT._key(rig, px, frame)
 
 
 # ------------------------------------------------------------------
@@ -1255,6 +1370,25 @@ class FSKR_OT_mouth_set_use(bpy.types.Operator):
         if AT._autokey_on(it):
             AT._key(rig, p)
         rig.update_tag()
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+class FSKR_OT_mouth_ex(bpy.types.Operator):
+    bl_idname = "fskr.mouth_ex"
+    bl_label = "추가 입 고르기"
+    bl_description = ("시트의 이 칸을 추가 입으로 씁니다 (A·I·U·E·O보다 먼저 "
+                      "보임). '없음'은 슬라이더대로 돌아갑니다")
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    idx: bpy.props.IntProperty(default=-1, options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        s, it = _item(context, self.uid)
+        if it is None or s.rig is None:
+            return {'CANCELLED'}
+        ex_set(s.rig, it, self.idx)
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -1964,7 +2098,23 @@ def draw(col, context, s, rig, it, has_icons):
                 r2.prop(sl, "py")
     r = col.row(align=True)
     r.operator("fskr.mouth_set_add", icon='ADD').uid = it.uid
-    r.operator("fskr.mouth_extra_add", icon='ADD').uid = it.uid
+    # ---- 추가 입: 시트에서 바로 고르는 입 (A·I·U·E·O보다 먼저 보임) ----
+    xb = col.box().column(align=True)
+    xr = xb.row(align=True)
+    xr.label(text=_tr("추가 입 (시트에서 바로 고르기)"), icon='IMAGE_DATA')
+    op = xr.operator("fskr.mouth_ex", text=_tr("없음"), icon='X',
+                     depress=ex_now(rig, it) < 0)
+    op.uid, op.idx = it.uid, -1
+    if has_icons:
+        xb.template_icon_view(it, "mex_pick", show_labels=True, scale=3.5,
+                              scale_popup=4.0)
+    else:
+        xb.prop(it, "mex_pick", text="")
+    g = xb.column(align=True)
+    g.active = False
+    g.scale_y = 0.8
+    g.label(text=_tr("고르면 A·I·U·E·O 대신 이 입이 보입니다 · '없음'이면 "
+                     "슬라이더대로"))
     if len(it.mextras):
         eb = col.box().column(align=True)
         for e in it.mextras:
@@ -2032,7 +2182,7 @@ def draw_mini(b, rig, it):
 
 mouth_classes = (
     FSKR_OT_mouth_from_part, FSKR_OT_mouth_create, FSKR_OT_mouth_place_fix,
-    FSKR_OT_mouth_pad_slot,
+    FSKR_OT_mouth_pad_slot, FSKR_OT_mouth_ex,
     FSKR_OT_mouth_setup, FSKR_OT_mouth_set_add, FSKR_OT_mouth_set_remove,
     FSKR_OT_mouth_set_use, FSKR_OT_mouth_extra_add,
     FSKR_OT_mouth_extra_remove, FSKR_OT_mouth_key, FSKR_OT_mouth_measure,

@@ -1903,6 +1903,59 @@ def _atlas_name_cb(self, context):
             pass
 
 
+def _mex_get(self):
+    """추가 입 칸 (행, 열): 리그 값의 프록시. 없음 = (-1, -1)."""
+    try:
+        from . import mouth as MO
+        n = MO.ex_now(_rig(), self)
+    except Exception:
+        n = -1
+    cols = max(1, int(self.cols))
+    return (n // cols, n % cols) if n >= 0 else (-1, -1)
+
+
+def _mex_set(self, v):
+    try:
+        from . import mouth as MO
+        rig = _rig()
+        if rig is None:
+            return
+        cols = max(1, int(self.cols))
+        MO.ex_set(rig, self, int(v[0]) * cols + int(v[1])
+                  if min(v) >= 0 else -1)
+    except Exception as e:
+        print("FSKR mouth extra:", e)
+
+
+def _mexpick_prop():
+    """추가 입 썸네일 목록: 입 세트에 쓴 칸은 빼고 보여 줌."""
+    def items(self, context):
+        try:
+            from . import mouth as MO
+            ok = set(MO.ex_allowed(self))
+        except Exception:
+            ok = None
+        base = [i9 for i9 in _cell_items(self, context)
+                if ok is None or int(i9[4]) in ok]
+        base = [("NONE", _tr("없음 (-1)"), "", 0, _NONE_NUM)] + base
+        return _stable_items("mex_" + self.uid, base)
+
+    def get(self):
+        v = _mex_get(self)
+        if min(v) < 0:
+            return _NONE_NUM
+        n = int(v[0]) * max(1, int(self.cols)) + int(v[1])
+        return n if n in [int(i9[4]) for i9 in items(self, None)] \
+            else _NONE_NUM
+
+    def set_(self, n):
+        cols = max(1, int(self.cols))
+        _mex_set(self, (-1, -1) if n == _NONE_NUM else (n // cols, n % cols))
+    return bpy.props.EnumProperty(name="추가 입", items=items, get=get,
+                                  set=set_,
+                                  description="시트에서 추가 입을 고릅니다")
+
+
 def _mo_update(self, context):
     """입 세트/칸 설정이 바뀜 → 크기 보간 노드 값을 다시 씀."""
     try:
@@ -1953,6 +2006,10 @@ class FSKR_MouthExtra(bpy.types.PropertyGroup):
 class FSKR_AtlasItem(bpy.types.PropertyGroup):
     msets: bpy.props.CollectionProperty(type=FSKR_MouthSet)
     mextras: bpy.props.CollectionProperty(type=FSKR_MouthExtra)
+    mex_cell: bpy.props.IntVectorProperty(
+        size=2, get=lambda self: _mex_get(self),
+        set=lambda self, v: _mex_set(self, v))
+    mex_pick: _mexpick_prop()
     msnap: bpy.props.FloatProperty(
         name="앵커 스냅 임계값", default=0.0, min=0.0, soft_max=0.5,
         precision=3,

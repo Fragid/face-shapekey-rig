@@ -53,6 +53,14 @@ def elements(s, rig):
         if not m:
             continue
         for d in m.get("sl", []):
+            if d.get("kind") == "grid":
+                h = d.get("h", "")
+                if h in rig.pose.bones and (h + "_frame") in rig.pose.bones:
+                    out.append({"uid": it.uid, "kind": "grid", "h": h,
+                                "f": h + "_frame", "slots": {}, "props": {},
+                                "prop": d.get("prop") or "", "snap": 0.0,
+                                "pm": 1.0, "vh": 1.0, "d": d, "m": m})
+                continue
             if d.get("kind") not in ("pad", "vow"):
                 continue
             h = d.get("h", "")
@@ -99,6 +107,8 @@ def frame_matrix(rig, el):
 
 def uv_now(rig, el):
     b = rig.pose.bones[el["h"]]
+    if el["kind"] == "grid":
+        return (float(b.location[0]), float(b.location[1]))
     if el["kind"] in ("pad", "gaze"):
         return (max(-1.0, min(1.0, b.location[0] / el["pm"])),
                 max(-1.0, min(1.0, b.location[1] / el["pm"])))
@@ -106,6 +116,8 @@ def uv_now(rig, el):
 
 
 def uv_local(el, uv):
+    if el["kind"] == "grid":
+        return uv[0], uv[1]
     if el["kind"] in ("pad", "gaze"):
         return uv[0] * el["pm"], uv[1] * el["pm"]
     return uv[0] * el["vh"], 0.0
@@ -135,6 +147,10 @@ def uv_clamp(el, x, y, snap=False):
     """snap = Ctrl (무조건 가장 가까운 앵커). 평소에는 '앵커 스냅 임계값'
     반경 안에서만 앵커에 붙는다."""
     from .mouth import pad_snap, sld_snap
+    if el["kind"] == "grid":       # 항상 칸(또는 '없음') 가운데에 붙음
+        from . import atlas_vp as AV
+        return AV._grid_loc(el["m"], el["d"],
+                            AV._grid_idx(el["m"], el["d"], x, y))
     r = float(el.get("snap", 0.0))
     if el["kind"] in ("pad", "gaze"):
         u = max(-1.0, min(1.0, x / el["pm"]))
@@ -155,6 +171,11 @@ def uv_clamp(el, x, y, snap=False):
 def values(el, uv):
     """손잡이 위치 → {입 키: 값}."""
     from . import mouth as MO
+    if el["kind"] == "grid":
+        from . import atlas_vp as AV
+        i9 = AV._grid_idx(el["m"], el["d"], uv[0], uv[1])
+        c9 = max(1, int(el["d"]["cols"]))
+        return {("%d-%d" % (i9 // c9, i9 % c9)) if i9 >= 0 else "-": 1.0}
     if el["kind"] == "gaze":
         return {"X": round(float(uv[0]), 3), "Y": round(float(uv[1]), 3)}
     if el["kind"] == "pad":
@@ -235,6 +256,16 @@ def live(s, rig, el, uv):
     it = AT._find(s, el["uid"])
     if it is None:
         return False
+    if el["kind"] == "grid":
+        # 칸이 바뀔 때만 리그 값을 씀 (마우스가 움직일 때마다가 아니라)
+        from . import atlas_vp as AV
+        idx = AV._grid_idx(el["m"], el["d"], uv[0], uv[1])
+        if el["h"] not in _GRID0:
+            _GRID0[el["h"]] = MO.ex_now(rig, it)
+        if MO.ex_now(rig, it) != idx:
+            rig[el["prop"]] = int(idx)
+            rig.update_tag()
+        return True
     return MO.live_set(rig, it, values(el, uv))
 
 
@@ -266,9 +297,18 @@ def select_handle(rig, name):
         print("FSKR mouth select:", e)
 
 
+_GRID0 = {}         # 격자 손잡이 -> 끌기 전의 추가 입 번호 (취소용)
+
+
 def cancel(s, el):
     from . import atlas as AT
     from . import mouth as MO
+    if el["kind"] == "grid":
+        v0 = _GRID0.pop(el["h"], None)
+        if v0 is not None and s.rig is not None:
+            s.rig[el["prop"]] = int(v0)
+            s.rig.update_tag()
+        return
     if el["kind"] == "gaze":
         _gaze_clear(s, s.rig, el)
         return
@@ -286,6 +326,21 @@ def commit(s, rig, el, uv):
     it = AT._find(s, el["uid"])
     if it is None:
         return False
+    if el["kind"] == "grid":
+        idx = AV._grid_idx(el["m"], el["d"], uv[0], uv[1])
+        x, y = AV._grid_loc(el["m"], el["d"], idx)
+        b = rig.pose.bones[el["h"]]
+        b.location[0], b.location[1] = x, y
+        rig[el["prop"]] = int(idx)
+        lv = AV._LAST.setdefault(it.uid, {}).setdefault("lv", {})
+        lv[el["h"]] = idx
+        lv[el["h"] + "#r"] = (round(b.location[0], 5),
+                              round(b.location[1], 5))
+        _GRID0.pop(el["h"], None)
+        if AT._autokey_on(it):
+            AT._key(rig, el["prop"])
+        AV._tag(rig, it)
+        return True
     ws = values(el, uv)
     b = rig.pose.bones[el["h"]]
     x, y = uv_local(el, uv)
