@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.300
+
+### Added
+- Split mouth: "Swing the controller panel too" (on by default). When the
+  mouth goes to the side, the whole viewport controller panel (FP_root)
+  orbits the character's vertical axis by up to 90° so it faces the viewer
+  from that side. Done with a Child Of constraint to a driven pivot bone, so
+  the panel's own placement is untouched. Plates from 1.0.299 or earlier
+  need one rebuild.
+
 ## v1.0.299
 
 ### Fixed

@@ -163,7 +163,9 @@ def _widget(context):
 
 
 def _remove_bones(context, rig, it):
-    names = [bone(it), bone(it, "_auto"), bone(it, "_cam"), bone(it, "_s")]
+    names = [bone(it), bone(it, "_auto"), bone(it, "_cam"), bone(it, "_s"),
+             bone(it, "_orb")]
+    panel_unlink(rig, it)
     ad = rig.animation_data
     if ad is not None:
         for fc in list(ad.drivers):
@@ -246,7 +248,25 @@ def build(context, s, it):
     new(bone(it, "_s"), m["head"])
     new(bone(it, "_auto"), m["head"])
     new(bone(it), bone(it, "_auto")).use_deform = True
+    # 컨트롤러 패널이 도는 축: 캐릭터(머리)를 지나는 세로 축. 패널과 같은 부모 아래
+    tgt = panel_root(rig)
+    hb9 = eb.get(m["head"]) if m["head"] else None
+    ax9 = Vector((hb9.head.x, hb9.head.y, 0.0)) if hb9 is not None \
+        else Vector((c.x, c.y, 0.0))
+    ob9 = eb.new(bone(it, "_orb"))
+    ob9.head = ax9
+    ob9.tail = ax9 + Vector((0.0, 0.0, blen))
+    ob9.roll = 0.0
+    ob9.use_deform = False
+    if tgt and tgt in eb and eb[tgt].parent is not None:
+        ob9.parent = eb[tgt].parent
     bpy.ops.object.mode_set(mode='OBJECT')
+    pbs9 = rig.pose.bones[bone(it, "_orb")]
+    pbs9.rotation_mode = 'XYZ'
+    try:
+        pbs9.bone.hide = True
+    except Exception:
+        pass
     pbs = rig.pose.bones
     pc, pa, pm = pbs[bone(it, "_cam")], pbs[bone(it, "_auto")], pbs[bone(it)]
     ps = pbs[bone(it, "_s")]
@@ -446,7 +466,41 @@ def side_pose(it, pos):
 
 
 def has_new_bones(rig, it):
-    return rig is not None and bone(it, "_s") in rig.pose.bones
+    return rig is not None and bone(it, "_s") in rig.pose.bones \
+        and bone(it, "_orb") in rig.pose.bones
+
+
+PANEL_CON = "FSKR 입 옆으로"
+
+
+def panel_root(rig):
+    """뷰포트 컨트롤러 패널 전체의 뿌리 본 (없으면 '')."""
+    return "FP_root" if rig is not None and "FP_root" in rig.data.bones else ""
+
+
+def panel_unlink(rig, it):
+    tgt = panel_root(rig)
+    if not tgt:
+        return
+    pb = rig.pose.bones[tgt]
+    for c in list(pb.constraints):
+        if c.name == PANEL_CON + " " + it.uid:
+            pb.constraints.remove(c)
+
+
+def panel_link(rig, it):
+    """입이 옆으로 가면 컨트롤러 패널도 캐릭터 둘레를 돌아 그쪽에서 보이게."""
+    panel_unlink(rig, it)
+    tgt = panel_root(rig)
+    if not tgt or not getattr(it, "mside_panel", True) or \
+            bone(it, "_orb") not in rig.pose.bones:
+        return
+    pb = rig.pose.bones[tgt]
+    c = pb.constraints.new('CHILD_OF')
+    c.name = PANEL_CON + " " + it.uid
+    c.target = rig
+    c.subtarget = bone(it, "_orb")
+    c.inverse_matrix = rig.data.bones[bone(it, "_orb")].matrix_local.inverted()
 
 
 def refresh(s, it):
@@ -503,6 +557,11 @@ def refresh(s, it):
         _drv(rig, base + "scale", i,
              "1.0 + ((%.6f if s > 0.0 else %.6f) - 1.0) * abs(s)"
              % (P[6 + i], N[6 + i]), W)
+    # 패널이 도는 축 본: 세로 축(본 Y = 위)으로 ±90° (옆으로 간 쪽에서 보이게)
+    ob = 'pose.bones["%s"].' % bone(it, "_orb")
+    _drv(rig, ob + "rotation_euler", 1,
+         "s * %.6f" % (math.pi / 2.0 * sgn), W)
+    panel_link(rig, it)
     try:
         rig.update_tag()
     except Exception:
@@ -766,6 +825,7 @@ def draw(col, s, it):
     ar.active = auto
     ar.prop(it, "mside_a0", text=_tr("넘어가기 시작"))
     ar.prop(it, "mside_a1", text=_tr("다 넘어감"))
+    b.prop(it, "mside_panel", text=_tr("컨트롤러 패널도 같이 돌리기"))
     g = b.column(align=True)
     g.active = False
     g.scale_y = 0.8
@@ -806,6 +866,8 @@ _T = (
      "キャンバス上で口の位置が見つかりません"),
     ("지금 카메라로", "Use scene camera", "現在のカメラを使う"),
     ("입 다시 합치기", "Merge mouth back", "口を顔に戻す"),
+    ("컨트롤러 패널도 같이 돌리기", "Swing the controller panel too",
+     "コントローラーパネルも一緒に回す"),
     ("옆 자리 편집", "Edit side pose", "横の位置を編集"),
     ("새 버전입니다: '판 다시 만들기'를 한 번 눌러 주세요",
      "New version: press 'Rebuild plate' once",

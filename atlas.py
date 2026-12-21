@@ -2114,6 +2114,11 @@ class FSKR_AtlasItem(bpy.types.PropertyGroup):
         poll=lambda self, ob: ob.type == 'CAMERA',
         update=lambda self, ctx: _mside_cb(self, ctx),
         description="자동 모드에서 따라갈 카메라")
+    mside_panel: bpy.props.BoolProperty(
+        name="컨트롤러 패널도 같이 돌리기", default=True,
+        update=lambda self, ctx: _mside_cb(self, ctx),
+        description="입이 옆으로 가면 뷰포트 컨트롤러 패널도 캐릭터 둘레를 돌아 "
+                    "그쪽에서 보이게 합니다")
     mside_x: bpy.props.FloatProperty(
         name="옆", default=55.0, soft_min=0.0, soft_max=120.0, precision=1,
         update=lambda self, ctx: _mside_cb(self, ctx),
