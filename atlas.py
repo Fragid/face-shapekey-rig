@@ -328,7 +328,7 @@ def _sig(it):
     """드라이버 구성에 영향을 주는 설정 요약 (적용 필요 여부 판단용)."""
     return json.dumps([it.target, it.method, it.image, it.uv_map,
                        it.vgroup, int(it.cols), int(it.rows), it.row_link,
-                       it.layout, "lut7",
+                       it.layout, "lut8", is_morph(it),
                        len(it.flaps) if it.layout == 'FREE' else 0])
 
 
@@ -1889,7 +1889,62 @@ def _atlas_name_cb(self, context):
             pass
 
 
+def _mo_update(self, context):
+    """입 세트/칸 설정이 바뀜 → 크기 보간 노드 값을 다시 씀."""
+    try:
+        from . import mouth as MO
+        MO.on_change(self, context)
+    except Exception as e:
+        print("FSKR mouth:", e)
+
+
+class FSKR_MouthSlot(bpy.types.PropertyGroup):
+    """입 세트의 칸 하나 (닫힘 · A · I · U · E · O · 추가 입)."""
+    key: bpy.props.StringProperty(default="")
+    cell: bpy.props.IntVectorProperty(size=2, default=(-1, -1),
+                                      update=_mo_update)
+    cell_pick: _cellpick_prop("cell", True, "입 모양")
+    sx: bpy.props.FloatProperty(
+        name="가로", default=100.0, min=5.0, max=400.0, subtype='PERCENTAGE',
+        precision=0, update=_mo_update,
+        description="이 입 모양의 가로 크기 보정")
+    sy: bpy.props.FloatProperty(
+        name="세로", default=100.0, min=5.0, max=400.0, subtype='PERCENTAGE',
+        precision=0, update=_mo_update,
+        description="이 입 모양의 세로 크기 보정")
+    px: bpy.props.FloatProperty(
+        name="X", default=0.0, min=-100.0, max=100.0, precision=1,
+        update=_mo_update, description="이 입 모양을 옆으로 옮김 (칸 폭의 %)")
+    py: bpy.props.FloatProperty(
+        name="Y", default=0.0, min=-100.0, max=100.0, precision=1,
+        update=_mo_update, description="이 입 모양을 위아래로 옮김 (칸 높이의 %)")
+    # 그림이 칸 안에서 차지하는 영역 (중심 x, y, 폭, 높이 — 칸 = 1)
+    box: bpy.props.FloatVectorProperty(size=4, default=(0.5, 0.5, 0.0, 0.0))
+    show: bpy.props.BoolProperty(default=False)
+
+
+class FSKR_MouthSet(bpy.types.PropertyGroup):
+    """입 그림 한 벌. 표정 프리셋이 어느 세트를 쓸지 고른다."""
+    name: bpy.props.StringProperty(name="세트 이름", default="기본")
+    slots: bpy.props.CollectionProperty(type=FSKR_MouthSlot)
+    expand: bpy.props.BoolProperty(default=True)
+
+
+class FSKR_MouthExtra(bpy.types.PropertyGroup):
+    """A·I·U·E·O 말고 직접 추가한 입 (3 입, 고양이 입 …). 슬라이더가 하나 생김."""
+    key: bpy.props.StringProperty(default="")
+    name: bpy.props.StringProperty(name="이름", default="추가 입")
+
+
 class FSKR_AtlasItem(bpy.types.PropertyGroup):
+    msets: bpy.props.CollectionProperty(type=FSKR_MouthSet)
+    mextras: bpy.props.CollectionProperty(type=FSKR_MouthExtra)
+    mthr: bpy.props.FloatProperty(
+        name="입 열림 시작", default=0.15, min=0.01, max=0.9,
+        subtype='FACTOR', update=_mo_update,
+        description="슬라이더가 이 값을 넘으면 닫힌 입에서 그 모음 그림으로 "
+                    "바뀝니다 (그 아래에서는 닫힌 입 그대로)")
+    mver: bpy.props.IntProperty(default=0)     # 0 = 예전 시퀀스 방식에서 안 옮김
     uid: bpy.props.StringProperty(default="")
     pkey: bpy.props.StringProperty(default="")   # 리그 프로퍼티 이름 앞부분
     name: bpy.props.StringProperty(name="이름", default="입",
@@ -2521,8 +2576,27 @@ def atlas_drv_spec(s, it):
     return pairs, fx_i
 
 
+_ROLE_IDENT = {'XSX': 1.0, 'XSY': 1.0, 'XOP': 1.0, 'SU': 1.0, 'SV': 1.0}
+
+
+def is_morph(it):
+    """얼굴 캔버스 입 = 모음 슬라이더(크기 보간) 방식."""
+    return it.method == 'CANVAS' and it.layout == 'FREE'
+
+
 def atlas_bind(s, it, fc, role):
     """임의의 드라이버 F-커브를 이 시트의 칸 조회표(role)로 묶는다."""
+    if is_morph(it):
+        # 모음 슬라이더 방식: 칸·크기는 입 노드 그룹이 정함. 칸별 보정은 안 씀
+        d = fc.driver
+        d.type = 'SCRIPTED'
+        for v in list(d.variables):
+            d.variables.remove(v)
+        d.expression = "%.6g" % _ROLE_IDENT.get(role, 0.0)
+        for md in list(fc.modifiers):
+            fc.modifiers.remove(md)
+        fc.keyframe_points.clear()
+        return
     pairs, fx_i = atlas_drv_spec(s, it)
     _drv_vars(fc, s.rig, pairs, fx_i)
     _lut_role(fc, it, role)
@@ -2726,8 +2800,9 @@ _V_LEVEL = {v: k for k, v in _LEVEL_V.items()}
 
 def atlas_sprite_lip(s):
     """자동 립싱크를 입 벌림 단계로 분석할지 (스프라이트 방식 + 립싱크 사용)."""
+    # 모음 슬라이더 방식 입은 드라이버 방식처럼 모음(A·I·U·E·O)으로 분석
     return (getattr(s, "ui_mode", 'DRIVER') == 'SPRITE'
-            and atlas_lip_enabled(s))
+            and any(it.lip_on and not is_morph(it) for it in s.atlases))
 
 
 def atlas_level_segs(s, opens, start):
@@ -2935,6 +3010,11 @@ def atlas_lip_bake(s, rig, start, n, opens, prev=None):
     done = 0
     for it in s.atlases:
         if not it.lip_on:
+            continue
+        if is_morph(it):
+            from . import mouth as MO
+            if MO.lip_bake(s, rig, it, start, n, opens, prev):
+                done += 1
             continue
         if it.layout == 'FREE':
             prop = _prop_talk(it)
@@ -3206,6 +3286,10 @@ def _mouth_key_props(s, it):
     """입 시트 키 대상 (칸/시퀀스/말하기 — 리그에 있는 것만)."""
     rig = s.rig
     out = []
+    if is_morph(it):
+        from . import mouth as MO
+        return [p for p in MO.key_props(it)
+                if rig is not None and p in rig.keys()]
     if it.layout == 'FREE':
         out.append(_prop_col(it))
         if not (it.row_link and _row_source(s, it) is not it):
@@ -3891,12 +3975,12 @@ class FSKR_PT_atlas(bpy.types.Panel):
                        _tr("3. ④에서 + → 그 시트의 입 모양 → 태그 '입' → OK"),
                        _tr("   ('입' 태그의 '입 (시퀀스·립싱크)'가 켜져 있어야 "
                            "함)"),
-                       _tr("4. 여기에 입 시트가 생기면 시퀀스(닫힘·반·열림) "
-                           "→ 립싱크 순서로 설정")):
+                       _tr("4. 여기에 입 시트가 생기면 닫힘·A·I·U·E·O 칸을 "
+                           "고르고 슬라이더로 움직임")):
                 g.label(text=ln)
         else:
-            g.label(text=_tr("시퀀스(닫힘·반·열림) → 립싱크 순서로 "
-                             "설정하세요"), icon='INFO')
+            g.label(text=_tr("닫힘·A·I·U·E·O 칸을 고르고 슬라이더로 "
+                             "움직입니다"), icon='INFO')
         if not len(s.atlases):
             sub = layout.row(align=True)
             sub.active = False
@@ -3977,6 +4061,10 @@ class FSKR_PT_atlas(bpy.types.Panel):
         # 얼굴 캔버스 입: ④ 파츠 속성과 똑같은 모양 (그림·일괄 조절·배치·키)
         from . import eye as EY
         ml = EY.mouth_layers(s, it) if it.method == 'CANVAS' else []
+        if ml and is_morph(it):
+            from . import mouth as MO
+            MO.draw(col, context, s, rig, it, has_icons)
+            return
         if ml:
             from .face_ui import draw_part_props
             e9 = _cell_entry(it, *_cur_cell(it))

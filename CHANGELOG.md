@@ -1,5 +1,34 @@
 # Changelog
 
+## v1.0.268
+
+### Changed: sprite mouth rebuilt around vowel sliders
+- The sequence system (closed / half / open, main, single mouth, talk stage)
+  is replaced by **A / I / U / E / O sliders**, the same idea as driver mode.
+- A **mouth set** assigns cells to Closed, A, I, U, E and O. Several sets can
+  exist; expression presets remember which set to use. Empty vowels in an
+  extra set fall back to the default set.
+- **Size interpolation**: the add-on measures how much of each cell the
+  drawing fills, blends those sizes by the slider values, and shows the
+  strongest slider's drawing stretched to the blended size. Going from
+  Closed to A, the A drawing starts squashed and opens up; going from A to O
+  it narrows until it swaps to an equally sized O drawing.
+- Extra mouths ("3" mouth, cat mouth…) can be added as extra sliders.
+- Lip sync bakes Linear keys onto the vowel sliders using the same vowel
+  analysis as driver mode.
+- Everything is computed inside a shader node group; drivers only read the
+  slider values, so playback needs no Python.
+
+### Migration
+- Old files are converted on load: the main sequence becomes the default set
+  (closed -> Closed, open -> A), per-expression sequences and the mouth cells
+  remembered by presets become extra sets. Baked talk-stage keys are no
+  longer used, so lip sync has to be baked again.
+
+### Not yet
+- The viewport mouth controller (sequence list + talk slider) is removed; a
+  slider controller for the viewport will follow.
+
 ## v1.0.267
 
 ### Changed

@@ -3816,6 +3816,9 @@ def _all_prop_names(s):
     for it in s.atlases:
         out += [AT._prop_row(it), AT._prop_col(it), AT._prop_talk(it),
                 AT._prop_q(it)] + [AT._prop_pv(it, k) for k in "rctq"]
+        if AT.is_morph(it):
+            from . import mouth as MO
+            out += MO.key_props(it)
     return out
 
 
@@ -4642,6 +4645,11 @@ def _eye_mat(s, st, over=False):
             _drv_vars(fx.inputs["Scale"], 0, "1-2*f", [fvar_c])
             link(crd, fx.inputs["Vector"])
             crd = fx.outputs[0]
+            m_ofs = None
+            if ait is not None and AT.is_morph(ait):
+                # 입: 모음 슬라이더 → 어느 칸을, 어떤 크기로 (크기 보간)
+                from . import mouth as MO
+                crd, m_ofs = MO.mat_nodes(s, ait, nt, crd, -1300, yy)
             sep = node('ShaderNodeSeparateXYZ', -1150, yy - 120)
             link(crd, sep.inputs[0])
             ins = math('MULTIPLY',
@@ -4686,17 +4694,22 @@ def _eye_mat(s, st, over=False):
                 cm.name = AT._MAP_PREFIX + ait.uid + "_canvas%d" % ci
                 cm.label = "%s: mouth" % L.name
                 link(pre.outputs[0], cm.inputs["Vector"])
-                for idx, role in ((0, 'LU'), (1, 'LV')):
-                    AT.atlas_bind(s, ait, cm.inputs["Location"].driver_add(
-                        "default_value", idx), role)
-                for idx, role in ((0, 'SU'), (1, 'SV')):
-                    AT.atlas_bind(s, ait, cm.inputs["Scale"].driver_add(
-                        "default_value", idx), role)
+                if m_ofs is not None:
+                    link(m_ofs, cm.inputs["Location"])
+                else:
+                    for idx, role in ((0, 'LU'), (1, 'LV')):
+                        AT.atlas_bind(s, ait,
+                                      cm.inputs["Location"].driver_add(
+                                          "default_value", idx), role)
+                    for idx, role in ((0, 'SU'), (1, 'SV')):
+                        AT.atlas_bind(s, ait, cm.inputs["Scale"].driver_add(
+                            "default_value", idx), role)
                 # 입 시트 마스크: 현재 칸 밖(옆 칸) 샘플은 투명
                 sub = node('ShaderNodeVectorMath', -1000, yy + 120,
                            operation='SUBTRACT')
                 link(cm.outputs[0], sub.inputs[0])
-                link(mouth_ofs.outputs[0], sub.inputs[1])
+                link(m_ofs if m_ofs is not None else mouth_ofs.outputs[0],
+                     sub.inputs[1])
                 sp2 = node('ShaderNodeSeparateXYZ', -900, yy + 120)
                 link(sub.outputs[0], sp2.inputs[0])
                 ex9, ey9 = AT._crop_margin(ait, cw9, ch9)

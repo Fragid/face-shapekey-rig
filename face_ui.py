@@ -1401,6 +1401,9 @@ def _layer_state(s, st, L, rig):
             d["mr"] = int(AT._get_val(rig,
                                       AT._prop_row(AT._row_source(s, ait))))
             d["mc"] = int(AT._get_val(rig, AT._prop_col(ait)))
+        if AT.is_morph(ait) and len(ait.msets):
+            from . import mouth as MO
+            MO.state_capture(d, rig, ait)    # 입 세트
     else:
         p = EY._prop_cell(st, L)
         d["cell"] = int(EY.part_cell_now(rig, st, L)) if p in rig.keys() \
@@ -1453,6 +1456,9 @@ def layer_states_apply(s, st, states, key=False):
             if key:
                 AT._key(rig, pr_)
                 AT._key(rig, pc_)
+            if AT.is_morph(ait):
+                from . import mouth as MO
+                MO.state_apply(rig, ait, d, key)
         elif "cell" in d:
             p = EY._prop_cell(st, L)
             EY._ensure_prop(rig, p, EY._ncells(L))
@@ -1529,6 +1535,9 @@ def preset_apply(s, st, pr, groups, key, frame=None):
             if key:
                 AT._key(rig, pr_, frame)
                 AT._key(rig, pc_, frame)
+            if AT.is_morph(ait):
+                from . import mouth as MO
+                MO.state_apply(rig, ait, d, key, frame)
         elif "cell" in d:
             p = EY._prop_cell(st, L)
             EY._ensure_prop(rig, p, EY._ncells(L))
@@ -3276,13 +3285,19 @@ def draw_part_props(col, context, s, st, L, rig, mouth_panel=False):
     b = col.box().column()
     hr = b.row()
     hr.label(text=_tr("그림"), icon='IMAGE_DATA')
-    if mouth:   # 뷰포트 컨트롤러는 입(시퀀스)만
+    morph = mouth and ait is not None and AT.is_morph(ait)
+    if morph:
+        from . import mouth as MO
+        MO.draw_mini(b, rig, ait)
+    elif mouth:   # 뷰포트 컨트롤러는 입(시퀀스)만
         sub9 = hr.row()
         sub9.alignment = 'RIGHT'
         sub9.active = eligible(s, L)
         sub9.prop(L, "show_vp", text=_tr("뷰포트 컨트롤러"),
                   icon='ARMATURE_DATA')
-    if mouth:
+    if morph:
+        pass
+    elif mouth:
         if ait is not None:
             if not AT._thumbs_ready(ait):
                 AT._thumbs_request(ait)

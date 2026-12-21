@@ -109,6 +109,7 @@ from .atlas import (
     FSKR_AtlasCellXf,
     FSKR_AtlasFlap,
     FSKR_AtlasItem,
+    FSKR_MouthSlot, FSKR_MouthSet, FSKR_MouthExtra,
     atlas_register,
     atlas_unregister,
     FSKR_PT_atlas,
@@ -123,6 +124,7 @@ from .preset_vp import pvp_classes, pvp_register, pvp_unregister
 from .layer_vp import lvp_classes, lvp_register, lvp_unregister
 from .ime import ime_classes, ime_register, ime_unregister
 from .puppet import puppet_classes, puppet_register, puppet_unregister
+from .mouth import mouth_classes, mouth_register, mouth_unregister
 from .panels import (
     FSKR_PT_setup,
     FSKR_PT_list,
@@ -135,7 +137,8 @@ from .panels import (
 classes = (FSKR_CollectionItem, FSKR_PresetItem, FSKR_ChainItem,
            FSKR_LipSegItem,
            FSKR_MocapMapItem, FSKR_WizRoleItem,
-           FSKR_AtlasCellXf, FSKR_AtlasFlap, FSKR_AtlasItem,
+           FSKR_AtlasCellXf, FSKR_AtlasFlap,
+           FSKR_MouthSlot, FSKR_MouthSet, FSKR_MouthExtra, FSKR_AtlasItem,
            ) + eye_pg_classes + (
            FSKR_Settings, FSKR_UL_lipsegs,
            FSKR_OT_add_slider, FSKR_OT_add_pad, FSKR_OT_add_bonepad,
@@ -167,7 +170,7 @@ classes = (FSKR_CollectionItem, FSKR_PresetItem, FSKR_ChainItem,
            FSKR_OT_lipsync_edit, FSKR_OT_lipsync_sound_del,
            FSKR_OT_lipsync_apply, FSKR_OT_lipsync_seek,
            FSKR_OT_mocap_map_add, FSKR_OT_mocap_map_del,
-           ) + atlas_classes + vp_classes + eye_classes + face_classes + pvp_classes + lvp_classes + ime_classes + puppet_classes + (
+           ) + atlas_classes + vp_classes + eye_classes + face_classes + pvp_classes + lvp_classes + ime_classes + puppet_classes + mouth_classes + (
            FSKR_Prefs,
            FSKR_PT_mode,
            FSKR_PT_setup, FSKR_PT_list, FSKR_PT_atlas, FSKR_PT_presets,
@@ -271,6 +274,7 @@ def register():
     over_register()
     face_register()
     puppet_register()
+    mouth_register()
     pvp_register()
     lvp_register()
     ime_register()
@@ -340,6 +344,7 @@ def unregister():
     pvp_unregister()
     face_unregister()
     puppet_unregister()
+    mouth_unregister()
     over_unregister()
     vp_unregister()
     atlas_unregister()

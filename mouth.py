@@ -1,0 +1,1286 @@
+"""스프라이트 입 — 모음 슬라이더 + 크기 보간.
+
+입 모양 칸을 닫힘 · A · I · U · E · O (+ 직접 추가한 입)로 지정하고, 리그의
+슬라이더(0~1)로 움직인다. 그림끼리는 섞을 수 없으므로:
+
+  1. 칸마다 그림이 차지하는 영역(중심·폭·높이)을 재 둔다.
+  2. 슬라이더 값으로 그 영역을 섞는다 (A 0.5 + O 0.5 = 둘의 중간 크기).
+  3. 값이 가장 큰 입의 그림을 그 중간 크기로 늘이거나 줄여서 보여 준다.
+
+계산은 전부 셰이더 노드 그룹 안에서 한다 (드라이버는 "슬라이더 값 읽기"뿐
+→ Python 자동 실행이 꺼져 있어도, 애드온이 없어도 그대로 재생).
+
+입 세트: 그림 한 벌(닫힘·A·I·U·E·O). 표정 프리셋이 어느 세트를 쓸지 고른다.
+"""
+import json
+
+import bpy
+
+from . import atlas as AT
+from .core import _EN, _JA, _ZH, _redraw_ui, _tr, kfi
+
+VOWELS = ("A", "I", "U", "E", "O")
+GROUP_PREFIX = "FSKR_MouthMorph_"
+
+_T = [
+    ("입 세트 만들기", "Create mouth set", "口セットを作成", "创建嘴型组"),
+    ("닫힘·A·I·U·E·O 입 모양을 지정하는 세트를 만듭니다",
+     "Creates the set where the Closed / A / I / U / E / O mouth shapes are "
+     "assigned", "閉じ・A・I・U・E・O の口形を割り当てるセットを作ります",
+     "创建用于指定 闭合·A·I·U·E·O 嘴型的组"),
+    ("입 슬라이더", "Mouth sliders", "口スライダー", "嘴型滑块"),
+    ("닫힘", "Closed", "閉じ", "闭合"),
+    ("입 세트", "Mouth set", "口セット", "嘴型组"),
+    ("입 세트 추가", "Add mouth set", "口セットを追加", "添加嘴型组"),
+    ("입 그림 한 벌(닫힘·A·I·U·E·O)을 더 만듭니다. 표정 프리셋이 어느 세트를 "
+     "쓸지 기억합니다",
+     "Adds another set of mouth drawings (Closed / A / I / U / E / O). "
+     "Expression presets remember which set to use",
+     "口の絵をもう一揃い（閉じ・A・I・U・E・O）作ります。表情プリセットが"
+     "どのセットを使うか記憶します",
+     "再添加一套嘴型图（闭合·A·I·U·E·O）。表情预设会记住使用哪一组"),
+    ("입 세트 지우기", "Remove mouth set", "口セットを削除", "删除嘴型组"),
+    ("이 입 세트를 지웁니다", "Removes this mouth set",
+     "この口セットを削除します", "删除此嘴型组"),
+    ("이 세트 쓰기", "Use this set", "このセットを使う", "使用此组"),
+    ("지금 이 입 세트를 씁니다 (키를 넣으면 프레임마다 바꿀 수 있고, 표정 "
+     "프리셋에 저장됩니다)",
+     "Uses this mouth set now (keyable per frame, stored in expression "
+     "presets)",
+     "今このセットを使います（キーでフレームごとに切替可、表情プリセットに"
+     "保存されます）",
+     "现在使用此嘴型组（可逐帧打关键帧，并保存到表情预设）"),
+    ("추가 입 (슬라이더)", "Extra mouth (slider)", "追加の口（スライダー）",
+     "额外嘴型（滑块）"),
+    ("A·I·U·E·O 말고 다른 입 모양(3 입, 고양이 입 등)을 추가합니다. "
+     "슬라이더가 하나 더 생깁니다",
+     "Adds a mouth shape besides A/I/U/E/O (a '3' mouth, cat mouth…). "
+     "One more slider appears",
+     "A・I・U・E・O 以外の口形（3 の口、猫口など）を追加します。スライダーが"
+     "一つ増えます",
+     "添加 A·I·U·E·O 以外的嘴型（3 字嘴、猫嘴等）。会多出一个滑块"),
+    ("추가 입 지우기", "Remove extra mouth", "追加の口を削除", "删除额外嘴型"),
+    ("추가 입", "Extra mouth", "追加の口", "额外嘴型"),
+    ("입 키 넣기", "Key mouth", "口にキーを挿入", "插入嘴型关键帧"),
+    ("지금 프레임에 입 슬라이더와 입 세트 키를 넣습니다",
+     "Keys the mouth sliders and mouth set on the current frame",
+     "現在のフレームに口スライダーと口セットのキーを挿入します",
+     "在当前帧为嘴型滑块和嘴型组插入关键帧"),
+    ("입 다물기", "Close mouth", "口を閉じる", "闭嘴"),
+    ("입 슬라이더를 모두 0으로 내립니다",
+     "Sets every mouth slider to 0", "口スライダーをすべて 0 にします",
+     "将所有嘴型滑块归零"),
+    ("크기 다시 재기", "Measure sizes again", "サイズを測り直す", "重新测量尺寸"),
+    ("칸마다 입 그림이 차지하는 크기를 다시 잽니다 (시트 이미지를 고쳤을 때)",
+     "Measures again how much of each cell the mouth drawing fills (after "
+     "editing the sheet image)",
+     "各セルで口の絵が占める大きさを測り直します（シート画像を修正した時）",
+     "重新测量每个格子里嘴型图所占的大小（修改图集图像后）"),
+    ("이 입 모양 미세 조정", "Fine-tune this shape", "この口形を微調整",
+     "微调此嘴型"),
+    ("아직 칸을 안 골랐습니다 (닫힌 입으로 대신함)",
+     "No cell picked yet (closed mouth is used instead)",
+     "まだセルを選んでいません（閉じ口で代用）",
+     "尚未选择格子（以闭合嘴型代替）"),
+    ("기본 세트의 같은 모양을 씀", "Uses the same shape from the default set",
+     "基本セットの同じ形を使用", "使用默认组的相同嘴型"),
+    ("값이 가장 큰 입의 그림을, 슬라이더대로 섞은 크기로 늘이거나 줄여서 "
+     "보여 줍니다",
+     "Shows the drawing of the strongest slider, stretched to the size "
+     "blended from all sliders",
+     "値が最大の口の絵を、スライダーで混ぜた大きさに伸縮して表示します",
+     "显示数值最大的嘴型图，并按滑块混合出的尺寸进行伸缩"),
+    ("립싱크: 모음 슬라이더로 굽기", "Lip sync: bake to vowel sliders",
+     "リップシンク: 母音スライダーにベイク", "口型同步：烘焙到元音滑块"),
+    ("이 음량이면 다 벌림", "Fully open at this loudness",
+     "この音量で全開", "达到此音量时完全张开"),
+    ("입 세트 %d", "Mouth set %d", "口セット %d", "嘴型组 %d"),
+    ("4. 여기에 입 시트가 생기면 닫힘·A·I·U·E·O 칸을 고르고 슬라이더로 움직임",
+     "4. Once the mouth sheet appears here, pick the Closed / A / I / U / E / "
+     "O cells and move them with the sliders",
+     "4. ここに口シートができたら 閉じ・A・I・U・E・O のセルを選び、スライダーで"
+     "動かします",
+     "4. 嘴型图集出现在这里后，选择 闭合·A·I·U·E·O 格子并用滑块控制"),
+    ("닫힘·A·I·U·E·O 칸을 고르고 슬라이더로 움직입니다",
+     "Pick the Closed / A / I / U / E / O cells and move them with the "
+     "sliders", "閉じ・A・I・U・E・O のセルを選び、スライダーで動かします",
+     "选择 闭合·A·I·U·E·O 格子并用滑块控制"),
+    ("입 모양 칸은 ⑥ 입 패널에서 지정합니다",
+     "Mouth shape cells are assigned in the ⑥ Mouth panel",
+     "口形のセルは ⑥ 口パネルで割り当てます", "嘴型格子在 ⑥ 嘴 面板中指定"),
+    ("시트 이미지를 읽을 수 없어 크기를 재지 못했습니다",
+     "Couldn't read the sheet image to measure sizes",
+     "シート画像を読めずサイズを測れませんでした",
+     "无法读取图集图像，未能测量尺寸"),
+    ("예전 시퀀스 방식을 새 입 슬라이더로 옮겼습니다. 립싱크는 다시 구워 주세요",
+     "Converted the old sequences to the new mouth sliders. Please bake "
+     "lip sync again",
+     "旧シーケンス方式を新しい口スライダーに移行しました。リップシンクは"
+     "再ベイクしてください",
+     "已将旧的序列方式转换为新的嘴型滑块。请重新烘焙口型同步"),
+    ("뷰포트 슬라이더 컨트롤러는 다음 버전에서 추가됩니다",
+     "Viewport slider controllers come in the next version",
+     "ビューポートのスライダーコントローラーは次のバージョンで追加されます",
+     "视口滑块控制器将在下一版本添加"),
+]
+for _k, _e, _j, _z in _T:
+    _EN[_k], _JA[_k], _ZH[_k] = _e, _j, _z
+
+
+# ------------------------------------------------------------------
+# 이름
+# ------------------------------------------------------------------
+
+def keys(it):
+    """이 입의 칸 키 목록: 닫힘 N, 모음 다섯, 추가 입."""
+    return ["N"] + list(VOWELS) + [e.key for e in it.mextras]
+
+
+def label(it, k):
+    if k == "N":
+        return _tr("닫힘")
+    if k in VOWELS:
+        return k
+    e = next((e for e in it.mextras if e.key == k), None)
+    return e.name if e is not None else k
+
+
+def prop(it, k):
+    """슬라이더 리그 프로퍼티 이름."""
+    a = AT._apk(it)
+    return ("%s_%s" % (a, k)) if a else ("fskr_at_%s_v%s" % (it.uid, k))
+
+
+def prop_set(it):
+    a = AT._apk(it)
+    return (a + "_MouthSet") if a else ("fskr_at_%s_ms" % it.uid)
+
+
+def key_props(it):
+    return [prop_set(it)] + [prop(it, k) for k in keys(it)[1:]]
+
+
+def ensure_props(rig, it):
+    if rig is None:
+        return
+    for k in keys(it)[1:]:
+        p = prop(it, k)
+        if p not in rig.keys():
+            rig[p] = 0.0
+        elif not isinstance(rig[p], float):
+            rig[p] = float(rig[p])
+        try:
+            rig.id_properties_ui(p).update(
+                min=0.0, max=1.0, soft_min=0.0, soft_max=1.0, default=0.0,
+                description="%s: %s" % (it.name, label(it, k)))
+        except Exception:
+            pass
+    p = prop_set(it)
+    n = max(1, len(it.msets))
+    if p not in rig.keys():
+        rig[p] = 0
+    try:
+        rig.id_properties_ui(p).update(min=0, max=n - 1, soft_min=0,
+                                       soft_max=n - 1, step=1, default=0)
+    except Exception:
+        pass
+
+
+def set_now(rig, it):
+    try:
+        v = int(round(float(rig.get(prop_set(it), 0))))
+    except Exception:
+        v = 0
+    return max(0, min(len(it.msets) - 1, v))
+
+
+# ------------------------------------------------------------------
+# 세트 · 칸
+# ------------------------------------------------------------------
+
+def slot(ms, k):
+    return next((sl for sl in ms.slots if sl.key == k), None)
+
+
+def sync_slots(it):
+    """모든 세트가 같은 칸 목록(닫힘·모음·추가 입)을 갖도록 맞춘다."""
+    ks = keys(it)
+    for ms in it.msets:
+        have = [sl.key for sl in ms.slots]
+        for i in range(len(ms.slots) - 1, -1, -1):
+            if ms.slots[i].key not in ks:
+                ms.slots.remove(i)
+        for k in ks:
+            if k not in have:
+                ms.slots.add().key = k
+        for want, k in enumerate(ks):      # 순서도 맞춤
+            cur = next(i for i, sl in enumerate(ms.slots) if sl.key == k)
+            if cur != want:
+                ms.slots.move(cur, want)
+
+
+def ensure_sets(it, base=None):
+    """세트가 하나도 없으면 기본 세트를 만든다. base = 닫힘에 넣을 칸."""
+    made = False
+    if not len(it.msets):
+        ms = it.msets.add()
+        ms.name = _tr("기본")
+        made = True
+    sync_slots(it)
+    if made and base is not None:
+        sl = slot(it.msets[0], "N")
+        if sl is not None and min(sl.cell) < 0:
+            sl["cell"] = (int(base[0]), int(base[1]))
+    return made
+
+
+def _ok(it, cell):
+    r, c = int(cell[0]), int(cell[1])
+    return 0 <= r < int(it.rows) and 0 <= c < int(it.cols)
+
+
+def resolve(it, si, k):
+    """세트 si 의 칸 k 가 실제로 쓸 (칸 슬롯, 세트 번호). 비어 있으면 대신할 것."""
+    ms = it.msets[si]
+    sl = slot(ms, k)
+    if sl is not None and _ok(it, sl.cell):
+        return sl
+    if si > 0:        # 다른 세트의 빈 모음 = 기본 세트의 같은 모음
+        s0 = slot(it.msets[0], k)
+        if k != "N" and s0 is not None and _ok(it, s0.cell):
+            return s0
+    n = slot(ms, "N")
+    if n is not None and _ok(it, n.cell):
+        return n
+    if si > 0:
+        return resolve(it, 0, k)
+    return None
+
+
+def set_for_cell(it, r, c):
+    """닫힌 입이 (r, c) 인 세트 번호 (없으면 0). 예전 프리셋의 입 칸 → 세트."""
+    for i, ms in enumerate(it.msets):
+        n = slot(ms, "N")
+        if n is not None and tuple(n.cell) == (int(r), int(c)):
+            return i
+    return 0
+
+
+# ------------------------------------------------------------------
+# 그림 영역 재기
+# ------------------------------------------------------------------
+
+_ALPHA = {}     # 이미지 이름 -> (크기, 불투명 여부 배열)
+
+
+def _alpha(img):
+    import numpy as np
+    w, h = int(img.size[0]), int(img.size[1])
+    if w <= 0 or h <= 0:
+        return None
+    hit = _ALPHA.get(img.name)
+    if hit is not None and hit[0] == (w, h):
+        return hit[1]
+    try:
+        buf = np.empty(w * h * 4, dtype=np.float32)
+        img.pixels.foreach_get(buf)
+    except Exception:
+        return None
+    a = buf.reshape(h, w, 4)[..., 3] > 0.25
+    del buf
+    _ALPHA[img.name] = ((w, h), a)
+    return a
+
+
+def measure_cell(it, r, c):
+    """칸 (r, c) 안에서 그림이 차지하는 영역 (중심 x, y, 폭, 높이), 칸 = 1.
+
+    y 는 아래가 0. 그림이 없거나 이미지를 못 읽으면 None.
+    흩어진 점 몇 개(지우다 남은 찌꺼기)는 영역에서 뺀다.
+    """
+    import numpy as np
+    img = bpy.data.images.get(it.image)
+    if img is None:
+        return None
+    a = _alpha(img)
+    if a is None:
+        return None
+    h, w = a.shape
+    cols, rows = max(1, int(it.cols)), max(1, int(it.rows))
+    x0, x1 = int(round(c * w / cols)), int(round((c + 1) * w / cols))
+    y1, y0 = h - int(round(r * h / rows)), h - int(round((r + 1) * h / rows))
+    sub = a[y0:y1, x0:x1]
+    if sub.size == 0 or not sub.any():
+        return None
+    cx, cy = sub.sum(axis=0), sub.sum(axis=1)
+    tx, ty = max(2.0, 0.05 * cx.max()), max(2.0, 0.05 * cy.max())
+    xs, ys = np.where(cx >= tx)[0], np.where(cy >= ty)[0]
+    if not len(xs) or not len(ys):
+        return None
+    cw, ch = float(x1 - x0), float(y1 - y0)
+    u0, u1 = xs[0] / cw, (xs[-1] + 1) / cw
+    v0, v1 = ys[0] / ch, (ys[-1] + 1) / ch
+    return ((u0 + u1) / 2, (v0 + v1) / 2, u1 - u0, v1 - v0)
+
+
+def measure(it, force=False):
+    """모든 칸 슬롯의 그림 영역을 잰다. 하나라도 쟀으면 True."""
+    if force:
+        _ALPHA.pop(it.image, None)
+    done = False
+    for ms in it.msets:
+        for sl in ms.slots:
+            if not _ok(it, sl.cell):
+                continue
+            b = measure_cell(it, sl.cell[0], sl.cell[1])
+            if b is not None:
+                sl.box = b
+                done = True
+    return done
+
+
+def _box(sl):
+    """칸 슬롯의 영역 + 미세 조정 → (bx, by, bw, bh)."""
+    bx, by, bw, bh = (float(v) for v in sl.box)
+    if bw <= 1e-4 or bh <= 1e-4:
+        bx, by, bw, bh = 0.5, 0.5, 0.5, 0.5
+    return (bx + sl.px / 100.0, by + sl.py / 100.0,
+            bw * sl.sx / 100.0, bh * sl.sy / 100.0)
+
+
+def consts(it):
+    """[세트][칸 키] → (칸 오프셋 u, v, 그림 중심 x, y, 그림 폭, 높이 = 원본,
+    놓일 중심 x, y, 놓일 폭, 높이 = 미세 조정 포함)."""
+    cols, rows = max(1, int(it.cols)), max(1, int(it.rows))
+    out = []
+    for si in range(len(it.msets)):
+        d = {}
+        for k in keys(it):
+            sl = resolve(it, si, k)
+            if sl is None:
+                d[k] = (0.0, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5)
+                continue
+            r, c = int(sl.cell[0]), int(sl.cell[1])
+            sx, sy, sw, sh = (float(v) for v in sl.box)
+            if sw <= 1e-4 or sh <= 1e-4:
+                sx, sy, sw, sh = 0.5, 0.5, 0.5, 0.5
+            d[k] = (c / cols, -r / rows, sx, sy, sw, sh) + _box(sl)
+        out.append(d)
+    return out
+
+
+# ------------------------------------------------------------------
+# 노드 그룹
+# ------------------------------------------------------------------
+
+def group_name(it):
+    return GROUP_PREFIX + it.uid
+
+
+def _sig(s, it):
+    return json.dumps([consts(it), keys(it), float(it.mthr),
+                       prop_set(it), [prop(it, k) for k in keys(it)[1:]],
+                       s.rig.name if s.rig else ""])
+
+
+def group(s, it):
+    """이 입의 크기 보간 노드 그룹 (없거나 설정이 바뀌었으면 다시 만듦)."""
+    ng = bpy.data.node_groups.get(group_name(it))
+    if ng is None or ng.get("fskr_sig", "") != _sig(s, it):
+        ng = group_build(s, it)
+    return ng
+
+
+def _drive(sock, rig, expr, pname):
+    try:
+        sock.driver_remove("default_value")
+    except Exception:
+        pass
+    fc = sock.driver_add("default_value")
+    d = fc.driver
+    d.type = 'SCRIPTED'
+    for v in list(d.variables):
+        d.variables.remove(v)
+    v = d.variables.new()
+    v.name = "v"
+    v.type = 'SINGLE_PROP'
+    t = v.targets[0]
+    t.id_type = 'OBJECT'
+    t.id = rig
+    t.data_path = '["%s"]' % pname
+    d.expression = expr
+    return fc
+
+
+def group_build(s, it):
+    """출력:
+      Ofs    보여 줄 칸의 UV 오프셋
+      TopC   보여 줄 그림의 원래 중심 (칸 안)
+      Ratio  원래 크기 ÷ 놓일 크기
+      BoxC   놓일 중심
+    머티리얼에서: 샘플 좌표 = TopC + (파츠 좌표 − BoxC) × Ratio
+    """
+    rig = s.rig
+    if it.mver < 1:
+        # 아직 새 방식으로 안 옮긴 입(예전 시퀀스 포함)은 여기서 먼저 옮김
+        try:
+            migrate_item(s, it)
+        except Exception as e:
+            print("FSKR mouth migrate:", e)
+    ensure_sets(it)
+    if rig is not None:
+        ensure_props(rig, it)
+    name = group_name(it)
+    ng = bpy.data.node_groups.get(name)
+    if ng is None:
+        ng = bpy.data.node_groups.new(name, 'ShaderNodeTree')
+    if ng.animation_data is not None:
+        for fc in list(ng.animation_data.drivers):
+            ng.animation_data.drivers.remove(fc)
+    ng.nodes.clear()
+    have = {i.name for i in ng.interface.items_tree
+            if getattr(i, "in_out", None) == 'OUTPUT'}
+    for nm in ("Ofs", "TopC", "Ratio", "BoxC"):
+        if nm not in have:
+            ng.interface.new_socket(nm, in_out='OUTPUT',
+                                    socket_type='NodeSocketVector')
+    N, Lk = ng.nodes, ng.links
+    pos = [0, 0]
+
+    def node(t, **kw):
+        n = N.new(t)
+        n.location = (pos[0], pos[1])
+        pos[1] -= 140
+        if pos[1] < -2400:
+            pos[0] += 220
+            pos[1] = 0
+        for k, v in kw.items():
+            setattr(n, k, v)
+        return n
+
+    def vec(v):
+        n = node("ShaderNodeCombineXYZ")
+        for i in range(3):
+            n.inputs[i].default_value = float(v[i])
+        return n.outputs[0]
+
+    def math(op, a, b=None):
+        n = node("ShaderNodeMath", operation=op)
+        for i, x in enumerate((a, b)):
+            if x is None:
+                continue
+            if isinstance(x, (int, float)):
+                n.inputs[i].default_value = float(x)
+            else:
+                Lk.new(x, n.inputs[i])
+        return n.outputs[0]
+
+    def vmath(op, a, b=None, scale=None):
+        n = node("ShaderNodeVectorMath", operation=op)
+        Lk.new(a, n.inputs[0])
+        if b is not None:
+            Lk.new(b, n.inputs[1])
+        if scale is not None:
+            if isinstance(scale, (int, float)):
+                n.inputs[3].default_value = float(scale)
+            else:
+                Lk.new(scale, n.inputs[3])
+        return n.outputs[0]
+
+    def vmix(a, b, fac):
+        n = node("ShaderNodeMix", data_type='VECTOR')
+        n.clamp_factor = True
+        ins = [i for i in n.inputs if i.enabled]
+        fi = next(i for i in ins if i.type == 'VALUE')
+        vi = [i for i in ins if i.type == 'VECTOR']
+        Lk.new(fac, fi)
+        Lk.new(a, vi[0])
+        Lk.new(b, vi[1])
+        return next(o for o in n.outputs if o.enabled)
+
+    cs = consts(it)
+    ks = keys(it)
+    nsets = len(cs)
+    # 세트 번호 (정수 리그 값)
+    setv = None
+    if nsets > 1 and rig is not None:
+        sv = node("ShaderNodeValue")
+        sv.name = sv.label = "Set"
+        _drive(sv.outputs[0], rig, "min(max(floor(v+0.5),0),%d)" % (nsets - 1),
+               prop_set(it))
+        setv = sv.outputs[0]
+    is_set = {}
+    for si in range(1, nsets):
+        if setv is not None:
+            is_set[si] = math('COMPARE', setv, float(si))
+            is_set[si].node.inputs[2].default_value = 0.25
+
+    # 칸마다 세 벡터: P = (칸 u, 칸 v, 0) · S = (그림 중심 x, y, 0 / 폭, 높이)
+    def cvec(k, lo, hi):
+        """세트에 따라 고른 상수 벡터 (값 인덱스 lo..hi)."""
+        def pick(si):
+            v = cs[si][k][lo:hi] + (0.0,) * (3 - (hi - lo))
+            return vec(v)
+        out = pick(0)
+        for si in range(1, nsets):
+            if si in is_set and cs[si][k][lo:hi] != cs[0][k][lo:hi]:
+                out = vmix(out, pick(si), is_set[si])
+        return out
+
+    C = {k: dict(ofs=cvec(k, 0, 2), sc=cvec(k, 2, 4), ss=cvec(k, 4, 6),
+                 bc=cvec(k, 6, 8), bs=cvec(k, 8, 10)) for k in ks}
+
+    # 슬라이더 값
+    W = {}
+    for k in ks[1:]:
+        vn = node("ShaderNodeValue")
+        vn.name = vn.label = "W_" + k
+        if rig is not None:
+            _drive(vn.outputs[0], rig, "min(max(v,0),1)", prop(it, k))
+        W[k] = vn.outputs[0]
+    thr = node("ShaderNodeValue")
+    thr.name = thr.label = "Threshold"
+    thr.outputs[0].default_value = float(it.mthr)
+
+    if not W:
+        best = None
+    else:
+        tot = None
+        for k in ks[1:]:
+            tot = W[k] if tot is None else math('ADD', tot, W[k])
+        c0 = math('MAXIMUM', math('SUBTRACT', 1.0, tot), 0.0)
+        norm = math('MAXIMUM', math('ADD', c0, tot), 1e-4)
+        # 놓일 영역 = 가중 평균
+        bc = vmath('SCALE', C["N"]["bc"], scale=c0)
+        bs = vmath('SCALE', C["N"]["bs"], scale=c0)
+        for k in ks[1:]:
+            bc = vmath('ADD', bc, vmath('SCALE', C[k]["bc"], scale=W[k]))
+            bs = vmath('ADD', bs, vmath('SCALE', C[k]["bs"], scale=W[k]))
+        inv = math('DIVIDE', 1.0, norm)
+        bc = vmath('SCALE', bc, scale=inv)
+        bs = vmath('SCALE', bs, scale=inv)
+        # 값이 가장 큰 입
+        k0 = ks[1]
+        best = W[k0]
+        top = {f: C[k0][f] for f in ("ofs", "sc", "ss")}
+        for k in ks[2:]:
+            gt = math('GREATER_THAN', W[k], best)
+            for f in top:
+                top[f] = vmix(top[f], C[k][f], gt)
+            best = math('MAXIMUM', best, W[k])
+        talk = math('GREATER_THAN', best, math('SUBTRACT', thr.outputs[0],
+                                               1e-5))
+
+    go = node("NodeGroupOutput")
+    if best is None:
+        Lk.new(C["N"]["ofs"], go.inputs["Ofs"])
+        Lk.new(C["N"]["sc"], go.inputs["TopC"])
+        Lk.new(C["N"]["bc"], go.inputs["BoxC"])
+        Lk.new(vmath('DIVIDE', C["N"]["ss"],
+                     vmath('MAXIMUM', C["N"]["bs"], vec((1e-4, 1e-4, 1)))),
+               go.inputs["Ratio"])
+    else:
+        # 닫힌 입은 늘이지 않음: 열림 시작 값 아래에서는 닫힌 입 그대로
+        f_ofs = vmix(C["N"]["ofs"], top["ofs"], talk)
+        f_sc = vmix(C["N"]["sc"], top["sc"], talk)
+        f_ss = vmix(C["N"]["ss"], top["ss"], talk)
+        f_bc = vmix(C["N"]["bc"], bc, talk)
+        f_bs = vmix(C["N"]["bs"], bs, talk)
+        one = vec((0.0, 0.0, 1.0))        # z = 0/0 방지
+        ratio = vmath('DIVIDE', vmath('ADD', f_ss, one),
+                      vmath('MAXIMUM', vmath('ADD', f_bs, one),
+                            vec((1e-4, 1e-4, 1.0))))
+        Lk.new(f_ofs, go.inputs["Ofs"])
+        Lk.new(f_sc, go.inputs["TopC"])
+        Lk.new(f_bc, go.inputs["BoxC"])
+        Lk.new(ratio, go.inputs["Ratio"])
+    ng["fskr_sig"] = _sig(s, it)
+    return ng
+
+
+def mat_nodes(s, it, nt, crd, x, y):
+    """캔버스 머티리얼에 입 노드 그룹을 넣고 (샘플 좌표, 칸 오프셋) 소켓을 준다.
+
+    crd: 파츠 좌표 (0~1, 반전 적용 뒤).
+    """
+    ng = group(s, it)
+    g = nt.nodes.new("ShaderNodeGroup")
+    g.node_tree = ng
+    g.label = "Mouth: " + it.name
+    g.location = (x - 420, y + 220)
+    sub = nt.nodes.new("ShaderNodeVectorMath")
+    sub.operation = 'SUBTRACT'
+    sub.location = (x - 240, y + 220)
+    mul = nt.nodes.new("ShaderNodeVectorMath")
+    mul.operation = 'MULTIPLY'
+    mul.location = (x - 120, y + 220)
+    add = nt.nodes.new("ShaderNodeVectorMath")
+    add.operation = 'ADD'
+    add.location = (x, y + 220)
+    nt.links.new(crd, sub.inputs[0])
+    nt.links.new(g.outputs["BoxC"], sub.inputs[1])
+    nt.links.new(sub.outputs[0], mul.inputs[0])
+    nt.links.new(g.outputs["Ratio"], mul.inputs[1])
+    nt.links.new(mul.outputs[0], add.inputs[0])
+    nt.links.new(g.outputs["TopC"], add.inputs[1])
+    return add.outputs[0], g.outputs["Ofs"]
+
+
+# ------------------------------------------------------------------
+# 설정 변경
+# ------------------------------------------------------------------
+
+_BUSY = [False]
+
+
+def on_change(self, context):
+    if _BUSY[0]:
+        return
+    it = AT._owner_atlas(self) if not hasattr(self, "msets") else self
+    if it is None:
+        return
+    _BUSY[0] = True
+    try:
+        s = (context or bpy.context).scene.fskr
+        if hasattr(self, "box") and _ok(it, self.cell):   # 칸이 바뀜
+            b = measure_cell(it, self.cell[0], self.cell[1])
+            if b is not None:
+                self.box = b
+        refresh(s, it)
+    finally:
+        _BUSY[0] = False
+    _redraw_ui(context)
+
+
+def refresh(s, it):
+    """노드 그룹 값을 다시 쓰고 화면을 갱신."""
+    if s.rig is None:
+        return
+    group_build(s, it)
+    try:
+        s.rig.update_tag()
+        ob = bpy.data.objects.get(it.target)
+        if ob is not None:
+            ob.update_tag()
+    except Exception:
+        pass
+
+
+# ------------------------------------------------------------------
+# 표정 프리셋에 담기
+# ------------------------------------------------------------------
+
+def state_capture(d, rig, it):
+    d["ms"] = set_now(rig, it)
+
+
+def state_apply(rig, it, d, key=False, frame=None):
+    """프리셋/폴더 상태 → 입 세트. 예전 프리셋(입 칸만 있음)은 칸으로 세트를 찾음."""
+    if not len(it.msets):
+        return
+    if "ms" in d:
+        v = int(d["ms"])
+    elif "mr" in d:
+        v = set_for_cell(it, d["mr"], d.get("mc", 0))
+    else:
+        return
+    p = prop_set(it)
+    ensure_props(rig, it)
+    rig[p] = max(0, min(len(it.msets) - 1, v))
+    if key:
+        AT._key(rig, p, frame)
+
+
+# ------------------------------------------------------------------
+# 예전 시퀀스 방식 → 새 방식
+# ------------------------------------------------------------------
+
+def _preset_cells(s, it):
+    """표정 프리셋·폴더가 기억하는 이 입의 기준 칸들."""
+    from . import eye as EY
+    out = []
+    for st in s.eyes:
+        lids = {L.lid for L in st.layers if EY._layer_atlas(s, L) == it}
+        if not lids:
+            continue
+        for pr in st.presets:
+            try:
+                data = json.loads(pr.data or "{}")
+            except Exception:
+                continue
+            for lid, d in (data.get("layers") or {}).items():
+                if lid in lids and isinstance(d, dict) and "mr" in d:
+                    rc = (int(d["mr"]), int(d.get("mc", 0)))
+                    if _ok(it, rc) and rc not in out:
+                        out.append(rc)
+    return out
+
+
+def migrate_item(s, it):
+    """시퀀스(닫힘·반·열림)를 입 세트로 옮긴다. 옮겼으면 True."""
+    if not AT.is_morph(it) or it.mver >= 1:
+        return False
+    rig = s.rig
+    base = None
+    if rig is not None:
+        try:
+            base = (AT._get_val(rig, AT._prop_row(AT._row_source(s, it))),
+                    AT._get_val(rig, AT._prop_col(it)))
+        except Exception:
+            base = None
+    had = len(it.flaps) > 0
+    if not len(it.msets):
+        flaps = list(it.flaps)
+        main = next((e for e in flaps if e.any_src), flaps[0] if flaps
+                    else None)
+        ms0 = it.msets.add()
+        ms0.name = _tr("기본")
+        sync_slots(it)
+
+        def put(ms, k, cell):
+            if cell is not None and _ok(it, cell):
+                slot(ms, k)["cell"] = (int(cell[0]), int(cell[1]))
+
+        def xf(ms, k, e, step):
+            sl = slot(ms, k)
+            try:
+                sl["sx"] = float(getattr(e, step + "_sx"))
+                sl["sy"] = float(getattr(e, step + "_sy"))
+                sl["px"] = float(getattr(e, step + "_px"))
+                sl["py"] = float(getattr(e, step + "_py"))
+            except Exception:
+                pass
+
+        if main is not None:
+            res = AT._flap_resolve(main, it)
+            cl = res[0][0] or (base if base and _ok(it, base) else None)
+            put(ms0, "N", cl)
+            put(ms0, "A", res[2][0])
+            if not main.single:
+                xf(ms0, "N", main, "closed")
+                xf(ms0, "A", main, "open")
+        elif base is not None:
+            put(ms0, "N", base)
+        seen = {tuple(slot(ms0, "N").cell)}
+        for e in flaps:
+            if e is main or e.any_src:
+                continue
+            src = AT._cell_ok(e.src, it)
+            if src is None or src in seen:
+                continue
+            seen.add(src)
+            ms = it.msets.add()
+            ms.name = e.name or ("%d-%d" % src)
+            sync_slots(it)
+            res = AT._flap_resolve(e, it)
+            put(ms, "N", src)
+            if e.single:               # 말해도 그 입 그대로
+                for k in VOWELS:
+                    put(ms, k, src)
+            else:
+                put(ms, "A", res[2][0] or src)
+                xf(ms, "A", e, "open")
+        for rc in _preset_cells(s, it):
+            if rc in seen:
+                continue
+            seen.add(rc)
+            ms = it.msets.add()
+            ms.name = "%d-%d" % rc
+            sync_slots(it)
+            put(ms, "N", rc)
+    sync_slots(it)
+    measure(it)
+    it.mver = 1
+    try:      # 예전 입 뷰포트 컨트롤러(시퀀스 목록 + 말하기 슬라이더)는 치움
+        from . import atlas_vp as VP
+        if rig is not None and VP.vp_exists(rig, it):
+            VP.vp_remove(bpy.context, rig, it)
+    except Exception as e:
+        print("FSKR mouth vp:", e)
+    if rig is not None:
+        ensure_props(rig, it)
+        if base is not None:
+            rig[prop_set(it)] = set_for_cell(it, base[0], base[1])
+    return had
+
+
+def migrate(s):
+    """모든 캔버스 입을 새 방식으로. 예전 시퀀스에서 옮긴 개수를 돌려준다."""
+    n = 0
+    todo = [it for it in s.atlases if AT.is_morph(it) and it.mver < 1]
+    for it in todo:
+        try:
+            if migrate_item(s, it):
+                n += 1
+        except Exception as e:
+            print("FSKR mouth migrate:", it.name, e)
+    if todo and s.rig is not None:
+        from . import eye as EY
+        for st in s.eyes:
+            try:
+                if any(EY._layer_atlas(s, L) in todo for L in st.layers):
+                    EY.eye_build(s, st)
+            except Exception as e:
+                print("FSKR mouth migrate build:", e)
+    return n
+
+
+@bpy.app.handlers.persistent
+def _on_load(*_a):
+    def run():
+        try:
+            for sc in bpy.data.scenes:
+                s = getattr(sc, "fskr", None)
+                if s is not None and s.rig is not None:
+                    migrate(s)
+        except Exception as e:
+            print("FSKR mouth load:", e)
+        return None
+    try:
+        bpy.app.timers.register(run, first_interval=0.5)
+    except Exception:
+        pass
+
+
+# ------------------------------------------------------------------
+# 립싱크
+# ------------------------------------------------------------------
+
+def _simplify(vals, eps=0.02):
+    """직선으로 이어도 eps 안에 드는 점은 뺀다 → 남길 인덱스."""
+    n = len(vals)
+    if n <= 2:
+        return list(range(n))
+    keep = [0]
+    a = 0
+    for i in range(2, n):
+        ok = True
+        for j in range(a + 1, i):
+            t = (j - a) / float(i - a)
+            if abs(vals[a] + (vals[i] - vals[a]) * t - vals[j]) > eps:
+                ok = False
+                break
+        if not ok:
+            keep.append(i - 1)
+            a = i - 1
+    keep.append(n - 1)
+    return keep
+
+
+def lip_bake(s, rig, it, start, n, opens, prev=None):
+    """립싱크 구간(모음)과 음량으로 모음 슬라이더 키를 굽는다."""
+    ensure_props(rig, it)
+    full = max(0.05, float(it.lip_th_open))
+    arr = {k: [0.0] * n for k in VOWELS}
+    for sg in s.lipsync_segs:
+        k = str(sg.vowel)[-1:]
+        if k not in arr:
+            continue                       # '_N' = 입 다묾
+        for f in range(max(0, int(sg.fs) - start),
+                       min(n - 1, int(sg.fe) - start) + 1):
+            o = float(opens[f]) if f < len(opens) else full
+            arr[k][f] = max(0.35, min(1.0, o / full))
+    done = False
+    for k in VOWELS:
+        v = arr[k]
+        # 구간 경계를 한 프레임씩 풀어 줌 (툭 끊기지 않게)
+        sm = [0.0] * n
+        for i in range(n):
+            a = v[i - 1] if i > 0 else v[i]
+            b = v[i + 1] if i < n - 1 else v[i]
+            sm[i] = 0.25 * a + 0.5 * v[i] + 0.25 * b
+        path = '["%s"]' % prop(it, k)
+        try:
+            kfi(rig, data_path=path, frame=start, group="Sprite Sheet")
+        except Exception:
+            continue
+        fcs = AT._fcurves_for(rig, path)
+        if not fcs:
+            continue
+        rngs = [(start, start + n)]
+        if prev and len(prev) == 2:
+            rngs.append((int(prev[0]), int(prev[0]) + int(prev[1])))
+        for fc in fcs:
+            pts = fc.keyframe_points
+            for i in range(len(pts) - 1, -1, -1):
+                f = pts[i].co[0]
+                if any(a - 0.5 <= f <= b + 0.5 for a, b in rngs):
+                    pts.remove(pts[i], fast=True)
+            fc.update()
+        fc = fcs[0]
+        keep = _simplify(sm)
+        pts = fc.keyframe_points
+        base = len(pts)
+        pts.add(len(keep) + 1)
+        for j, i in enumerate(keep):
+            p = pts[base + j]
+            p.co = (float(start + i), sm[i])
+            p.interpolation = 'LINEAR'
+        p = pts[base + len(keep)]
+        p.co = (float(start + n), 0.0)
+        p.interpolation = 'LINEAR'
+        fc.update()
+        done = True
+    return done
+
+
+# ------------------------------------------------------------------
+# 오퍼레이터
+# ------------------------------------------------------------------
+
+def _item(context, uid):
+    s = context.scene.fskr
+    return s, AT._find(s, uid)
+
+
+class FSKR_OT_mouth_setup(bpy.types.Operator):
+    bl_idname = "fskr.mouth_setup"
+    bl_label = "입 세트 만들기"
+    bl_description = "닫힘·A·I·U·E·O 입 모양을 지정하는 세트를 만듭니다"
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        s, it = _item(context, self.uid)
+        if it is None:
+            return {'CANCELLED'}
+        it.mver = 0
+        had = migrate(s)
+        if had:
+            self.report({'INFO'}, _tr("예전 시퀀스 방식을 새 입 슬라이더로 "
+                                      "옮겼습니다. 립싱크는 다시 구워 주세요"))
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+class FSKR_OT_mouth_set_add(bpy.types.Operator):
+    bl_idname = "fskr.mouth_set_add"
+    bl_label = "입 세트 추가"
+    bl_description = ("입 그림 한 벌(닫힘·A·I·U·E·O)을 더 만듭니다. 표정 프리셋이 "
+                      "어느 세트를 쓸지 기억합니다")
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        s, it = _item(context, self.uid)
+        if it is None:
+            return {'CANCELLED'}
+        ms = it.msets.add()
+        ms.name = _tr("입 세트 %d") % len(it.msets)
+        sync_slots(it)
+        refresh(s, it)
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+class FSKR_OT_mouth_set_remove(bpy.types.Operator):
+    bl_idname = "fskr.mouth_set_remove"
+    bl_label = "입 세트 지우기"
+    bl_description = "이 입 세트를 지웁니다"
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    index: bpy.props.IntProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        s, it = _item(context, self.uid)
+        if it is None or not (0 < self.index < len(it.msets)):
+            return {'CANCELLED'}
+        it.msets.remove(self.index)
+        rig = s.rig
+        if rig is not None:
+            p = prop_set(it)
+            if int(rig.get(p, 0)) >= len(it.msets):
+                rig[p] = 0
+        refresh(s, it)
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+class FSKR_OT_mouth_set_use(bpy.types.Operator):
+    bl_idname = "fskr.mouth_set_use"
+    bl_label = "이 세트 쓰기"
+    bl_description = ("지금 이 입 세트를 씁니다 (키를 넣으면 프레임마다 바꿀 수 있고, "
+                      "표정 프리셋에 저장됩니다)")
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    index: bpy.props.IntProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        s, it = _item(context, self.uid)
+        rig = s.rig
+        if it is None or rig is None:
+            return {'CANCELLED'}
+        ensure_props(rig, it)
+        p = prop_set(it)
+        rig[p] = max(0, min(len(it.msets) - 1, self.index))
+        if AT._autokey_on(it):
+            AT._key(rig, p)
+        rig.update_tag()
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+class FSKR_OT_mouth_extra_add(bpy.types.Operator):
+    bl_idname = "fskr.mouth_extra_add"
+    bl_label = "추가 입 (슬라이더)"
+    bl_description = ("A·I·U·E·O 말고 다른 입 모양(3 입, 고양이 입 등)을 추가합니다. "
+                      "슬라이더가 하나 더 생깁니다")
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        s, it = _item(context, self.uid)
+        if it is None:
+            return {'CANCELLED'}
+        used = {e.key for e in it.mextras}
+        i = 1
+        while "X%d" % i in used:
+            i += 1
+        e = it.mextras.add()
+        e.key = "X%d" % i
+        e.name = "%s %d" % (_tr("추가 입"), i)
+        sync_slots(it)
+        refresh(s, it)
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+class FSKR_OT_mouth_extra_remove(bpy.types.Operator):
+    bl_idname = "fskr.mouth_extra_remove"
+    bl_label = "추가 입 지우기"
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    key: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        s, it = _item(context, self.uid)
+        if it is None:
+            return {'CANCELLED'}
+        i = next((i for i, e in enumerate(it.mextras) if e.key == self.key),
+                 -1)
+        if i < 0:
+            return {'CANCELLED'}
+        it.mextras.remove(i)
+        sync_slots(it)
+        refresh(s, it)
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+class FSKR_OT_mouth_key(bpy.types.Operator):
+    bl_idname = "fskr.mouth_key"
+    bl_label = "입 키 넣기"
+    bl_description = "지금 프레임에 입 슬라이더와 입 세트 키를 넣습니다"
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    zero: bpy.props.BoolProperty(default=False,
+                                 options={'HIDDEN', 'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, props):
+        return _tr("입 슬라이더를 모두 0으로 내립니다") if props.zero else \
+            _tr("지금 프레임에 입 슬라이더와 입 세트 키를 넣습니다")
+
+    def execute(self, context):
+        s, it = _item(context, self.uid)
+        rig = s.rig
+        if it is None or rig is None:
+            return {'CANCELLED'}
+        ensure_props(rig, it)
+        if self.zero:
+            for k in keys(it)[1:]:
+                rig[prop(it, k)] = 0.0
+            rig.update_tag()
+            if not AT._autokey_on(it):
+                _redraw_ui(context)
+                return {'FINISHED'}
+        fr = context.scene.frame_current
+        for k in keys(it)[1:]:
+            path = '["%s"]' % prop(it, k)
+            try:
+                kfi(rig, data_path=path, frame=fr, group="Sprite Sheet")
+                for fc in AT._fcurves_for(rig, path):
+                    for kp in fc.keyframe_points:
+                        if abs(kp.co[0] - fr) < 0.5:
+                            kp.interpolation = 'LINEAR'
+                    fc.update()
+            except Exception:
+                pass
+        AT._key(rig, prop_set(it))
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+class FSKR_OT_mouth_measure(bpy.types.Operator):
+    bl_idname = "fskr.mouth_measure"
+    bl_label = "크기 다시 재기"
+    bl_description = ("칸마다 입 그림이 차지하는 크기를 다시 잽니다 "
+                      "(시트 이미지를 고쳤을 때)")
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        s, it = _item(context, self.uid)
+        if it is None:
+            return {'CANCELLED'}
+        if not measure(it, force=True):
+            self.report({'WARNING'}, _tr("시트 이미지를 읽을 수 없어 크기를 "
+                                         "재지 못했습니다"))
+        refresh(s, it)
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+# ------------------------------------------------------------------
+# 패널
+# ------------------------------------------------------------------
+
+def draw(col, context, s, rig, it, has_icons):
+    if not len(it.msets) or it.mver < 1:
+        r = col.row()
+        r.scale_y = 1.4
+        r.operator("fskr.mouth_setup", icon='ADD').uid = it.uid
+        return
+    ks = keys(it)
+    cur = set_now(rig, it)
+    # ---- 슬라이더 ----
+    sb = col.box().column(align=True)
+    hr = sb.row(align=True)
+    hr.label(text=_tr("입 슬라이더"), icon='SPEAKER')
+    op = hr.operator("fskr.mouth_key", text="", icon='KEY_HLT')
+    op.uid = it.uid
+    op = hr.operator("fskr.mouth_key", text=_tr("입 다물기"), icon='LOOP_BACK')
+    op.uid, op.zero = it.uid, True
+    hr.prop(it, "autokey", text="", icon='REC')
+    for k in ks[1:]:
+        p = prop(it, k)
+        if p in rig.keys():
+            sb.prop(rig, '["%s"]' % p, text=label(it, k), slider=True)
+    g = sb.column(align=True)
+    g.active = False
+    g.scale_y = 0.8
+    g.label(text=_tr("값이 가장 큰 입의 그림을, 슬라이더대로 섞은 크기로 "
+                     "늘이거나 줄여서 보여 줍니다"))
+    # ---- 세트 ----
+    for si, ms in enumerate(it.msets):
+        b = col.box().column(align=True)
+        hr = b.row(align=True)
+        hr.prop(ms, "expand", text="", emboss=False,
+                icon='TRIA_DOWN' if ms.expand else 'TRIA_RIGHT')
+        hr.prop(ms, "name", text="")
+        op = hr.operator("fskr.mouth_set_use", text=_tr("이 세트 쓰기"),
+                         depress=(si == cur),
+                         icon='RADIOBUT_ON' if si == cur else 'RADIOBUT_OFF')
+        op.uid, op.index = it.uid, si
+        if si > 0:
+            op = hr.operator("fskr.mouth_set_remove", text="", icon='X')
+            op.uid, op.index = it.uid, si
+        if not ms.expand:
+            continue
+        gf = b.grid_flow(row_major=True, columns=3, even_columns=True,
+                         even_rows=False, align=True)
+        for sl in ms.slots:
+            c = gf.column(align=True)
+            hr2 = c.row(align=True)
+            hr2.label(text=label(it, sl.key))
+            hr2.prop(sl, "show", text="", icon='PREFERENCES', emboss=False)
+            if has_icons:
+                c.template_icon_view(sl, "cell_pick", show_labels=True,
+                                     scale=3.0, scale_popup=4.0)
+            else:
+                c.prop(sl, "cell_pick", text="")
+            if not AT._cell_ok(sl.cell, it):
+                w = c.row()
+                w.active = False
+                w.scale_y = 0.75
+                w.label(text=_tr("기본 세트의 같은 모양을 씀")
+                        if (si > 0 and sl.key != "N")
+                        else _tr("아직 칸을 안 골랐습니다 (닫힌 입으로 대신함)"))
+            if sl.show:
+                t = c.column(align=True)
+                r2 = t.row(align=True)
+                r2.prop(sl, "sx")
+                r2.prop(sl, "sy")
+                r2 = t.row(align=True)
+                r2.prop(sl, "px")
+                r2.prop(sl, "py")
+    r = col.row(align=True)
+    r.operator("fskr.mouth_set_add", icon='ADD').uid = it.uid
+    r.operator("fskr.mouth_extra_add", icon='ADD').uid = it.uid
+    if len(it.mextras):
+        eb = col.box().column(align=True)
+        for e in it.mextras:
+            er = eb.row(align=True)
+            er.prop(e, "name", text="")
+            op = er.operator("fskr.mouth_extra_remove", text="", icon='X')
+            op.uid, op.key = it.uid, e.key
+    ob = col.column(align=True)
+    ob.prop(it, "mthr", slider=True)
+    ob.operator("fskr.mouth_measure", icon='FULLSCREEN_ENTER').uid = it.uid
+    # ---- 립싱크 ----
+    lb = col.box().column(align=True)
+    lb.prop(it, "lip_on", text=_tr("립싱크: 모음 슬라이더로 굽기"),
+            icon='SPEAKER')
+    lr = lb.row(align=True)
+    lr.active = it.lip_on
+    lr.prop(it, "lip_th_open", text=_tr("이 음량이면 다 벌림"), slider=True)
+    g = col.column(align=True)
+    g.active = False
+    g.scale_y = 0.8
+    g.label(text=_tr("뷰포트 슬라이더 컨트롤러는 다음 버전에서 추가됩니다"),
+            icon='INFO')
+
+
+def draw_mini(b, rig, it):
+    """④ 파츠 패널의 입 파츠: 슬라이더와 세트만 간단히."""
+    if rig is None or not len(it.msets) or it.mver < 1:
+        b.operator("fskr.mouth_setup", icon='ADD').uid = it.uid
+        return
+    c = b.column(align=True)
+    for k in keys(it)[1:]:
+        p = prop(it, k)
+        if p in rig.keys():
+            c.prop(rig, '["%s"]' % p, text=label(it, k), slider=True)
+    if len(it.msets) > 1:
+        cur = set_now(rig, it)
+        r = b.row(align=True)
+        for si, ms in enumerate(it.msets):
+            op = r.operator("fskr.mouth_set_use", text=ms.name,
+                            depress=(si == cur))
+            op.uid, op.index = it.uid, si
+    n = b.row()
+    n.active = False
+    n.scale_y = 0.8
+    n.label(text=_tr("입 모양 칸은 ⑥ 입 패널에서 지정합니다"), icon='INFO')
+
+
+mouth_classes = (
+    FSKR_OT_mouth_setup, FSKR_OT_mouth_set_add, FSKR_OT_mouth_set_remove,
+    FSKR_OT_mouth_set_use, FSKR_OT_mouth_extra_add,
+    FSKR_OT_mouth_extra_remove, FSKR_OT_mouth_key, FSKR_OT_mouth_measure,
+)
+
+
+def mouth_register():
+    from .core import app_handler_add
+    try:
+        app_handler_add(bpy.app.handlers.load_post, _on_load)
+    except Exception as e:
+        print("FSKR mouth register:", e)
+
+
+def mouth_unregister():
+    try:
+        if _on_load in bpy.app.handlers.load_post:
+            bpy.app.handlers.load_post.remove(_on_load)
+    except Exception:
+        pass
+    _ALPHA.clear()
