@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.286
+
+### Changed
+- The gaze controller is now a face-front target like ARP's instead of a
+  pad in the panel: one target for both eyes plus one per eye (added on
+  top, clamped to the range). Targets follow the head bone and use the
+  lag-free G move.
+- Old panel gaze pads are converted automatically on file load / add-on
+  enable; existing gaze keys keep driving the main target (same bone name).
+- Which eye a part copy belongs to is detected from where it sits on the
+  canvas.
+
 ## v1.0.285
 
 ### Changed

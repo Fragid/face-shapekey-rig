@@ -2614,8 +2614,21 @@ class FSKR_PT_f7_gaze(_SpritePanel, bpy.types.Panel):
             return
         has_pad = EY._gaze_bone(st) is not None
         # 1) 컨트롤러
-        col = _step(lay, "1", _tr("뷰포트 컨트롤러 (시선 패드)"), has_pad,
+        from . import mouth as MO
+        col = _step(lay, "1", MO._tr("시선 타깃 (얼굴 앞 컨트롤러)"), has_pad,
                     'ORIENTATION_VIEW')
+        if has_pad and EY._pad_is_old(s.rig, st):
+            ur = col.row()
+            ur.alert = True
+            ur.scale_y = 1.3
+            op = ur.operator("fskr.gaze_pad", icon='FILE_REFRESH',
+                             text=MO._tr("얼굴 앞 타깃으로 바꾸기"))
+            op.uid, op.action = st.uid, 'REBUILD'
+        elif has_pad:
+            g9 = col.column(align=True)
+            g9.active = False
+            g9.scale_y = 0.8
+            g9.label(text=MO._tr("네모 = 두 눈 같이 · 동그라미 = 한쪽 눈만"))
         if not has_pad:
             _guide(col, [_tr("뷰포트에 네모 패드와 가운데 십자 손잡이를 "
                              "만듭니다"),

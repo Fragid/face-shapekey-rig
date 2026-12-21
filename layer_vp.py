@@ -875,7 +875,12 @@ def layout(context, s, st, _chain=True):
     """
     from .core import _frame_corners, _panel_space
     rig = s.rig
-    ctl = controllers(s, st)
+
+    def _panel_ctl(st9):
+        # 얼굴 앞 시선 타깃은 패널에 쌓지 않음
+        return [c for c in controllers(s, st9)
+                if not (c[0] == "gaze" and c[2].get("fskr_tgt"))]
+    ctl = _panel_ctl(st)
     st["vp_layout_v"] = LAYOUT_V
     if not ctl:
         return
@@ -906,7 +911,7 @@ def layout(context, s, st, _chain=True):
     idx = next((i for i, e in enumerate(s.eyes) if e == st), 0)
     for e in list(s.eyes)[:idx]:
         try:
-            for c in controllers(s, e):
+            for c in _panel_ctl(e):
                 x_left = max(x_left, _bounds(c[2])[1] + _GAP * 2)
         except Exception:
             pass

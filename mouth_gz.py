@@ -72,16 +72,28 @@ def elements(s, rig):
         for st in s.eyes:
             h = EY._pad_name(st)
             if h in rig.pose.bones and (h + "_frame") in rig.pose.bones:
-                out.append({"uid": st.uid, "kind": "gaze", "h": h,
-                            "f": h + "_frame", "slots": {}, "props": {},
-                            "prop": "", "snap": 0.0, "pm": float(PAD),
-                            "vh": 1.0, "target": st.target})
+                for hn, sfx in ((h, ""), (EY.tgt_child(st, 'L'), "_L"),
+                                (EY.tgt_child(st, 'R'), "_R")):
+                    if hn not in rig.pose.bones:
+                        continue
+                    out.append({"uid": st.uid, "kind": "gaze", "h": hn,
+                                "f": h + "_frame", "slots": {}, "props": {},
+                                "prop": "", "snap": 0.0, "pm": float(PAD),
+                                "vh": 1.0, "target": st.target,
+                                "lk": (EY.GAZE_LX + sfx, EY.GAZE_LY + sfx)})
     except Exception as e:
         print("FSKR gaze gizmo:", e)
     return out
 
 
 def frame_matrix(rig, el):
+    if el["kind"] == "gaze":
+        # 손잡이 자신의 이동을 뺀 자리 (부모 포즈 × 레스트 상대 위치)
+        pb = rig.pose.bones[el["h"]]
+        par = pb.parent
+        if par is not None:
+            return (rig.matrix_world @ par.matrix
+                    @ par.bone.matrix_local.inverted() @ pb.bone.matrix_local)
     return rig.matrix_world @ rig.pose.bones[el["f"]].matrix
 
 
@@ -101,7 +113,11 @@ def uv_local(el, uv):
 
 def handle_matrix(rig, el, uv):
     x, y = uv_local(el, uv)
-    return frame_matrix(rig, el) @ Matrix.Translation((x, y, 0.0))
+    M = frame_matrix(rig, el) @ Matrix.Translation((x, y, 0.0))
+    if el["kind"] == "gaze":       # 틀 배율은 빼고 (고리 크기는 그대로)
+        M = Matrix.LocRotScale(M.translation, M.to_quaternion(),
+                               rig.matrix_world.to_scale())
+    return M
 
 
 def local_from_ray(rig, el, origin, direction):
@@ -153,7 +169,7 @@ def _gaze_ob(s, rig, el, build=True):
     ob = bpy.data.objects.get(el.get("target") or "")
     if ob is None:
         return None
-    if ob.get("fskr_lg_ver", 0) < 1:
+    if ob.get("fskr_lg_ver", 0) < 2:
         if not build:
             return None
         try:
@@ -163,35 +179,35 @@ def _gaze_ob(s, rig, el, build=True):
             print("FSKR gaze live build:", e)
             return None
         for k in (EY.GAZE_LX, EY.GAZE_LY):
-            if k not in ob.keys():
-                ob[k] = 0.0
-        ob["fskr_lg_ver"] = 1
+            for sfx in ("", "_L", "_R"):
+                if k + sfx not in ob.keys():
+                    ob[k + sfx] = 0.0
+        ob["fskr_lg_ver"] = 2
     return ob
 
 
 def _gaze_live(s, rig, el, uv):
-    from . import eye as EY
     ob = _gaze_ob(s, rig, el)
     if ob is None:
         return False
+    kx, ky = el["lk"]
     b = rig.pose.bones[el["h"]]
     x, y = uv_local(el, uv)
     lx, ly = x - b.location[0], y - b.location[1]
-    if abs(float(ob.get(EY.GAZE_LX, 0.0)) - lx) > 1e-7 or \
-            abs(float(ob.get(EY.GAZE_LY, 0.0)) - ly) > 1e-7:
-        ob[EY.GAZE_LX], ob[EY.GAZE_LY] = lx, ly
+    if abs(float(ob.get(kx, 0.0)) - lx) > 1e-7 or \
+            abs(float(ob.get(ky, 0.0)) - ly) > 1e-7:
+        ob[kx], ob[ky] = lx, ly
         ob.update_tag()
     return True
 
 
 def _gaze_clear(s, rig, el):
-    from . import eye as EY
     ob = bpy.data.objects.get(el.get("target") or "")
     if ob is None:
         return
-    if abs(float(ob.get(EY.GAZE_LX, 0.0))) > 0 or \
-            abs(float(ob.get(EY.GAZE_LY, 0.0))) > 0:
-        ob[EY.GAZE_LX], ob[EY.GAZE_LY] = 0.0, 0.0
+    kx, ky = el["lk"]
+    if abs(float(ob.get(kx, 0.0))) > 0 or abs(float(ob.get(ky, 0.0))) > 0:
+        ob[kx], ob[ky] = 0.0, 0.0
         ob.update_tag()
 
 

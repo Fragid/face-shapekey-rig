@@ -1198,8 +1198,14 @@ def _pads_tick():
                 has = _pad_name(st) in rig.data.bones
                 if _src_stack(s, st) is not st and has:
                     _pad_remove(c2, rig, st)
-                elif not st.follow and not has:
+                elif not st.follow and (not has or _pad_is_old(rig, st)):
                     _pad_build(c2, s, st)
+                    try:        # 드라이버를 새 타깃에 맞춰 다시 만듦
+                        for st9 in s.eyes:
+                            if _src_stack(s, st9).uid == st.uid:
+                                eye_build(s, st9)
+                    except Exception as e:
+                        print("FSKR gaze target build:", e)
             if prev is not None:
                 try:
                     c2.view_layer.objects.active = prev
@@ -4209,9 +4215,11 @@ def _eye_mat(s, st, over=False):
     # 바꿔서 눈을 움직인다. 평소에는 0 이라 아무 영향 없음.
     gob = bpy.data.objects.get(gsrc.target) if gsrc.target else None
     if gob is not None:
-        for _k9 in (GAZE_LX, GAZE_LY):
+        for _k9 in (GAZE_LX, GAZE_LY, GAZE_LX + "_L", GAZE_LY + "_L",
+                    GAZE_LX + "_R", GAZE_LY + "_R"):
             if _k9 not in gob.keys():
                 gob[_k9] = 0.0
+        gob["fskr_lg_ver"] = 2
 
     # 숨긴 파츠도 셰이더에 넣고 '보이기' 값(키 가능)으로 끈다
     # 메시로 꺼낸 파츠는 캔버스에서 그리지 않음 (메시 오브젝트가 그림)
@@ -4274,8 +4282,9 @@ def _eye_mat(s, st, over=False):
 
         chain = layer_ancestors(lst, L)
 
-        def move_exprs(X, xast, xaL, xmu, xmv, gsign):
-            """X 자체 이동 (위치 + X의 시선). 부모 몫은 따로 (위 체인)."""
+        def move_exprs(X, xast, xaL, xmu, xmv, gsign, side=""):
+            """X 자체 이동 (위치 + X의 시선). 부모 몫은 따로 (위 체인).
+            side: 이 복사본이 어느 쪽 눈인지 ('L'/'R'/'') → 그쪽 눈 타깃도 더함."""
             ex, ey = "-px-(%.6g)" % xmu, "-py-(%.6g)" % xmv
             px_ = [("px", rig, '["%s"]' % _p_px(xast, xaL))]
             py_ = [("py", rig, '["%s"]' % _p_py(xast, xaL))]
@@ -4286,21 +4295,43 @@ def _eye_mat(s, st, over=False):
                 ru, rd = st.range_y, (st.range_y if st.link_y
                                       else st.range_yd)
                 k = gmx * sgn * gsign / PAD
-                # 오른쪽(+)/왼쪽(-) 범위를 따로: max(g,0)*R + min(g,0)*L
-                if gob is not None:
-                    ex += "-(max(gx+lx,0)*(%.6g)+min(gx+lx,0)*(%.6g))" % (
-                        rr * k, rl * k)
-                    ey += "-(max(gy+ly,0)*(%.6g)+min(gy+ly,0)*(%.6g))" % (
-                        ru * gmy / PAD, rd * gmy / PAD)
-                    px_.append(("lx", gob, '["%s"]' % GAZE_LX))
-                    py_.append(("ly", gob, '["%s"]' % GAZE_LY))
-                else:
-                    ex += "-(max(gx,0)*(%.6g)+min(gx,0)*(%.6g))" % (
-                        rr * k, rl * k)
-                    ey += "-(max(gy,0)*(%.6g)+min(gy,0)*(%.6g))" % (
-                        ru * gmy / PAD, rd * gmy / PAD)
+                tc = (gpad + "_t" + side) if side else ""
+                has_c = bool(tc) and tc in rig.pose.bones
+                sx9, sy9 = "gx", "gy"
                 px_.append(("gx", rig, gx_dp))
                 py_.append(("gy", rig, gy_dp))
+                if has_c:        # 한쪽 눈 타깃 (전체 타깃에 더해짐)
+                    sx9 += "+cx"
+                    sy9 += "+cy"
+                    px_.append(("cx", rig,
+                                'pose.bones["%s"].location[0]' % tc))
+                    py_.append(("cy", rig,
+                                'pose.bones["%s"].location[1]' % tc))
+                if gob is not None:   # 끄는 중인 값 (본을 옮기지 않고)
+                    sx9 += "+lx"
+                    sy9 += "+ly"
+                    px_.append(("lx", gob, '["%s"]' % GAZE_LX))
+                    py_.append(("ly", gob, '["%s"]' % GAZE_LY))
+                    if has_c:
+                        sx9 += "+kx"
+                        sy9 += "+ky"
+                        px_.append(("kx", gob,
+                                    '["%s_%s"]' % (GAZE_LX, side)))
+                        py_.append(("ky", gob,
+                                    '["%s_%s"]' % (GAZE_LY, side)))
+                if has_c or gob is not None:   # 합쳐도 범위 끝을 넘지 않게
+                    sx9 = "min(max(%s,%.6g),%.6g)" % (sx9, -PAD, PAD)
+                    sy9 = "min(max(%s,%.6g),%.6g)" % (sy9, -PAD, PAD)
+                if abs(rr - rl) < 1e-9:
+                    ex += "-%s*(%.6g)" % (sx9, rr * k)
+                else:
+                    ex += "-(max(%s,0)*(%.6g)+min(%s,0)*(%.6g))" % (
+                        sx9, rr * k, sx9, rl * k)
+                if abs(ru - rd) < 1e-9:
+                    ey += "-%s*(%.6g)" % (sy9, ru * gmy / PAD)
+                else:
+                    ey += "-(max(%s,0)*(%.6g)+min(%s,0)*(%.6g))" % (
+                        sy9, ru * gmy / PAD, sy9, rd * gmy / PAD)
             return ex, ey, px_, py_
 
         def place_inv(X, v_in, ci, yy, own):
@@ -4335,8 +4366,9 @@ def _eye_mat(s, st, over=False):
             sh.label = "%s: move" % lbl
             link(v_in, sh.inputs["Vector"])
             # 대칭 복사본은 반전된 공간이라 시선 좌우를 뒤집어 같은 방향을 봄
-            ex, ey, pairs_x, pairs_y = move_exprs(X, xast, xaL, xmu, xmv,
-                                                  -1.0 if ci else 1.0)
+            ex, ey, pairs_x, pairs_y = move_exprs(
+                X, xast, xaL, xmu, xmv, -1.0 if ci else 1.0,
+                gaze_side(s, st, lst, L, ci, mall))
             if abs(fk) > 1e-9:
                 ex += "-f*(%.6g)" % fk
                 pairs_x = list(pairs_x) + [fvar]
@@ -4978,73 +5010,308 @@ def _pad_remove(context, rig, st):
         bpy.ops.object.mode_set(mode='POSE')
 
 
+def tgt_child(st, side):
+    """한쪽 눈 타깃 본 이름 (side: 'L' = 화면 왼쪽(-X), 'R' = 오른쪽(+X))."""
+    return _pad_name(st) + "_t" + side
+
+
+def _pad_is_old(rig, st):
+    """예전 패널 안 시선 패드인지 (얼굴 앞 타깃이 아님)."""
+    fb = rig.pose.bones.get(_pad_name(st) + "_frame") if rig else None
+    return fb is not None and not fb.get("fskr_tgt")
+
+
+def _canvas_ob(st):
+    return bpy.data.objects.get(st.target) if st.target else None
+
+
+def _canvas_rest_point(rig, ob, co):
+    """캔버스 메쉬의 정점 좌표 → 아마추어 레스트 공간."""
+    p = rig.matrix_world.inverted() @ (ob.matrix_world @ co)
+    if ob.parent is rig and ob.parent_type == 'BONE' and \
+            ob.parent_bone in rig.pose.bones:
+        pb = rig.pose.bones[ob.parent_bone]
+        p = pb.bone.matrix_local @ (pb.matrix.inverted() @ p)
+    return p
+
+
+def canvas_uv_point(rig, ob, u, v):
+    """캔버스에서 UV (u, v) 지점의 위치 (아마추어 레스트 공간). 없으면 None."""
+    try:
+        me = ob.data
+        uvl = me.uv_layers.active
+        if uvl is None:
+            return None
+        me.calc_loop_triangles()
+        for t in me.loop_triangles:
+            a, b, c = (uvl.data[i].uv for i in t.loops)
+            d = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y)
+            if abs(d) < 1e-12:
+                continue
+            w0 = ((b.y - c.y) * (u - c.x) + (c.x - b.x) * (v - c.y)) / d
+            w1 = ((c.y - a.y) * (u - c.x) + (a.x - c.x) * (v - c.y)) / d
+            w2 = 1.0 - w0 - w1
+            if min(w0, w1, w2) < -1e-4:
+                continue
+            vs = [me.vertices[i].co for i in t.vertices]
+            return _canvas_rest_point(rig, ob,
+                                      vs[0] * w0 + vs[1] * w1 + vs[2] * w2)
+    except Exception as e:
+        print("FSKR canvas uv:", e)
+    return None
+
+
+def _layer_root(lst, L):
+    X = L
+    for _ in range(32):
+        P = layer_parent(lst, X)
+        if P is None:
+            break
+        X = P
+    return X
+
+
+def layer_copy_point(s, st, lst, L, ci, mall=None):
+    """파츠 복사본(ci: 0 원본, 1 대칭)이 그려지는 자리 (아마추어 레스트 공간)."""
+    rig = s.rig
+    ob = _canvas_ob(st)
+    if rig is None or ob is None:
+        return None
+    if mall is None:
+        mall = _mirror_all(s, st)
+    X = _layer_root(lst, L)
+    ast, aL = _anim_source(s, lst, X)
+    mu, mv = marker_uv(lst, X.tag)
+    try:
+        u = mu + float(rig.get(_p_px(ast, aL), 0.0))
+        v = mv + float(rig.get(_p_py(ast, aL), 0.0))
+    except Exception:
+        u, v = mu, mv
+    if ci:
+        u = 1.0 - u
+    if mall:
+        u = 1.0 - u
+    return canvas_uv_point(rig, ob, u, v)
+
+
+def gaze_side(s, st, lst, L, ci, mall=None):
+    """이 파츠 복사본이 어느 쪽 눈인지: 'L'(-X) / 'R'(+X) / ''(가운데·모름)."""
+    rig = s.rig
+    gsrc = _src_stack(s, st)
+    fb = rig.data.bones.get(_pad_name(gsrc) + "_frame") if rig else None
+    if fb is None or tgt_child(gsrc, 'L') not in rig.data.bones:
+        return ""
+    p = layer_copy_point(s, st, lst, L, ci, mall)
+    if p is None:
+        return ""
+    tl = rig.data.bones[tgt_child(gsrc, 'L')].head_local.x
+    tr = rig.data.bones[tgt_child(gsrc, 'R')].head_local.x
+    cx = (tl + tr) / 2.0
+    # 타깃 본의 레스트 간격은 틀 배율로 줄여 둔 값이라 방향만 봄
+    ref = _canvas_width(rig, _canvas_ob(st)) * 0.03
+    dx = p.x - cx
+    if abs(dx) < ref:
+        return ""
+    return 'R' if dx > 0 else 'L'
+
+
+def _canvas_width(rig, ob):
+    try:
+        xs = [_canvas_rest_point(rig, ob, v.co).x for v in ob.data.vertices]
+        return max(xs) - min(xs)
+    except Exception:
+        return 0.2
+
+
+def _tgt_widgets(context):
+    from .core import _widget_coll, _wire_square
+    from math import cos, sin, pi
+    coll = _widget_coll(context)
+    w_rect = _wire_square(coll, "WGT_FP_frame")
+    name = "WGT_FP_tgt_ring"
+    ring = bpy.data.objects.get(name)
+    if ring is None:
+        n = 28
+        v = [(0.5 * cos(2 * pi * i / n), 0.5 * sin(2 * pi * i / n), 0.0)
+             for i in range(n)]
+        e = [(i, (i + 1) % n) for i in range(n)]
+        k = len(v)
+        v += [(-0.14, 0, 0), (0.14, 0, 0), (0, -0.14, 0), (0, 0.14, 0)]
+        e += [(k, k + 1), (k + 2, k + 3)]
+        me = bpy.data.meshes.new(name)
+        me.from_pydata(v, e, [])
+        ring = bpy.data.objects.new(name, me)
+        coll.objects.link(ring)
+    name = "WGT_FP_tgt_corners"
+    cor = bpy.data.objects.get(name)
+    if cor is None:
+        t = 0.12
+        v, e = [], []
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                b = len(v)
+                v += [(sx * 0.5, sy * (0.5 - t), 0), (sx * 0.5, sy * 0.5, 0),
+                      (sx * (0.5 - t), sy * 0.5, 0)]
+                e += [(b, b + 1), (b + 1, b + 2)]
+        me = bpy.data.meshes.new(name)
+        me.from_pydata(v, e, [])
+        cor = bpy.data.objects.new(name, me)
+        coll.objects.link(cor)
+    return w_rect, ring, cor
+
+
 def _pad_build(context, s, st):
-    """시선 패드 생성 (이미 있으면 그대로). 따라가는 눈은 만들지 않음."""
+    """시선 타깃 생성: 얼굴 앞에 전체 타깃 하나 + 양쪽 눈 타깃 둘 (ARP처럼).
+
+    본 이름은 예전 시선 패드와 같아서(FP_eye_<캔버스>) 찍어 둔 시선 키와
+    드라이버가 그대로 이어진다. 예전 패널 패드가 있으면 이 모양으로 바꾼다.
+    """
     rig = s.rig
     base = _pad_name(st)
+    keep = None
     if base in rig.data.bones:
-        return
+        if not _pad_is_old(rig, st):
+            return
+        hb0 = rig.pose.bones.get(base)
+        keep = hb0.location.copy() if hb0 is not None else None
+        _pad_remove(context, rig, st)
     prev = context.view_layer.objects.active
     prev_mode = context.mode
     _to_object_mode(context, rig)
     _ensure_root(context, s, rig)
-    pos = _next_position(rig, 0.18)
+    ob = _canvas_ob(st)
+    head = ""
+    if ob is not None and ob.parent is rig and ob.parent_type == 'BONE' and \
+            ob.parent_bone in rig.data.bones:
+        head = ob.parent_bone
+    if not head:
+        head = _guess_head(rig)
+    if head and head not in rig.data.bones:
+        head = ""
+    # 캔버스 크기와 두 눈의 자리 (레스트 공간, 얼굴 정면 = -Y)
+    width, cen, front = 0.2, None, None
+    if ob is not None:
+        try:
+            pts = [_canvas_rest_point(rig, ob, v.co) for v in ob.data.vertices]
+            xs = [p.x for p in pts]
+            width = max(1e-4, max(xs) - min(xs))
+            cen = Vector(((max(xs) + min(xs)) / 2.0, 0.0,
+                          sum(p.z for p in pts) / len(pts)))
+            front = min(p.y for p in pts)
+        except Exception as e:
+            print("FSKR gaze target:", e)
+    eyes = []
+    lst = _src_stack(s, st)
+    for L in lst.layers:
+        if L.kind == 'MOUTH' or not L.look:
+            continue
+        for ci in ((0, 1) if sym_built(L) else (0,)):
+            p = layer_copy_point(s, st, lst, L, ci)
+            if p is not None:
+                eyes.append(p)
+    if cen is None:
+        pos0 = _next_position(rig, 0.18)
+        cen, front = Vector((pos0.x, 0.0, pos0.z)), pos0.y
+    if eyes:
+        cen = Vector((cen.x, 0.0, sum(p.z for p in eyes) / len(eyes)))
+        lx = [p.x for p in eyes if p.x < cen.x - width * 0.03]
+        rx = [p.x for p in eyes if p.x > cen.x + width * 0.03]
+        mr = (sum(rx) / len(rx)) if rx else None
+        ml = (sum(lx) / len(lx)) if lx else None
+        if mr is not None and ml is not None:
+            cen.x = (mr + ml) / 2.0        # 두 눈의 한가운데
+        half = ((mr if mr is not None else cen.x + width * 0.22)
+                - (ml if ml is not None else cen.x - width * 0.22)) / 2
+    else:
+        half = width * 0.22
+    half = max(half, width * 0.08)
+    T = width * 0.25                       # 타깃이 움직이는 거리 (한쪽)
+    K = T / PAD                            # 틀 배율: 본 값은 예전처럼 ±PAD
+    pos = Vector((cen.x, front - width * 0.9, cen.z))
     bpy.ops.object.mode_set(mode='EDIT')
     eb = rig.data.edit_bones
-    f = eb.new(base + "_frame")
-    f.head = pos
-    f.tail = pos + Vector((0, 0, 0.02))
-    f.use_deform = False
-    f.parent = eb["FP_root"]
-    h = eb.new(base)
-    h.head = pos
-    h.tail = pos + Vector((0, 0, 0.02))
-    h.use_deform = False
-    h.parent = f
+
+    def new(n, head_co, parent):
+        b9 = eb.new(n)
+        b9.head = head_co
+        b9.tail = head_co + Vector((0, 0, 0.02))
+        b9.roll = 0.0
+        b9.use_deform = False
+        if parent and parent in eb:
+            b9.parent = eb[parent]
+        return b9
+    new(base + "_frame", pos, head or "FP_root")
+    new(base, pos, base + "_frame")
+    # 틀 배율이 자식의 레스트 간격에도 곱해지므로 미리 나눠 둠
+    new(tgt_child(st, 'L'), pos + Vector((-half / K, 0, 0)), base)
+    new(tgt_child(st, 'R'), pos + Vector((half / K, 0, 0)), base)
     bpy.ops.object.mode_set(mode='OBJECT')
-    from .core import _widget_coll, _wire_square
-    coll = _widget_coll(context)
-    w_frame = _wire_square(coll, "WGT_FP_frame")
-    w_handle = _wire_square(coll, "WGT_FP_handle", cross=True)
-    fb, hb = rig.pose.bones[base + "_frame"], rig.pose.bones[base]
-    fb.custom_shape = w_frame
+    w_rect, w_ring, w_cor = _tgt_widgets(context)
+    pbs = rig.pose.bones
+    fb, hb = pbs[base + "_frame"], pbs[base]
+    cl, cr = pbs[tgt_child(st, 'L')], pbs[tgt_child(st, 'R')]
+    r_w = width * 0.045                    # 한쪽 눈 타깃 반지름 (실제 크기)
+    fb.custom_shape = w_cor
     fb.use_custom_shape_bone_size = False
-    fb.custom_shape_scale_xyz = (2 * PAD + 0.03, 2 * PAD + 0.03, 1.0)
-    fb["fskr_spr_top"] = PAD + 0.04
-    hb.custom_shape = w_handle
+    fb.custom_shape_scale_xyz = (2 * PAD + (2 * half + 4 * r_w) / K,
+                                 2 * PAD + 3.2 * r_w / K, 1.0)
+    fb.scale = (K, K, K)
+    fb.lock_scale = (False, False, False)
+    fb["fskr_tgt"] = 1
+    fb["fskr_tgt_k"] = K
+    hb.custom_shape = w_rect
     hb.use_custom_shape_bone_size = False
-    hb.custom_shape_scale_xyz = (0.028, 0.028, 1.0)
-    hb.lock_location[2] = True
-    hb.lock_rotation = (True, True, True)
-    hb.lock_scale = (True, True, True)
-    c = hb.constraints.new('LIMIT_LOCATION')
-    c.owner_space = 'LOCAL'
-    c.use_transform_limit = True
-    for attr in ("use_min_x", "use_max_x", "use_min_y", "use_max_y",
-                 "use_min_z", "use_max_z"):
-        setattr(c, attr, True)
-    c.min_x, c.max_x = -PAD, PAD
-    c.min_y, c.max_y = -PAD, PAD
-    c.min_z = c.max_z = 0.0
+    hb.custom_shape_scale_xyz = ((2 * half + 4 * r_w) / K, 3.2 * r_w / K, 1.0)
+    for cb in (cl, cr):
+        cb.custom_shape = w_ring
+        cb.use_custom_shape_bone_size = False
+        cb.custom_shape_scale_xyz = (2 * r_w / K, 2 * r_w / K, 1.0)
+    for b9 in (hb, cl, cr):
+        b9.lock_location[2] = True
+        b9.rotation_mode = 'QUATERNION'
+        b9.lock_rotation_w = True
+        b9.lock_rotation = (True, True, True)
+        b9.lock_scale = (True, True, True)
+        c = b9.constraints.new('LIMIT_LOCATION')
+        c.owner_space = 'LOCAL'
+        c.use_transform_limit = True
+        for attr in ("use_min_x", "use_max_x", "use_min_y", "use_max_y",
+                     "use_min_z", "use_max_z"):
+            setattr(c, attr, True)
+        c.min_x, c.max_x = -PAD, PAD
+        c.min_y, c.max_y = -PAD, PAD
+        c.min_z = c.max_z = 0.0
+        if hasattr(b9, "custom_shape_wire_width"):
+            b9.custom_shape_wire_width = 2.0
     from .layer_vp import set_vcol
     set_vcol(hb, (0.55, 0.85, 1.0))
     set_vcol(fb, (0.62, 0.80, 1.00))
+    for cb in (cl, cr):
+        set_vcol(cb, (1.0, 0.82, 0.12))
+    if keep is not None:
+        hb.location = keep                 # 예전 패드에서 보던 방향 그대로
     from .core import arrange_for
     arr = arrange_for(s, base)
     rig.data.bones[base + "_frame"].hide_select = not arr
-    rig.data.bones[base].hide_select = arr
+    for n9 in (base, cl.name, cr.name):
+        rig.data.bones[n9].hide_select = arr
     try:
         from .core import _fskr_apply_locks
         _fskr_apply_locks(rig, arr)
     except Exception:
         pass
+    fb.scale = (K, K, K)
     # ON/OFF 토글
     if "FP_toggle" in rig.data.bones:
         TH = TGL / 2
-        for path, exprs in (
-                ('pose.bones["%s"].custom_shape_scale_xyz' % (base + "_frame"),
-                 ["%r*(t<%s)" % (2 * PAD + 0.03, TH)] * 2 + ["1.0"]),
-                ('pose.bones["%s"].scale' % base, ["t<%s" % TH] * 3)):
+        fsc = tuple(fb.custom_shape_scale_xyz)
+        todo = [('pose.bones["%s"].custom_shape_scale_xyz' % fb.name,
+                 ["%r*(t<%s)" % (fsc[0], TH), "%r*(t<%s)" % (fsc[1], TH),
+                  "1.0"])]
+        for b9 in (hb, cl, cr):
+            todo.append(('pose.bones["%s"].scale' % b9.name,
+                         ["t<%s" % TH] * 3))
+        for path, exprs in todo:
             for fc in rig.driver_add(path):
                 d = fc.driver
                 d.type = 'SCRIPTED'
@@ -5054,36 +5321,10 @@ def _pad_build(context, s, st):
                 v.type = 'SINGLE_PROP'
                 v.targets[0].id = rig
                 v.targets[0].data_path = 'pose.bones["FP_toggle"].location[0]'
-    # 라벨
+    gob = _canvas_ob(st)
+    if gob is not None:
+        gob["fskr_lg_ver"] = 0             # 머티리얼을 새 타깃에 맞춰 다시 만듦
     context.view_layer.update()
-    cu = bpy.data.curves.new("FPLBL_eye_" + st.uid, 'FONT')
-    cu.body = "%s · %s" % (st.name, _tr("시선"))
-    cu.size = 0.022
-    cu.align_x = 'CENTER'
-    cu.align_y = 'CENTER'
-    if any(ord(ch) > 127 for ch in cu.body):
-        try:
-            from .atlas_vp import _cjk_font
-            fnt = _cjk_font()
-            if fnt is not None:
-                cu.font = fnt
-        except Exception:
-            pass
-    lb = bpy.data.objects.new("FPLBL_eye_" + st.uid, cu)
-    lb.hide_render = True   # 컨트롤러 글자는 렌더에 안 나오게
-    lb["fskr_lbl"] = json.dumps([[st.name + " · ", False], ["시선", True]],
-                                ensure_ascii=False)
-    context.scene.collection.objects.link(lb)
-    lb.parent = rig
-    lb.parent_type = 'BONE'
-    lb.parent_bone = base + "_frame"
-    context.view_layer.update()
-    wpos = rig.matrix_world @ (fb.matrix @ Vector((0.0, PAD + 0.03, 0.0)))
-    lb.matrix_world = (Matrix.Translation(wpos)
-                       @ Matrix.Rotation(radians(90), 4, 'X'))
-    lb.hide_select = True
-    lb.hide_viewport = not s.labels_visible
-    _text_toggle_driver(context.scene, rig, lb)
     if prev_mode == 'POSE':
         context.view_layer.objects.active = rig
         bpy.ops.object.mode_set(mode='POSE')
@@ -9279,6 +9520,11 @@ class FSKR_OT_eye_gaze_reset(bpy.types.Operator):
             return {'CANCELLED'}
         st.look_x = 0.0
         st.look_y = 0.0
+        rig = context.scene.fskr.rig
+        for sd in ('L', 'R'):          # 한쪽 눈 타깃도 가운데로
+            cb = rig.pose.bones.get(tgt_child(st, sd)) if rig else None
+            if cb is not None:
+                cb.location = (0.0, 0.0, 0.0)
         _redraw_ui(context)
         return {'FINISHED'}
 

@@ -1542,6 +1542,11 @@ def _navy_tick():
         navy_fix()
     except Exception as e:
         print("FSKR navy:", e)
+    try:        # 예전 패널 시선 패드 → 얼굴 앞 타깃 (한 번)
+        from .eye import _pads_schedule
+        _pads_schedule()
+    except Exception as e:
+        print("FSKR gaze upgrade:", e)
     return None
 
 
