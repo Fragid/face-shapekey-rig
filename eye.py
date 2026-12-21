@@ -3577,6 +3577,7 @@ def _view_tick():
         view_track()
     except Exception:
         pass
+    _hsh_sort_tick()
     # 시점이 멈추길 기다리는 중이면 자주, 아니면 드물게 확인
     return 0.05 if _VIEW_STATE.get("pend") else 0.25
 
@@ -3704,8 +3705,85 @@ def _over_upgrade():
 
 
 @bpy.app.handlers.persistent
+def hsh_view_dir(cam=None):
+    """보는 쪽 방향(장면 → 보는 사람). cam 이 없으면 가장 큰 3D 뷰."""
+    try:
+        if cam is not None:
+            return (cam.matrix_world.to_3x3() @ Vector((0.0, 0.0, 1.0))
+                    ).normalized()
+        r3 = _main_view3d()
+        if r3 is None:
+            return None
+        return (r3.view_matrix.inverted().to_3x3()
+                @ Vector((0.0, 0.0, 1.0))).normalized()
+    except Exception:
+        return None
+
+
+def hsh_sort_fix(view_dir, scene=None):
+    """앞머리 그림자가 항상 얼굴 캔버스 '뒤에(나중에)' 그려지게 한다.
+
+    그림자(곱하기)와 캔버스(눈·홍조)는 둘 다 반투명이라 블렌더가 오브젝트
+    원점이 먼 것부터 그린다. 그림자 오브젝트의 원점이 얼굴 앞쪽에 고정돼
+    있어서, 카메라가 옆(90° 부근)을 넘어가면 순서가 뒤집혀 캔버스가 그림자
+    위에 덮였다 → 흰자 위 그림자가 사라지고 눈 위에 지그재그 띠가 보임.
+    → 그림자 오브젝트의 원점만 '보는 쪽'으로 옮겨 둔다 (모양은 원점 위치와
+      무관: 지오메트리 노드가 머리카락을 상대 좌표로 받아 옴).
+    보는 방향이 크게 바뀔 때만 옮긴다. 옮겼으면 True."""
+    if view_dir is None:
+        return False
+    sh = hsh_object()
+    if sh is None:
+        return False
+    try:
+        sc = scene or bpy.context.scene
+        refs = [bpy.data.objects.get(st.target) for st in sc.fskr.eyes
+                if st.target]
+        refs = [o for o in refs if o is not None]
+        if not refs:
+            return False
+        c = sum((o.matrix_world.translation for o in refs), Vector()) \
+            / len(refs)
+        d = Vector(view_dir).normalized()
+        cur = sh.matrix_world.translation - c
+        if cur.length > 0.3 and cur.normalized().dot(d) > 0.35:
+            return False                      # 이미 보는 쪽에 있음
+        tgt = c + d * 1.6
+        P = Matrix.Identity(4)
+        par = sh.parent
+        if par is not None:
+            P = par.matrix_world.copy()
+            if sh.parent_type == 'BONE' and par.type == 'ARMATURE' and \
+                    sh.parent_bone in par.pose.bones:
+                pb = par.pose.bones[sh.parent_bone]
+                P = P @ pb.matrix @ Matrix.Translation(
+                    (0.0, pb.bone.length, 0.0))
+            P = P @ sh.matrix_parent_inverse
+        sh.location = P.inverted() @ tgt
+        return True
+    except Exception as e:
+        print("FSKR hair shadow order:", e)
+        return False
+
+
+def _hsh_sort_tick():
+    """뷰포트: 보는 방향이 바뀌면 그림자 순서를 맞춤 (렌더 중에는 핸들러가 함)."""
+    try:
+        if hsh_object() is not None and \
+                not bpy.app.is_job_running('RENDER'):
+            hsh_sort_fix(hsh_view_dir())
+    except Exception:
+        pass
+
+
+@bpy.app.handlers.persistent      # 파일을 열어도 핸들러가 지워지지 않게
 def _over_cam_sync(scene, *_a):
     """렌더 직전: 앞쪽 복사본이 '지금 씬 카메라' 쪽으로 당겨지게."""
+    try:
+        if scene.camera is not None:
+            hsh_sort_fix(hsh_view_dir(scene.camera), scene)
+    except Exception:
+        pass
     try:
         cam = scene.camera
         if cam is None:

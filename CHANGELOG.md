@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.301
+
+### Fixed
+- Bangs shadow broke in profile views (about 90° and beyond): the shadow on
+  the eye whites vanished and a zigzag band showed above the eye. The shadow
+  (multiply) and the face canvas are both blended and get sorted by object
+  origin; the shadow object's origin was fixed in front of the face, so the
+  draw order flipped once the camera passed the side. The shadow object's
+  origin now follows the viewing side (viewport: when the view changes;
+  render: per frame), which keeps the order. Geometry is unaffected.
+- The render/frame handler that syncs the scene camera was not persistent
+  and was dropped whenever a file was loaded.
+
 ## v1.0.300
 
 ### Added
