@@ -64,7 +64,7 @@ _ZH.update({"뷰포트 컨트롤러": "视口控制器",
             "기본 배치로 정렬": "按默认布局排列", "틀": "框", "손잡이": "手柄"})
 
 _PAD_MAX = 0.22
-_GRID_COLOR = (0.30, 0.42, 0.55)
+_GRID_COLOR = (0.62, 0.80, 1.00)
 _SEL_COLOR = (1.00, 0.86, 0.10)
 _SEL_WIRE = 2.5
 _GAP = 0.022         # 컨트롤러 사이 간격
@@ -702,6 +702,11 @@ def build_all(context, s, st, relayout=False):
     from .eye import _pad_build
     from . import preset_vp as PV
     rig = s.rig
+    try:
+        from .atlas_vp import navy_fix
+        navy_fix(rig)
+    except Exception:
+        pass
     first = not built(s, st)
     prev = context.view_layer.objects.active
     prev_mode = context.mode
@@ -756,7 +761,7 @@ def init_gaze_colors(rig, st):
     fb = rig.pose.bones.get(base + "_frame")
     hb = rig.pose.bones.get(base)
     if fb is not None and "fskr_vc" not in fb.keys():
-        set_vcol(fb, _cur_col(fb, (0.30, 0.42, 0.55)))
+        set_vcol(fb, _cur_col(fb, (0.62, 0.80, 1.00)))
     if hb is not None and "fskr_vc" not in hb.keys():
         set_vcol(hb, _cur_col(hb, (0.55, 0.85, 1.0)))
     lb = bpy.data.objects.get("FPLBL_eye_" + st.uid)

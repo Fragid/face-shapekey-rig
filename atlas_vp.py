@@ -69,7 +69,8 @@ _ZH.update({
 
 _PAD_MAX = 0.24     # 격자 패드의 긴 변 길이 (패널 단위)
 _TALK_N = 4         # 말하기 단계 수: 0 기본, 1 닫힘, 2 반, 3 열림
-_GRID_COLOR = (0.30, 0.42, 0.55)   # 격자/레일: 차분하게
+_GRID_COLOR = (0.62, 0.80, 1.00)   # 틀: 어두운 배경에서도 보이는 밝은 하늘색
+_OLD_NAVY = (0.30, 0.42, 0.55)     # 예전 기본색 (안 보여서 더는 안 씀)
 _SEL_COLOR = (1.00, 0.86, 0.10)    # 지금 고른 칸: 눈에 띄게
 _PAD_COLOR = (0.62, 0.80, 1.00)    # 입 패드/슬라이더 틀: 밝은 하늘색
 _TALK_COLOR = (0.55, 0.40, 0.28)
@@ -777,6 +778,7 @@ def vp_build(context, s, it):
                 bool(old.get("fv")),
                 0.0 if old.get("fv") else _old_gap(rig, nm, old_foot))
     from .layer_vp import _cur_col
+    navy_fix(rig)
     cols_keep = (_GRID_COLOR, _SEL_COLOR)
     if _morph(it):
         cols_keep = (_PAD_COLOR, _SEL_COLOR)   # 어두운 배경에서도 보이는 밝은 색
@@ -784,10 +786,6 @@ def vp_build(context, s, it):
         hb0 = rig.pose.bones.get(nm["h"])
         cols_keep = (_cur_col(rig.pose.bones[nm["f"]], cols_keep[0]),
                      _cur_col(hb0, _SEL_COLOR) if hb0 else _SEL_COLOR)
-        if _morph(it) and all(abs(a - b) < 0.004 for a, b in
-                              zip(cols_keep[0], _GRID_COLOR)):
-            # 예전 기본색(어두운 남색)을 한 번도 안 바꾼 틀: 밝은 색으로
-            cols_keep = (_PAD_COLOR, cols_keep[1])
     vp_remove(context, rig, it)
     _to_object_mode(context, rig)
 
@@ -1511,9 +1509,49 @@ def _on_frame(scene, depsgraph=None):
     _sync_all(scene, True)
 
 
+def navy_fix(rig=None):
+    """예전 기본색(어두운 남색)인 채로 남은 컨트롤러를 밝은 색으로 (개수 반환).
+    직접 고른 색은 건드리지 않는다."""
+    n = 0
+    rigs = [rig] if rig is not None else [
+        o for o in bpy.data.objects
+        if o.type == 'ARMATURE' and "FP_root" in o.data.bones]
+    for ob in rigs:
+        for pb in ob.pose.bones:
+            if not pb.name.startswith("FP_"):
+                continue
+            try:
+                c = pb.color
+                if c.palette != 'CUSTOM':
+                    continue
+                if any(abs(a - b) > 0.006
+                       for a, b in zip(c.custom.normal, _OLD_NAVY)):
+                    continue
+                if "fskr_vc" in pb.keys():
+                    pb.fskr_vcol = _GRID_COLOR      # 묶인 본까지 같이 칠해짐
+                else:
+                    _set_color(pb, True, _GRID_COLOR)
+                n += 1
+            except Exception:
+                pass
+    return n
+
+
+def _navy_tick():
+    try:
+        navy_fix()
+    except Exception as e:
+        print("FSKR navy:", e)
+    return None
+
+
 @bpy.app.handlers.persistent
 def _on_load(*_args):
     _LAST.clear()
+    try:
+        bpy.app.timers.register(_navy_tick, first_interval=0.5)
+    except Exception:
+        pass
     _LIVE.clear()
     try:      # 끄는 도중에 저장된 파일: 임시 값이 켜진 채 남지 않게
         from .mouth import live_off
@@ -1619,6 +1657,10 @@ def vp_register():
     app_handler_add(h.depsgraph_update_post, _on_depsgraph)
     app_handler_add(h.frame_change_post, _on_frame)
     app_handler_add(h.load_post, _on_load)
+    try:      # 애드온을 갈아 끼운 직후에도 열려 있는 파일의 남색을 걷어 냄
+        bpy.app.timers.register(_navy_tick, first_interval=1.0)
+    except Exception:
+        pass
 
 
 def vp_unregister():

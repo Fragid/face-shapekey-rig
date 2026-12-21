@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.283
+
+### Changed
+- The dark navy default frame colour is gone from all sprite controllers
+  (mouth pad, gaze pad, preset list): the default is a bright sky blue.
+  Controllers still on the old navy are recoloured automatically on file
+  load / add-on enable; colours you picked yourself are kept.
+
 ## v1.0.282
 
 ### Changed

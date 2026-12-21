@@ -5010,7 +5010,7 @@ def _pad_build(context, s, st):
     c.min_z = c.max_z = 0.0
     from .layer_vp import set_vcol
     set_vcol(hb, (0.55, 0.85, 1.0))
-    set_vcol(fb, (0.30, 0.42, 0.55))
+    set_vcol(fb, (0.62, 0.80, 1.00))
     from .core import arrange_for
     arr = arrange_for(s, base)
     rig.data.bones[base + "_frame"].hide_select = not arr
