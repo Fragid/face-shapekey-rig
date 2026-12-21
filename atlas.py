@@ -503,8 +503,20 @@ def _thumbs_build(it):
     if w <= 0 or h <= 0:
         return False
     cell = 192   # 썸네일 해상도 (크게 보여도 흐리지 않게)
-    tw = max(1, min(w // cols, cell))
-    th = max(1, min(h // rows, cell))
+    # 칸의 가로세로 비율을 지킴 (가로로 긴 칸이 정사각형으로 눌리지 않게)
+    cw, ch = max(1.0, w / cols), max(1.0, h / rows)
+    k9 = min(1.0, cell / max(cw, ch))
+    tw = max(1, int(round(cw * k9)))
+    th = max(1, int(round(ch * k9)))
+    S = max(tw, th)          # 미리보기는 정사각형: 남는 곳은 배경색으로 채움
+    px0, py0 = (S - tw) // 2, (S - th) // 2
+
+    def _sq(sub):
+        if tw == th:
+            return sub
+        out = np.full((S, S, 3), 0.82 * 0.72, dtype=np.float32)
+        out[py0:py0 + th, px0:px0 + tw] = sub
+        return out
     W, H = tw * cols, th * rows
     if w * h <= 4096 * 4096:
         # 원본 픽셀을 직접 읽어 샘플링 (저장 안 된 이미지도 정확)
@@ -538,13 +550,14 @@ def _thumbs_build(it):
             x0 = c * tw
             sub = rgb[y0:y1, x0:x0 + tw]
             filled[(r, c)] = bool(arr[y0:y1, x0:x0 + tw, 3].max() > 0.05)
+            sub = _sq(sub)
             rgba = np.concatenate(
                 [sub, np.ones(sub.shape[:2] + (1,), np.float32)], axis=2)
             flat = rgba.ravel()
             pv = pc.new("%d_%d" % (r, c))
-            pv.image_size = (tw, th)
+            pv.image_size = (S, S)
             pv.image_pixels_float.foreach_set(flat)
-            pv.icon_size = (tw, th)
+            pv.icon_size = (S, S)
             pv.icon_pixels_float.foreach_set(flat)
             icons[(r, c)] = pv.icon_id
     # 반전 칸(또는 뒤집은 칸) 썸네일: 원본 칸 픽셀을 뒤집어 생성
@@ -558,13 +571,14 @@ def _thumbs_build(it):
             sub = sub[::-1]
         if e.flip_x:
             sub = sub[:, ::-1]
+        sub = _sq(sub)
         rgba = np.concatenate(
             [sub, np.ones(sub.shape[:2] + (1,), np.float32)], axis=2)
         flat = np.ascontiguousarray(rgba).ravel()
         pv = pc.new("a%d_%d" % (e.r, e.c))
-        pv.image_size = (tw, th)
+        pv.image_size = (S, S)
         pv.image_pixels_float.foreach_set(flat)
-        pv.icon_size = (tw, th)
+        pv.icon_size = (S, S)
         pv.icon_pixels_float.foreach_set(flat)
         icons[(e.r, e.c)] = pv.icon_id
         filled[(e.r, e.c)] = filled.get((sr, sc2), True)

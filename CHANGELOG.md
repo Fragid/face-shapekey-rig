@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.271
+
+### Fixed
+- Cell thumbnails (mouth shapes and part cells) keep the cell's aspect
+  ratio instead of being squashed into a square.
+
 ## v1.0.270
 
 ### Fixed
