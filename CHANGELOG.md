@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.0.297
+
+### Added
+- Split mouth off (profile shots): the mouth can be drawn on its own flat
+  plate instead of the face canvas. The plate reuses the canvas UVs, so
+  vowels, extra mouths, corners, size, position and lip sync work unchanged
+  and the front view matches the unsplit face.
+  - Manual: keyable "side" slider (-1 … +1) moves the plate to the cheek and
+    turns it.
+  - Auto: follows a chosen camera; past the start angle the mouth slides to
+    the camera-side cheek and faces the camera (simple-expression drivers,
+    no Python auto-run needed).
+  - A free controller bone on the plate for extra G/R/S adjustment.
+
 ## v1.0.296
 
 ### Added

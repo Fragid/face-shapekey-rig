@@ -1551,7 +1551,11 @@ def live_name(it, k):
 
 def _live_obs(it):
     ob = bpy.data.objects.get(it.target) if it.target else None
-    return [ob] if ob is not None else []
+    out = [ob] if ob is not None else []
+    po = bpy.data.objects.get("FSKR_MouthPlate_" + it.uid)   # 떼어 낸 입 판
+    if po is not None:
+        out.append(po)
+    return out
 
 
 def live_set(rig, it, vals):
@@ -2832,6 +2836,10 @@ def draw(col, context, s, rig, it, has_icons):
     lr = lb.row(align=True)
     lr.active = it.lip_on
     lr.prop(it, "lip_th_open", text=_tr("이 음량이면 다 벌림"), slider=True)
+    try:        # 입 따로 떼기 (옆얼굴 연출)
+        _MP.draw(col, bpy.context.scene.fskr, it)
+    except Exception as e:
+        col.label(text=str(e), icon='ERROR')
     vb = col.box().column(align=True)
     vb.label(text=_tr("뷰포트 입 패드"), icon='ARMATURE_DATA')
     from .atlas_vp import vp_draw
@@ -2887,6 +2895,8 @@ mouth_classes = (
     FSKR_OT_mouth_set_use, FSKR_OT_mouth_extra_add,
     FSKR_OT_mouth_extra_remove, FSKR_OT_mouth_key, FSKR_OT_mouth_measure,
 )
+from . import mouth_plate as _MP          # noqa: E402
+mouth_classes = mouth_classes + _MP.classes
 
 
 def mouth_register():

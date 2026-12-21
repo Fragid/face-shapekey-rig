@@ -4071,18 +4071,42 @@ def eye_build(s, st):
             PP.update_offsets(s, st)
         except Exception as e:
             print("FSKR mesh parts:", e)
+        try:
+            from . import mouth_plate as MP
+            MP.sync_mat(s, st)
+        except Exception as e:
+            print("FSKR mouth plate:", e)
     return err
 
 
-def _eye_mat(s, st, over=False):
-    """over=True: '머리카락 위로' 파츠만 그리는 앞쪽 오버레이 머티리얼."""
+_PLATE_SUFFIX = "_mplate"
+
+
+def plate_lids(s, st):
+    """따로 떼어 낸 입(입 판이 그리는 입) 레이어들의 lid. 판이 실제로 있을 때만."""
+    out = set()
+    lst = _src_stack(s, st) if _mirror_all(s, st) else st
+    for L in lst.layers:
+        if L.kind != 'MOUTH':
+            continue
+        ait = _layer_atlas(s, L)
+        if ait is not None and getattr(ait, "msplit", False) and \
+                bpy.data.objects.get("FSKR_MouthPlate_" + ait.uid) is not None:
+            out.add(L.lid)
+    return out
+
+
+def _eye_mat(s, st, over=False, plate=False):
+    """over=True: '머리카락 위로' 파츠만 그리는 앞쪽 오버레이 머티리얼.
+    plate=True: 따로 떼어 낸 입만 그리는 '입 판' 머티리얼."""
     rig = s.rig
     if rig is None:
         return _tr("리그를 먼저 지정하세요")
     ob = bpy.data.objects.get(st.target)
     if ob is None or ob.type != 'MESH':
         return _tr("대상이 메시가 아닙니다")
-    name = _MAT_PREFIX + st.uid + (_OVER_SUFFIX if over else "")
+    name = _MAT_PREFIX + st.uid + (_OVER_SUFFIX if over else
+                                   _PLATE_SUFFIX if plate else "")
     mat = bpy.data.materials.get(name)
     if mat is None:
         mat = bpy.data.materials.new(name)
@@ -4233,6 +4257,25 @@ def _eye_mat(s, st, over=False):
     layers = [L for L in lst.layers if _layer_image(s, L) is not None
               and not getattr(L, "mesh_on", False)]
     draw_lids = None
+    split9 = plate_lids(s, st)
+    if plate:
+        # 입 판: 떼어 낸 입만 그림 (부모·클리핑 마스크는 마스크로만 포함)
+        draw_lids = {L.lid for L in layers if L.lid in split9}
+        need = set(draw_lids)
+        for L9 in layers:
+            if L9.lid in draw_lids:
+                need |= {A.lid for A in layer_ancestors(lst, L9)}
+        stack9 = list(need)
+        while stack9:
+            L9 = _layer(lst, stack9.pop())
+            for ck in (clip_chain(lst, L9) if L9 is not None else ()):
+                if ck not in need:
+                    need.add(ck)
+                    stack9.append(ck)
+        layers = [L for L in layers if L.lid in need]
+    elif split9 and not over:
+        # 캔버스: 떼어 낸 입은 안 그림 (입 판이 그림)
+        draw_lids = {L.lid for L in layers if L.lid not in split9}
     if over:
         # 앞쪽에 그릴 파츠 + 그 파츠의 클리핑 마스크로 쓰이는 파츠(마스크만)
         draw_lids = {L.lid for L in layers if L.over and L.kind != 'MOUTH'}
@@ -4967,7 +5010,7 @@ def _eye_mat(s, st, over=False):
         nt.nodes.active = out
     except Exception:
         pass
-    if over:
+    if over or plate:
         return mat
     _assign(ob, st, mat)
     st.built = True
@@ -7528,7 +7571,8 @@ def hsh_offset_empty(context, sh):
 def _hsh_canvas_mats():
     return [m for m in bpy.data.materials
             if m.name.startswith(_MAT_PREFIX)
-            and not m.name.endswith(_OVER_SUFFIX) and m.node_tree is not None]
+            and not m.name.endswith((_OVER_SUFFIX, _PLATE_SUFFIX))
+            and m.node_tree is not None]
 
 
 def hsh_patch_canvas(mat):

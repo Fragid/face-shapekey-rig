@@ -1921,6 +1921,14 @@ def _atlas_name_cb(self, context):
             pass
 
 
+def _mside_cb(self, context):
+    try:
+        from . import mouth_plate as MP
+        MP.on_setting(self, context)
+    except Exception as e:
+        print("FSKR mouth plate:", e)
+
+
 def _mex_get(self):
     """추가 입 칸 (행, 열): 리그 값의 프록시. 없음 = (-1, -1)."""
     try:
@@ -2097,6 +2105,40 @@ class FSKR_AtlasItem(bpy.types.PropertyGroup):
     mplace_open: bpy.props.BoolProperty(
         name="입 전체 위치·크기", default=False,
         description="닫힘·A·I·U·E·O·추가 입 전부에 먹는 입 전체의 위치와 크기")
+    # ---- 입 따로 떼기 (입 판) ----
+    msplit: bpy.props.BoolProperty(
+        name="입 따로 떼기", default=False,
+        description="입을 얼굴 캔버스에서 떼어 평평한 판으로 그립니다")
+    mside_cam: bpy.props.PointerProperty(
+        name="카메라", type=bpy.types.Object,
+        poll=lambda self, ob: ob.type == 'CAMERA',
+        update=lambda self, ctx: _mside_cb(self, ctx),
+        description="자동 모드에서 따라갈 카메라")
+    mside_x: bpy.props.FloatProperty(
+        name="옆", default=55.0, soft_min=0.0, soft_max=120.0, precision=1,
+        update=lambda self, ctx: _mside_cb(self, ctx),
+        description="다 넘어갔을 때 옆으로 간 거리 (캔버스 폭의 %)")
+    mside_y: bpy.props.FloatProperty(
+        name="앞뒤", default=-10.0, soft_min=-80.0, soft_max=40.0, precision=1,
+        update=lambda self, ctx: _mside_cb(self, ctx),
+        description="다 넘어갔을 때 앞뒤 (− = 얼굴 뒤쪽, 캔버스 폭의 %)")
+    mside_z: bpy.props.FloatProperty(
+        name="위아래", default=0.0, soft_min=-40.0, soft_max=40.0, precision=1,
+        update=lambda self, ctx: _mside_cb(self, ctx),
+        description="다 넘어갔을 때 위아래 (캔버스 폭의 %)")
+    mside_a0: bpy.props.FloatProperty(
+        name="넘어가기 시작", default=40.0, min=0.0, max=175.0, precision=1,
+        update=lambda self, ctx: _mside_cb(self, ctx),
+        description="자동: 카메라가 얼굴 정면에서 이 각도(°)보다 옆으로 가면 "
+                    "입이 넘어가기 시작합니다")
+    mside_a1: bpy.props.FloatProperty(
+        name="다 넘어감", default=55.0, min=0.5, max=180.0, precision=1,
+        update=lambda self, ctx: _mside_cb(self, ctx),
+        description="자동: 이 각도(°)에서 입이 볼 쪽으로 다 넘어갑니다")
+    mside_ang: bpy.props.FloatProperty(
+        name="수동일 때 도는 각도", default=90.0, min=0.0, max=180.0,
+        precision=1, update=lambda self, ctx: _mside_cb(self, ctx),
+        description="수동: '옆으로'가 ±1일 때 입 판이 옆으로 도는 각도(°)")
     msnap: bpy.props.FloatProperty(
         name="앵커 스냅 임계값", default=0.0, min=0.0, soft_max=0.5,
         precision=3,
