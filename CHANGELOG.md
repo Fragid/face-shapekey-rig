@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.284
+
+### Added
+- The gaze pad uses the same lag-free move as the mouth pad: select the
+  handle and press G (or drag the ring). The pad bone is not moved while
+  dragging; gaze drivers read a live offset from the canvas object and the
+  bone is placed once on confirm.
+
 ## v1.0.283
 
 ### Changed

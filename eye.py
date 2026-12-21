@@ -252,6 +252,9 @@ def _part_edit_cb(self, context):
     _redraw_ui(context)
 
 
+GAZE_LX, GAZE_LY = "fskr_lgx", "fskr_lgy"   # 끄는 중인 시선 (캔버스 오브젝트)
+
+
 def _pad_name(st):
     return _BONE_PREFIX + st.uid
 
@@ -4202,6 +4205,13 @@ def _eye_mat(s, st, over=False):
         sgn = -sgn  # 반전된 공간에서 같은 방향을 보도록
     gx_dp = 'pose.bones["%s"].location[0]' % gpad
     gy_dp = 'pose.bones["%s"].location[1]' % gpad
+    # 끄는 중인 시선 (mouth_gz): 패드 본을 옮기지 않고 캔버스 오브젝트의 값만
+    # 바꿔서 눈을 움직인다. 평소에는 0 이라 아무 영향 없음.
+    gob = bpy.data.objects.get(gsrc.target) if gsrc.target else None
+    if gob is not None:
+        for _k9 in (GAZE_LX, GAZE_LY):
+            if _k9 not in gob.keys():
+                gob[_k9] = 0.0
 
     # 숨긴 파츠도 셰이더에 넣고 '보이기' 값(키 가능)으로 끈다
     # 메시로 꺼낸 파츠는 캔버스에서 그리지 않음 (메시 오브젝트가 그림)
@@ -4277,10 +4287,18 @@ def _eye_mat(s, st, over=False):
                                       else st.range_yd)
                 k = gmx * sgn * gsign / PAD
                 # 오른쪽(+)/왼쪽(-) 범위를 따로: max(g,0)*R + min(g,0)*L
-                ex += "-(max(gx,0)*(%.6g)+min(gx,0)*(%.6g))" % (rr * k,
-                                                                rl * k)
-                ey += "-(max(gy,0)*(%.6g)+min(gy,0)*(%.6g))" % (
-                    ru * gmy / PAD, rd * gmy / PAD)
+                if gob is not None:
+                    ex += "-(max(gx+lx,0)*(%.6g)+min(gx+lx,0)*(%.6g))" % (
+                        rr * k, rl * k)
+                    ey += "-(max(gy+ly,0)*(%.6g)+min(gy+ly,0)*(%.6g))" % (
+                        ru * gmy / PAD, rd * gmy / PAD)
+                    px_.append(("lx", gob, '["%s"]' % GAZE_LX))
+                    py_.append(("ly", gob, '["%s"]' % GAZE_LY))
+                else:
+                    ex += "-(max(gx,0)*(%.6g)+min(gx,0)*(%.6g))" % (
+                        rr * k, rl * k)
+                    ey += "-(max(gy,0)*(%.6g)+min(gy,0)*(%.6g))" % (
+                        ru * gmy / PAD, rd * gmy / PAD)
                 px_.append(("gx", rig, gx_dp))
                 py_.append(("gy", rig, gy_dp))
             return ex, ey, px_, py_

@@ -65,6 +65,19 @@ def elements(s, rig):
                         "snap": float(getattr(it, "msnap", 0.0)),
                         "pm": float(m.get("pm", AV._PADM)),
                         "vh": float(m.get("vh", AV._VOW_H))})
+    # 시선 패드 (캔버스마다 하나)
+    try:
+        from . import eye as EY
+        from .core import PAD
+        for st in s.eyes:
+            h = EY._pad_name(st)
+            if h in rig.pose.bones and (h + "_frame") in rig.pose.bones:
+                out.append({"uid": st.uid, "kind": "gaze", "h": h,
+                            "f": h + "_frame", "slots": {}, "props": {},
+                            "prop": "", "snap": 0.0, "pm": float(PAD),
+                            "vh": 1.0, "target": st.target})
+    except Exception as e:
+        print("FSKR gaze gizmo:", e)
     return out
 
 
@@ -74,14 +87,14 @@ def frame_matrix(rig, el):
 
 def uv_now(rig, el):
     b = rig.pose.bones[el["h"]]
-    if el["kind"] == "pad":
+    if el["kind"] in ("pad", "gaze"):
         return (max(-1.0, min(1.0, b.location[0] / el["pm"])),
                 max(-1.0, min(1.0, b.location[1] / el["pm"])))
     return (max(0.0, min(1.0, b.location[0] / el["vh"])), 0.0)
 
 
 def uv_local(el, uv):
-    if el["kind"] == "pad":
+    if el["kind"] in ("pad", "gaze"):
         return uv[0] * el["pm"], uv[1] * el["pm"]
     return uv[0] * el["vh"], 0.0
 
@@ -107,7 +120,7 @@ def uv_clamp(el, x, y, snap=False):
     반경 안에서만 앵커에 붙는다."""
     from .mouth import pad_snap, sld_snap
     r = float(el.get("snap", 0.0))
-    if el["kind"] == "pad":
+    if el["kind"] in ("pad", "gaze"):
         u = max(-1.0, min(1.0, x / el["pm"]))
         v = max(-1.0, min(1.0, y / el["pm"]))
         if snap:
@@ -126,15 +139,83 @@ def uv_clamp(el, x, y, snap=False):
 def values(el, uv):
     """손잡이 위치 → {입 키: 값}."""
     from . import mouth as MO
+    if el["kind"] == "gaze":
+        return {"X": round(float(uv[0]), 3), "Y": round(float(uv[1]), 3)}
     if el["kind"] == "pad":
         return MO.pad_weights(el["slots"], uv[0], uv[1])
     return {el["h"].rsplit("_v", 1)[-1]: round(float(uv[0]), 4)}
+
+
+def _gaze_ob(s, rig, el, build=True):
+    """시선의 '끄는 중' 값을 받는 캔버스 오브젝트. 예전 버전으로 만든
+    머티리얼이면 한 번 다시 만들어 그 값을 읽게 한다."""
+    from . import eye as EY
+    ob = bpy.data.objects.get(el.get("target") or "")
+    if ob is None:
+        return None
+    if ob.get("fskr_lg_ver", 0) < 1:
+        if not build:
+            return None
+        try:
+            for st in s.eyes:        # 이 시선을 따라가는 캔버스 전부
+                EY.eye_build(s, st)
+        except Exception as e:
+            print("FSKR gaze live build:", e)
+            return None
+        for k in (EY.GAZE_LX, EY.GAZE_LY):
+            if k not in ob.keys():
+                ob[k] = 0.0
+        ob["fskr_lg_ver"] = 1
+    return ob
+
+
+def _gaze_live(s, rig, el, uv):
+    from . import eye as EY
+    ob = _gaze_ob(s, rig, el)
+    if ob is None:
+        return False
+    b = rig.pose.bones[el["h"]]
+    x, y = uv_local(el, uv)
+    lx, ly = x - b.location[0], y - b.location[1]
+    if abs(float(ob.get(EY.GAZE_LX, 0.0)) - lx) > 1e-7 or \
+            abs(float(ob.get(EY.GAZE_LY, 0.0)) - ly) > 1e-7:
+        ob[EY.GAZE_LX], ob[EY.GAZE_LY] = lx, ly
+        ob.update_tag()
+    return True
+
+
+def _gaze_clear(s, rig, el):
+    from . import eye as EY
+    ob = bpy.data.objects.get(el.get("target") or "")
+    if ob is None:
+        return
+    if abs(float(ob.get(EY.GAZE_LX, 0.0))) > 0 or \
+            abs(float(ob.get(EY.GAZE_LY, 0.0))) > 0:
+        ob[EY.GAZE_LX], ob[EY.GAZE_LY] = 0.0, 0.0
+        ob.update_tag()
+
+
+def _gaze_commit(s, rig, el, uv):
+    b = rig.pose.bones[el["h"]]
+    x, y = uv_local(el, uv)
+    _gaze_clear(s, rig, el)
+    b.location[0], b.location[1] = x, y          # 리그 계산은 여기서 한 번
+    try:
+        sc = bpy.context.scene
+        if sc.tool_settings.use_keyframe_insert_auto:
+            b.keyframe_insert("location", index=0, group=b.name)
+            b.keyframe_insert("location", index=1, group=b.name)
+    except Exception as e:
+        print("FSKR gaze key:", e)
+    return True
 
 
 def live(s, rig, el, uv):
     """끄는 중: 셰이더 값만 바꿈 (리그·본은 그대로)."""
     from . import atlas as AT
     from . import mouth as MO
+    if el["kind"] == "gaze":
+        return _gaze_live(s, rig, el, uv)
     it = AT._find(s, el["uid"])
     if it is None:
         return False
@@ -172,6 +253,9 @@ def select_handle(rig, name):
 def cancel(s, el):
     from . import atlas as AT
     from . import mouth as MO
+    if el["kind"] == "gaze":
+        _gaze_clear(s, s.rig, el)
+        return
     it = AT._find(s, el["uid"])
     if it is not None:
         MO.live_off(it)
@@ -181,6 +265,8 @@ def commit(s, rig, el, uv):
     """손을 뗌: 리그 값 · 본 손잡이 위치 · (자동 키) 를 한 번에 쓰고 임시 값을 끔."""
     from . import atlas as AT
     from . import atlas_vp as AV
+    if el["kind"] == "gaze":
+        return _gaze_commit(s, rig, el, uv)
     it = AT._find(s, el["uid"])
     if it is None:
         return False
@@ -255,7 +341,7 @@ def _draw_ring(rig_name, el, opself):
 
 def grab_element(s, rig, bone_name):
     """이 본이 입 패드/슬라이더 손잡이면 그 정보."""
-    if not bone_name or not bone_name.startswith("FP_spr_"):
+    if not bone_name or not bone_name.startswith(("FP_spr_", "FP_eye_")):
         return None
     return next((e for e in elements(s, rig) if e["h"] == bone_name), None)
 
@@ -357,8 +443,8 @@ class FSKR_OT_mouth_grab(bpy.types.Operator):
                     live(s, rig, self.el, self.uv)
                     ws = values(self.el, self.uv)
                     context.area.header_text_set("  ".join(
-                        "%s %.2f" % (k, v) for k, v in ws.items() if v > 0.004)
-                        or "0")
+                        "%s %.2f" % (k, v) for k, v in ws.items()
+                        if abs(v) > 0.004) or "0")
                     context.area.tag_redraw()
         except Exception as e:
             print("FSKR mouth grab modal:", e)
