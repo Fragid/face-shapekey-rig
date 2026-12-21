@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.285
+
+### Changed
+- Gaze tab, step 3: parts are listed as named checkboxes, a warning shows
+  while no part follows the gaze, and a one-click button turns on the
+  parts named pupil / iris / highlight.
+
 ## v1.0.284
 
 ### Added

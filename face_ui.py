@@ -2680,6 +2680,22 @@ class FSKR_PT_f7_gaze(_SpritePanel, bpy.types.Panel):
                          "움직입니다"),
                      _tr("자식에서 켜면 부모 위에 '추가로' 더 움직임 "
                          "(배율로 양 조절)")])
+        from . import mouth as MO
+        none_on = not any(L.look for L in st.layers)
+        if none_on:
+            hb = col.box().column(align=True)
+            hr = hb.row()
+            hr.alert = True
+            hr.label(text=MO._tr("아직 시선을 따라가는 파츠가 없습니다"),
+                     icon='ERROR')
+            hb.label(text=MO._tr("아래에서 눈동자 파츠 이름을 체크하세요"))
+            cand = gaze_candidates(st)
+            if cand:
+                br = hb.row()
+                br.scale_y = 1.3
+                br.operator("fskr.gaze_auto", icon='CHECKMARK',
+                            text=MO._tr("눈동자 파츠 한 번에 켜기 (%s)")
+                            % ", ".join(L.name for L in cand[:4])).uid = st.uid
         lb = col.column(align=True)
         for L in display_order(st):
             if L.kind == 'MOUTH':
@@ -2688,16 +2704,62 @@ class FSKR_PT_f7_gaze(_SpritePanel, bpy.types.Panel):
             r = lb.row(align=True)
             for _ in anc:
                 r.label(text="", icon='BLANK1')
-            r.prop(L, "look", text="", toggle=True, icon='ORIENTATION_VIEW')
             nm = r.row(align=True)
-            nm.label(text=L.name)
+            nm.prop(L, "look", text=L.name)          # 이름 붙은 체크박스
             if any(a.look for a in anc):
                 info = nm.row()
                 info.active = False
                 info.label(text=_tr("부모 따라감"))
-            sub = r.row(align=True)
-            sub.active = L.look
-            sub.prop(L, "look_mul", text="")
+            if L.look:
+                sub = r.row(align=True)
+                sub.scale_x = 0.7
+                sub.prop(L, "look_mul", text=MO._tr("배율"))
+
+
+_GAZE_WORDS = ("pupil", "iris", "hl", "highlight", "눈동자", "동공", "홍채",
+               "하이라이트", "瞳", "虹彩")
+
+
+def gaze_candidates(st):
+    """이름으로 보아 시선을 따라가야 할 파츠 (부모가 이미 후보면 자식은 뺌)."""
+    out = []
+    for L in st.layers:
+        if L.kind == 'MOUTH':
+            continue
+        n = L.name.lower()
+        toks = n.replace("_", " ").replace("-", " ").split()
+        if not any((w in toks) if w.isascii() and len(w) <= 2 else (w in n)
+                   for w in _GAZE_WORDS):
+            continue
+        out.append(L)
+    lids = {L.lid for L in out}
+    return [L for L in out
+            if not any(a.lid in lids for a in EY.layer_ancestors(st, L))]
+
+
+class FSKR_OT_gaze_auto(bpy.types.Operator):
+    bl_idname = "fskr.gaze_auto"
+    bl_label = "눈동자 파츠 한 번에 켜기"
+    bl_description = ("이름이 눈동자·홍채·하이라이트(Pupil, Iris, HL)인 파츠의 "
+                      "'시선 따라가기'를 한 번에 켭니다")
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        s = context.scene.fskr
+        st = EY._find(s, self.uid)
+        if st is None:
+            return {'CANCELLED'}
+        cand = gaze_candidates(st)
+        if not cand:
+            return {'CANCELLED'}
+        for L in cand:
+            L["look"] = True        # 하나씩 켜면 그때마다 다시 만들어서 느림
+        EY.eye_build(s, st)         # 한 번만 다시 만듦
+        from .core import _redraw_ui
+        _redraw_ui(context)
+        return {'FINISHED'}
 
 
 def display_order(st):
@@ -5682,3 +5744,5 @@ class FSKR_OT_canvas_target_hide_render(bpy.types.Operator):
 face_classes = face_classes + (FSKR_OT_canvas_target_head,
                                FSKR_OT_canvas_target_hide_render,
                                FSKR_OT_face_fix_weights)
+
+face_classes = face_classes + (FSKR_OT_gaze_auto,)
