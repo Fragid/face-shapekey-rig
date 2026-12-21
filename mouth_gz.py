@@ -78,7 +78,8 @@ def elements(s, rig):
                                 "f": h + "_frame", "slots": {}, "props": {},
                                 "prop": "", "snap": 0.0,
                                 "pm": float(m.get("pp", AV._POSM)),
-                                "vh": float(m.get("th", AV._TW_H)),
+                                "vh": AV.tw_geo(m, d)[1],
+                                "ax": AV.tw_geo(m, d)[0],
                                 "d": d, "m": m, "target": it.target})
                 continue
             if d.get("kind") not in ("pad", "vow"):
@@ -130,7 +131,8 @@ def uv_now(rig, el):
     if el["kind"] == "grid":
         return (float(b.location[0]), float(b.location[1]))
     if el["kind"] in ("tw", "open"):
-        return (max(0.0, min(1.0, b.location[1] / el["vh"])), 0.0)
+        return (max(0.0, min(1.0, b.location[el.get("ax", 1)] / el["vh"])),
+                0.0)
     if el["kind"] in ("pad", "gaze", "pos"):
         return (max(-1.0, min(1.0, b.location[0] / el["pm"])),
                 max(-1.0, min(1.0, b.location[1] / el["pm"])))
@@ -141,6 +143,8 @@ def uv_local(el, uv):
     if el["kind"] == "grid":
         return uv[0], uv[1]
     if el["kind"] in ("tw", "open"):
+        if el.get("ax", 1) == 0:
+            return uv[0] * el["vh"], 0.0
         return 0.0, uv[0] * el["vh"]
     if el["kind"] in ("pad", "gaze", "pos"):
         return uv[0] * el["pm"], uv[1] * el["pm"]
@@ -184,19 +188,24 @@ def uv_clamp(el, x, y, snap=False):
     if el["kind"] == "tw":
         from . import atlas_vp as AV
         k = int(el["d"].get("tw", 6))
-        t = max(0.0, min(1.0, y / el["vh"]))
+        t = max(0.0, min(1.0, (x if el.get("ax", 1) == 0 else y) / el["vh"]))
         if k == 7:
             t = round(t * 2.0) / 2.0          # 위 · 가운데 · 아래
         elif snap:
-            t = round(t * 10.0) / 10.0
+            t = round(t * 20.0) / 20.0        # Ctrl: 10 % 단위
+        elif abs(t - 0.5) < 0.015 and k in (0, 1):
+            t = 0.5                           # 100 % 근처는 살짝 붙음
         return t, 0.0
     if el["kind"] in ("pad", "gaze", "pos"):
         u = max(-1.0, min(1.0, x / el["pm"]))
         v = max(-1.0, min(1.0, y / el["pm"]))
+        half = el["kind"] == "pad"            # 입 패드는 위쪽 반만
+        if half:
+            v = max(0.0, v)
         if snap:
             u, v = float(round(u)), float(round(v))
         else:
-            u, v = pad_snap(u, v, r)
+            u, v = pad_snap(u, v, r, half)
         return u, v
     u = max(0.0, min(1.0, x / el["vh"]))
     if snap:
@@ -317,10 +326,8 @@ def live(s, rig, el, uv):
         if idx < 0:
             return False
         if el["h"] not in _GRID0:
-            _GRID0[el["h"]] = (idx, MO.ex_tw(it, idx)[k])
-        v = AV.tw_from_t(k, uv[0])
-        if abs(v - MO.ex_tw(it, idx)[k]) > 1e-6:
-            MO.ex_tw_set(it, idx, k, v)
+            _GRID0[el["h"]] = (idx, tuple(MO.ex_tw(it, idx)))
+        AV.tw_set(it, idx, k, AV.tw_from_t(k, uv[0]))
         return True
     if el["kind"] == "pos":
         return _pos_live(s, rig, it, el, uv)
@@ -454,7 +461,7 @@ def cancel(s, el):
         v0 = _GRID0.pop(el["h"], None)
         it = AT._find(s, el["uid"])
         if v0 is not None and it is not None:
-            MO.ex_tw_set(it, v0[0], int(el["d"].get("tw", 6)), v0[1])
+            MO.ex_tw_put(it, v0[0], v0[1])
         return
     if el["kind"] == "pos":
         _pos_clear(el)
@@ -484,14 +491,13 @@ def commit(s, rig, el, uv):
         _GRID0.pop(el["h"], None)
         if idx < 0:
             return False
-        v = AV.tw_from_t(k, uv[0])
-        if abs(v - MO.ex_tw(it, idx)[k]) > 1e-6:
-            MO.ex_tw_set(it, idx, k, v)
+        AV.tw_set(it, idx, k, AV.tw_from_t(k, uv[0]))
+        v = AV.tw_get(it, idx, k)
         t = round(AV.tw_to_t(k, v), 4)
         b = rig.pose.bones[el["h"]]
-        b.location[1] = t * el["vh"]
+        b.location[el.get("ax", 1)] = t * el["vh"]
         lv = AV._LAST.setdefault(it.uid, {}).setdefault("lv", {})
-        lv[el["h"]] = (idx, t)
+        lv[el["h"]] = (idx, round(v, 3))
         lv[el["h"] + "#r"] = t
         return True
     if el["kind"] == "pos":

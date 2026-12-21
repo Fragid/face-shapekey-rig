@@ -175,7 +175,7 @@ _T = [
      "ビューポートの口パッドのこの方向に置く口を選びます。パッドにない口は"
      "横にスライダーで出ます",
      "选择放在视口嘴型面板此方向的嘴型。不在面板上的嘴型会在旁边显示为滑块"),
-    ("패드 배치 · 가운데 = 닫힘, 끝으로 갈수록 크게",
+    ("패드 배치 · 아래 가운데 = 닫힘, 끝으로 갈수록 크게",
      "Pad layout · center = closed, bigger toward the edge",
      "パッド配置 · 中央 = 閉じ、端ほど大きく", "面板布局 · 中心 = 闭合，越靠边越大"),
     ("뷰포트 입 슬라이더", "Viewport mouth sliders", "ビューポートの口スライダー",
@@ -868,7 +868,7 @@ def ex_tw_set(it, idx, k, val):
         v[1] = v[0]                      # 같이: 세로도 가로 값으로
     d[str(int(idx))] = [round(x, 3) for x in v]
     it["mex_tw"] = json.dumps(d)
-    if k in (6, 7) and _tk_live(it, idx):
+    if k in (0, 1, 4, 6, 7) and _tk_live(it, idx):
         return          # 끄는 동안은 숫자만 넘기고, 손을 떼면 한 번에 적어 넣음
     on_change(it, bpy.context)
 
@@ -901,6 +901,34 @@ def open_vals(rig, it, t):
     return {k: round(min(1.0, v * t / m), 4) for k, v in cur.items()}
 
 
+def ex_size_get(it, idx, k):
+    """추가 입 크기 % (k: 0 가로, 1 세로). '같이'가 켜져 있으면 세로 = 가로."""
+    tw = ex_tw(it, idx)
+    return float(tw[0] if (k == 0 or tw[4] >= 0.5) else tw[1])
+
+
+def ex_size_set(it, idx, k, val):
+    """세로만 따로 바꾸면 '같이'를 풀고 세로 값을 씀."""
+    val = max(5.0, min(400.0, float(val)))
+    if k == 1 and ex_tw(it, idx)[4] >= 0.5:
+        d = _ex_tw_all(it)
+        v = list(ex_tw(it, idx))
+        v[4] = 0.0
+        v[1] = v[0]
+        d[str(int(idx))] = [round(x, 3) for x in v]
+        it["mex_tw"] = json.dumps(d)
+    ex_tw_set(it, idx, k, val)
+
+
+def ex_tw_put(it, idx, tup):
+    """추가 입 설정을 통째로 되돌림 (끌다가 취소할 때)."""
+    d = _ex_tw_all(it)
+    d[str(int(idx))] = [round(float(x), 3) for x in tup]
+    it["mex_tw"] = json.dumps(d)
+    if not _tk_live(it, idx):
+        on_change(it, bpy.context)
+
+
 _TK = {}            # 시트 uid -> 마지막으로 끈 시각 (손 떼면 노드에 적어 넣음)
 
 
@@ -908,13 +936,16 @@ def _tk_live(it, idx):
     """다문 높이·고정할 곳의 값을 캔버스 속성으로 바로 넘김. 못 하면 False."""
     import time
     ng = bpy.data.node_groups.get(group_name(it))
-    if ng is None or "LT_on" not in ng.nodes:
+    if ng is None or "LT_tkrx" not in ng.nodes:
         return False
     obs = _live_obs(it)
     if not obs:
         return False
     k9, d9 = ex_talk(it, idx)
+    xp9 = ex_place(it, idx)
     for ob in obs:
+        ob[live_name(it, "tkrx")] = float(xp9[2])
+        ob[live_name(it, "tkry")] = float(xp9[3])
         ob[live_name(it, "tkk")] = float(k9)
         ob[live_name(it, "tkd")] = float(d9)
         ob[live_name(it, "tkon")] = 1.0
@@ -1001,7 +1032,7 @@ def _topo(s, it, cs=None):
     ks = keys(it)
     same = [[[cs[si][k][lo:hi] == cs[0][k][lo:hi] for _f, lo, hi in _CF]
              for k in ks] for si in range(1, len(cs))]
-    return json.dumps([11, ks, len(cs), prop_set(it), prop_ex(it),
+    return json.dumps([12, ks, len(cs), prop_set(it), prop_ex(it),
                        list(ex_allowed(it)),
                        int(it.cols), int(it.rows),
                        [prop(it, k) for k in ks[1:]],
@@ -1312,6 +1343,15 @@ def group_build(s, it):
         la.attribute_name = live_name(it, k8)
         Lk.new(la.outputs["Fac"], lt_c.inputs[i8])
     ex_tk = vmix(ex_tk, lt_c.outputs[0], lt_on.outputs["Fac"])
+    lt_r = node("ShaderNodeCombineXYZ")          # 크기 (배율 역수 x, y)
+    lt_r.inputs[2].default_value = 1.0
+    for i8, k8 in enumerate(("tkrx", "tkry")):
+        la = node("ShaderNodeAttribute")
+        la.name = la.label = "LT_" + k8
+        la.attribute_type = 'OBJECT'
+        la.attribute_name = live_name(it, k8)
+        Lk.new(la.outputs["Fac"], lt_r.inputs[i8])
+    ex_one = vmix(ex_one, lt_r.outputs[0], lt_on.outputs["Fac"])
     # 말할 때 세로로만 뻐끔: 벌림 = 모음 슬라이더 중 가장 큰 값
     #   f = 1 - K·(1 - 벌림),  세로 비율 ÷ f,  놓일 중심 y += D·(1 - f)
     if best is not None:
@@ -2034,15 +2074,15 @@ class FSKR_OT_mouth_extra_remove(bpy.types.Operator):
 
 
 # ------------------------------------------------------------------
-# 뷰포트 입 패드 (2D): 가운데 = 닫힘, 8방향 = 입 모양
+# 뷰포트 입 패드 (2D, 위쪽 반만): 아랫변 가운데 = 닫힘, 5방향 = 입 모양
 # ------------------------------------------------------------------
 
 PAD_SLOTS = (("right", 0.0), ("ur", 45.0), ("up", 90.0), ("ul", 135.0),
-             ("left", 180.0), ("dl", 225.0), ("down", 270.0), ("dr", 315.0))
+             ("left", 180.0))
 _PAD_ANG = dict(PAD_SLOTS)
 _PAD_DEF = (("left", "I"), ("ul", "E"), ("up", "A"), ("ur", "O"),
             ("right", "U"))
-_PAD_FREE = ("down", "dl", "dr")
+_PAD_FREE = ()
 
 
 def pad_map(it):
@@ -2107,14 +2147,14 @@ def _pad_deg(u, v):
     return (q * 45.0) % 360.0
 
 
-def pad_snap(u, v, r):
+def pad_snap(u, v, r, half=False):
     """앵커 스냅 (드라이버 방식 패드와 같은 규칙): 가운데·변 중앙·모서리
     9곳 중 반경 r(이동 범위 대비) 안의 가장 가까운 곳으로 고정."""
     if r <= 0.0:
         return u, v
     best, bd = None, r
     for ax in (-1.0, 0.0, 1.0):
-        for ay in (-1.0, 0.0, 1.0):
+        for ay in ((0.0, 1.0) if half else (-1.0, 0.0, 1.0)):
             d = ((u - ax) ** 2 + (v - ay) ** 2) ** 0.5
             if d < bd:
                 bd, best = d, (ax, ay)
@@ -2137,6 +2177,7 @@ def pad_weights(pm, u, v):
     """손잡이 위치(-1~1) → {입 키: 값}. 가운데서 멀수록 크게, 방향은
     가까운 두 칸 사이를 섞는다."""
     out = {k: 0.0 for k in pm.values()}
+    v = max(0.0, v)                     # 패드는 위쪽 반만
     r = min(1.0, max(abs(u), abs(v)))
     ring = _pad_ring(pm)
     if r < 1e-5 or not ring:
@@ -2181,8 +2222,10 @@ def pad_pos(pm, vals):
     else:
         span = ((ring[j][0] - ring[i][0]) * sign) % 360.0 or 360.0
         th = ring[i][0] + sign * span * (b / (a + b))
+    if th % 360.0 > 180.0 + 1e-6:       # 아래쪽으로는 안 감 (I·U가 같이 켜진 경우 등)
+        th, r = ring[i][0], min(1.0, a)
     x, y = _pad_sq(th)
-    return x * r, y * r
+    return x * r, max(0.0, y * r)
 
 
 _PAD_ITEMS = []
@@ -2228,15 +2271,14 @@ class FSKR_OT_mouth_pad_slot(bpy.types.Operator):
 
 
 def draw_pad_map(col, it):
-    """⑥ 패드 배치: 3×3 칸 (가운데 = 닫힘)."""
+    """⑥ 패드 배치: 위 3칸 + 좌우 (아래 가운데 = 닫힘)."""
     pm = pad_map(it)
     b = col.column(align=True)
     g = b.column(align=True)
     g.active = False
     g.scale_y = 0.8
-    g.label(text=_tr("패드 배치 · 가운데 = 닫힘, 끝으로 갈수록 크게"))
-    for rowsl in (("ul", "up", "ur"), ("left", None, "right"),
-                  ("dl", "down", "dr")):
+    g.label(text=_tr("패드 배치 · 아래 가운데 = 닫힘, 끝으로 갈수록 크게"))
+    for rowsl in (("ul", "up", "ur"), ("left", None, "right")):
         r = b.row(align=True)
         for sl in rowsl:
             if sl is None:

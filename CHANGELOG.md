@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.0.295
+
+### Added
+- Viewport: width / height sliders for the picked extra mouth under the
+  A/I/U/E/O pad (0–200 %, centre tick = 100 %). They follow the stored
+  per-mouth values and the panel immediately; dragging is sent to the shader
+  through canvas object properties and written once on release.
+
+### Changed
+- Mouth controller layout is two-tiered to be narrower: mouth-position pad
+  under the fixed-edge slider, size sliders under the pad, bottoms aligned
+  with the sheet grid.
+- The A/I/U/E/O pad keeps only its upper half (closed = bottom centre); the
+  three bottom slots are gone.
+- The long slider's ends are labelled Closed / Open.
+
 ## v1.0.294
 
 ### Removed
