@@ -95,6 +95,15 @@ _T = [
     ("이 음량이면 다 벌림", "Fully open at this loudness",
      "この音量で全開", "达到此音量时完全张开"),
     ("입 세트 %d", "Mouth set %d", "口セット %d", "嘴型组 %d"),
+    ("입꼬리 (− 내림 · + 올림)", "Mouth corners (− down · + up)",
+     "口角（− 下げ · + 上げ）", "嘴角（− 下 · + 上）"),
+    ("입꼬리 되돌리기", "Reset mouth corners", "口角をリセット", "重置嘴角"),
+    ("입꼬리를 0(원래 그림)으로 되돌립니다", "Resets the mouth corners to 0",
+     "口角を0（元の絵）に戻します", "将嘴角恢复为 0（原图）"),
+    ("말할 때 세로로 뻐끔 (A·I·U·E·O 값만큼)",
+     "Flap vertically when talking (by the A/I/U/E/O amount)",
+     "話すとき縦にパクパク（A·I·U·E·Oの値の分）", "说话时纵向开合（按 A·I·U·E·O 的值）"),
+    ("다물었을 때 높이", "Closed height", "閉じたときの高さ", "闭合时的高度"),
     ("추가 입을 하나 고르면 그 입의 크기를 맞출 수 있습니다",
      "Pick an extra mouth to adjust its size", "追加の口を選ぶとサイズを調整できます",
      "选择一个附加嘴型即可调整其大小"),
@@ -294,6 +303,12 @@ def prop_ex(it):
     return (a + "_MouthEx") if a else ("fskr_at_%s_mx" % it.uid)
 
 
+def prop_bend(it):
+    """입꼬리 (-1 내려감 ~ 0 ~ +1 올라감)."""
+    a = AT._apk(it)
+    return (a + "_MouthCurve") if a else ("fskr_at_%s_mb" % it.uid)
+
+
 def ex_now(rig, it):
     try:
         return int(round(float(rig.get(prop_ex(it), -1))))
@@ -464,8 +479,26 @@ def groups_fresh_all():
     return n
 
 
+def mats_fresh_all():
+    """입꼬리 노드가 없는 얼굴 머티리얼을 한 번 다시 만든다 (예전 파일)."""
+    n = 0
+    try:
+        from . import eye as EY
+        for sc in bpy.data.scenes:
+            s = getattr(sc, "fskr", None)
+            if s is None or s.rig is None:
+                continue
+            for st in mats_need_bend(s):
+                EY.eye_build(s, st)
+                n += 1
+    except Exception as e:
+        print("FSKR mouth materials:", e)
+    return n
+
+
 def _fresh_tick():
     groups_fresh_all()
+    mats_fresh_all()
     return None
 
 
@@ -493,7 +526,8 @@ def ex_set(rig, it, idx, key=None):
 
 
 def key_props(it):
-    return [prop_set(it), prop_ex(it)] + [prop(it, k) for k in keys(it)[1:]]
+    return [prop_set(it), prop_ex(it), prop_bend(it)] + \
+        [prop(it, k) for k in keys(it)[1:]]
 
 
 def ensure_props(rig, it):
@@ -509,6 +543,15 @@ def ensure_props(rig, it):
             rig.id_properties_ui(p).update(
                 min=0.0, max=1.0, soft_min=0.0, soft_max=1.0, default=0.0,
                 description="%s: %s" % (it.name, label(it, k)))
+        except Exception:
+            pass
+    p = prop_bend(it)
+    if p not in rig.keys():
+        rig[p] = 0.0
+        try:
+            rig.id_properties_ui(p).update(
+                min=-1.0, max=1.0, soft_min=-1.0, soft_max=1.0, default=0.0,
+                description="%s: mouth corners (-1 down, +1 up)" % it.name)
         except Exception:
             pass
     p = prop_ex(it)
@@ -729,18 +772,23 @@ def _ex_tw_all(it):
         return {}
 
 
+_TW_DEF = (100.0, 100.0, 0.0, 0.0, 1.0, 0.0, 30.0, 0.0)
+# 가로%, 세로%, 좌우, 상하, 같이, 말할 때 뻐끔(0/1), 다문 높이%, 고정(0 위·1 가운데·2 아래)
+
+
 def ex_tw(it, idx):
-    """추가 입 칸 하나의 보정값 (가로%, 세로%, 좌우, 상하, 같이 여부).
+    """추가 입 칸 하나의 설정 (_TW_DEF 순서).
     따로 맞춘 적이 없는 칸은 1.0.289에서 넣어 둔 공통값(있으면)을 따른다."""
     v = _ex_tw_all(it).get(str(int(idx)))
     if isinstance(v, list) and len(v) >= 5:
-        return tuple(float(x) for x in v[:5])
+        out = [float(x) for x in v[:8]]
+        return tuple(out + list(_TW_DEF[len(out):]))
     try:
         return (float(it.get("mex_sx", 100.0)), float(it.get("mex_sy", 100.0)),
                 float(it.get("mex_px", 0.0)), float(it.get("mex_py", 0.0)),
-                1.0 if it.get("mex_lock", 1) else 0.0)
+                1.0 if it.get("mex_lock", 1) else 0.0) + _TW_DEF[5:]
     except Exception:
-        return (100.0, 100.0, 0.0, 0.0, 1.0)
+        return _TW_DEF
 
 
 def ex_tw_set(it, idx, k, val):
@@ -754,9 +802,29 @@ def ex_tw_set(it, idx, k, val):
     on_change(it, bpy.context)
 
 
+def ex_talk(it, idx):
+    """추가 입 칸의 '말할 때 세로로 뻐끔' 상수 → (K, D).
+    세로 배율 f = 1 - K·(1 - 벌림),  놓일 중심 y += D·(1 - f)."""
+    tw = ex_tw(it, idx)
+    if tw[5] < 0.5:
+        return (0.0, 0.0)
+    closed = max(0.02, min(1.0, tw[6] / 100.0))
+    sy = max(5.0, tw[0] if tw[4] >= 0.5 else tw[1]) / 100.0
+    cols = max(1, int(it.cols))
+    anc = 0.5
+    try:
+        bx = measure_cell(it, int(idx) // cols, int(idx) % cols)
+        if bx is not None:
+            cy, h = float(bx[1]), float(bx[3])
+            anc = (cy + h / 2, cy, cy - h / 2)[int(round(tw[7])) % 3]
+    except Exception:
+        pass
+    return (1.0 - closed, (anc - 0.5) * sy)
+
+
 def ex_place(it, idx):
     """추가 입 칸의 배치 → (놓일 중심 x, y, 배율 역수 x, y)."""
-    sx, sy, px, py, lock = ex_tw(it, idx)
+    sx, sy, px, py, lock = ex_tw(it, idx)[:5]
     sx = max(5.0, sx)
     sy = sx if lock >= 0.5 else max(5.0, sy)
     return (0.5 + px / 100.0, 0.5 + py / 100.0, 100.0 / sx, 100.0 / sy)
@@ -764,7 +832,8 @@ def ex_place(it, idx):
 
 def _sig(s, it):
     return json.dumps([consts(it), keys(it), float(it.mthr),
-                       [ex_place(it, i9) for i9 in ex_allowed(it)],
+                       [ex_place(it, i9) + ex_talk(it, i9)
+                        for i9 in ex_allowed(it)], prop_bend(it),
                        prop_set(it), [prop(it, k) for k in keys(it)[1:]],
                        s.rig.name if s.rig else ""])
 
@@ -778,7 +847,7 @@ def _topo(s, it, cs=None):
     ks = keys(it)
     same = [[[cs[si][k][lo:hi] == cs[0][k][lo:hi] for _f, lo, hi in _CF]
              for k in ks] for si in range(1, len(cs))]
-    return json.dumps([9, ks, len(cs), prop_set(it), prop_ex(it),
+    return json.dumps([10, ks, len(cs), prop_set(it), prop_ex(it),
                        list(ex_allowed(it)),
                        int(it.cols), int(it.rows),
                        [prop(it, k) for k in ks[1:]],
@@ -803,8 +872,10 @@ def _values_only(s, it, ng):
                         n.inputs[i].default_value = float(v[i])
     for i9 in ex_allowed(it):
         xp = ex_place(it, i9)
+        tk9 = ex_talk(it, i9)
         for nm9, v9 in (("EXC_%d_bc" % i9, (xp[0], xp[1], 0.0)),
-                        ("EXC_%d_rt" % i9, (xp[2], xp[3], 1.0))):
+                        ("EXC_%d_rt" % i9, (xp[2], xp[3], 1.0)),
+                        ("EXC_%d_tk" % i9, (tk9[0], tk9[1], 0.0))):
             n = N.get(nm9)
             if n is None:
                 return False
@@ -887,6 +958,9 @@ def group_build(s, it):
         if nm not in have:
             ng.interface.new_socket(nm, in_out='OUTPUT',
                                     socket_type='NodeSocketVector')
+    if "Bend" not in have:
+        ng.interface.new_socket("Bend", in_out='OUTPUT',
+                                socket_type='NodeSocketFloat')
     N, Lk = ng.nodes, ng.links
     pos = [0, 0]
 
@@ -1055,21 +1129,50 @@ def group_build(s, it):
     ex_half = vec((0.5, 0.5, 0.0))
     ex_bc = vec((0.5, 0.5, 0.0))
     ex_one = vec((1.0, 1.0, 1.0))
+    ex_tk = vec((0.0, 0.0, 0.0))
     for i9 in ex_allowed(it):
         xp = ex_place(it, i9)
+        tk9 = ex_talk(it, i9)
         cb = vec((xp[0], xp[1], 0.0))
         cb.node.name = "EXC_%d_bc" % i9
         cr = vec((xp[2], xp[3], 1.0))
         cr.node.name = "EXC_%d_rt" % i9
+        ck = vec((tk9[0], tk9[1], 0.0))
+        ck.node.name = "EXC_%d_tk" % i9
         is9 = math('COMPARE', exn.outputs[0], float(i9))
         is9.node.inputs[2].default_value = 0.25
         ex_bc = vmix(ex_bc, cb, is9)
         ex_one = vmix(ex_one, cr, is9)
+        ex_tk = vmix(ex_tk, ck, is9)
+    # 말할 때 세로로만 뻐끔: 벌림 = 모음 슬라이더 중 가장 큰 값
+    #   f = 1 - K·(1 - 벌림),  세로 비율 ÷ f,  놓일 중심 y += D·(1 - f)
+    if best is not None:
+        tks = node("ShaderNodeSeparateXYZ")
+        Lk.new(ex_tk, tks.inputs[0])
+        omo = math('MAXIMUM', math('SUBTRACT', 1.0, best), 0.0)
+        f9 = math('MAXIMUM', math('SUBTRACT', 1.0,
+                                  math('MULTIPLY', tks.outputs[0], omo)),
+                  0.02)
+        sc9 = node("ShaderNodeCombineXYZ")
+        sc9.inputs[0].default_value = 1.0
+        sc9.inputs[2].default_value = 1.0
+        Lk.new(math('DIVIDE', 1.0, f9), sc9.inputs[1])
+        ex_one = vmath('MULTIPLY', ex_one, sc9.outputs[0])
+        sh9 = node("ShaderNodeCombineXYZ")
+        Lk.new(math('MULTIPLY', tks.outputs[1], math('SUBTRACT', 1.0, f9)),
+               sh9.inputs[1])
+        ex_bc = vmath('ADD', ex_bc, sh9.outputs[0])
 
     def exmix(sock, alt):
         return vmix(sock, alt, ex_on)
 
+    bn = node("ShaderNodeValue")
+    bn.name = bn.label = "Bend"
+    bn.outputs[0].default_value = 0.0
+    if rig is not None:
+        _drive(bn.outputs[0], rig, "min(max(v,-1),1)", prop_bend(it))
     go = node("NodeGroupOutput")
+    Lk.new(bn.outputs[0], go.inputs["Bend"])
     if best is None:
         Lk.new(exmix(C["N"]["ofs"], ex_cmb.outputs[0]), go.inputs["Ofs"])
         Lk.new(exmix(C["N"]["sc"], ex_half), go.inputs["TopC"])
@@ -1123,7 +1226,64 @@ def mat_nodes(s, it, nt, crd, x, y):
     nt.links.new(g.outputs["Ratio"], mul.inputs[1])
     nt.links.new(mul.outputs[0], add.inputs[0])
     nt.links.new(g.outputs["TopC"], add.inputs[1])
-    return add.outputs[0], g.outputs["Ofs"]
+    # 입꼬리: 입 가운데는 그대로, 양 끝으로 갈수록 위아래로 휨 (포물선)
+    #   샘플 y -= Bend · A · ((x - 놓일 중심 x) / W)²
+    def mth(op, a, b, dx):
+        n = nt.nodes.new("ShaderNodeMath")
+        n.operation = op
+        n.location = (x + dx, y + 400)
+        for i, v in enumerate((a, b)):
+            if isinstance(v, (int, float)):
+                n.inputs[i].default_value = float(v)
+            else:
+                nt.links.new(v, n.inputs[i])
+        return n.outputs[0]
+    sp = nt.nodes.new("ShaderNodeSeparateXYZ")
+    sp.location = (x - 240, y + 400)
+    nt.links.new(sub.outputs[0], sp.inputs[0])
+    nx = mth('DIVIDE', sp.outputs[0], BEND_W, -120)
+    sq = mth('MULTIPLY', nx, nx, -60)
+    dy = mth('MULTIPLY', mth('MULTIPLY', sq, g.outputs["Bend"], 0),
+             -BEND_A, 60)
+    cb = nt.nodes.new("ShaderNodeCombineXYZ")
+    cb.location = (x + 120, y + 400)
+    nt.links.new(dy, cb.inputs[1])
+    ad2 = nt.nodes.new("ShaderNodeVectorMath")
+    ad2.operation = 'ADD'
+    ad2.name = BEND_NODE + "_" + it.uid
+    ad2.label = "Mouth: corners"
+    ad2.location = (x + 180, y + 220)
+    nt.links.new(add.outputs[0], ad2.inputs[0])
+    nt.links.new(cb.outputs[0], ad2.inputs[1])
+    return ad2.outputs[0], g.outputs["Ofs"]
+
+
+BEND_NODE = "FSKR_MouthBend"
+BEND_W = 0.2        # 이만큼(칸 폭 대비) 옆에서
+BEND_A = 0.2        # 이만큼(칸 높이 대비) 오르내림 (입꼬리 = 1 일 때)
+
+
+def mats_need_bend(s):
+    """입꼬리 노드가 아직 없는 얼굴 머티리얼이 있는 캔버스 (다시 만들 대상)."""
+    from . import eye as EY
+    out = []
+    for it in s.atlases:
+        if not (AT.is_morph(it) and it.mver >= 1 and len(it.msets)):
+            continue
+        ng = bpy.data.node_groups.get(group_name(it))
+        if ng is None:
+            continue
+        for m in bpy.data.materials:
+            nt = m.node_tree
+            if nt is None:
+                continue
+            uses = any(n.type == 'GROUP' and n.node_tree == ng
+                       for n in nt.nodes)
+            if uses and (BEND_NODE + "_" + it.uid) not in nt.nodes:
+                for st, _L in EY.mouth_layers(s, it):
+                    if st.uid not in [x.uid for x in out]:
+                        out.append(st)
+    return out
 
 
 # ------------------------------------------------------------------
@@ -1242,6 +1402,10 @@ def refresh(s, it):
 def state_capture(d, rig, it):
     d["ms"] = set_now(rig, it)
     d["mx"] = ex_now(rig, it)
+    try:
+        d["mb"] = round(float(rig.get(prop_bend(it), 0.0)), 4)
+    except Exception:
+        pass
 
 
 def state_apply(rig, it, d, key=False, frame=None):
@@ -1259,6 +1423,11 @@ def state_apply(rig, it, d, key=False, frame=None):
     rig[p] = max(0, min(len(it.msets) - 1, v))
     if key:
         AT._key(rig, p, frame)
+    if "mb" in d:                # 입꼬리
+        pb9 = prop_bend(it)
+        rig[pb9] = float(d["mb"])
+        if key:
+            key_lin(rig, pb9, frame)
     if "mx" in d:                # 추가 입 (예전 프리셋에는 없음 → 그대로 둠)
         px = prop_ex(it)
         rig[px] = int(d["mx"]) if int(d["mx"]) in ex_allowed(it) else -1
@@ -1411,6 +1580,7 @@ def _on_load(*_a):
         except Exception as e:
             print("FSKR mouth load:", e)
         groups_fresh_all()
+        mats_fresh_all()
         try:
             preload_all()
         except Exception as e:
@@ -1600,6 +1770,26 @@ class FSKR_OT_mouth_set_use(bpy.types.Operator):
         if AT._autokey_on(it):
             AT._key(rig, p)
         rig.update_tag()
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+class FSKR_OT_mouth_bend0(bpy.types.Operator):
+    bl_idname = "fskr.mouth_bend0"
+    bl_label = "입꼬리 되돌리기"
+    bl_description = "입꼬리를 0(원래 그림)으로 되돌립니다"
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        s, it = _item(context, self.uid)
+        if it is None or s.rig is None:
+            return {'CANCELLED'}
+        s.rig[prop_bend(it)] = 0.0
+        if AT._autokey_on(it):
+            key_lin(s.rig, prop_bend(it))
+        s.rig.update_tag()
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -2258,6 +2448,12 @@ def draw_place(col, s, rig, it):
     g.active = False
     g.scale_y = 0.8
     g.label(text=_tr("지금 고른 추가 입 하나에만 먹고, 입마다 따로 저장됩니다"))
+    b.separator(factor=0.5)
+    b.prop(it, "mex_talk", text=_tr("말할 때 세로로 뻐끔 (A·I·U·E·O 값만큼)"))
+    if it.mex_talk:
+        r = b.row(align=True)
+        r.prop(it, "mex_closed", text=_tr("다물었을 때 높이"), slider=True)
+        r.prop(it, "mex_anchor", text="")
     # ---- 입 전체 (모든 입 공통): 접어 둠 ----
     b = col.box().column(align=True)
     if place_lost(s, it) is not None:
@@ -2309,6 +2505,14 @@ def draw(col, context, s, rig, it, has_icons):
         p = prop(it, k)
         if p in rig.keys():
             sb.prop(rig, '["%s"]' % p, text=label(it, k), slider=True)
+    pbn = prop_bend(it)
+    if pbn in rig.keys():
+        sb.separator(factor=0.5)
+        br = sb.row(align=True)
+        br.prop(rig, '["%s"]' % pbn, text=_tr("입꼬리 (− 내림 · + 올림)"),
+                slider=True)
+        op = br.operator("fskr.mouth_bend0", text="", icon='LOOP_BACK')
+        op.uid = it.uid
     g = sb.column(align=True)
     g.active = False
     g.scale_y = 0.8
@@ -2444,7 +2648,7 @@ def draw_mini(b, rig, it):
 
 mouth_classes = (
     FSKR_OT_mouth_from_part, FSKR_OT_mouth_create, FSKR_OT_mouth_place_fix,
-    FSKR_OT_mouth_pad_slot, FSKR_OT_mouth_ex,
+    FSKR_OT_mouth_pad_slot, FSKR_OT_mouth_ex, FSKR_OT_mouth_bend0,
     FSKR_OT_mouth_setup, FSKR_OT_mouth_set_add, FSKR_OT_mouth_set_remove,
     FSKR_OT_mouth_set_use, FSKR_OT_mouth_extra_add,
     FSKR_OT_mouth_extra_remove, FSKR_OT_mouth_key, FSKR_OT_mouth_measure,

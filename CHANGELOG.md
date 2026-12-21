@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.292
+
+### Added
+- Talking with an extra mouth: per extra mouth, "flap vertically when
+  talking" scales the picked mouth vertically only, by the largest
+  A/I/U/E/O value (closed height and the fixed edge are adjustable). Audio
+  lip sync needs no change: the vowel keys become the flap while an extra
+  mouth is picked.
+- Mouth corners slider (-1 down … +1 up): bends whatever mouth is shown
+  along a parabola. Keyable, stored in expression presets.
+
 ## v1.0.291
 
 ### Added

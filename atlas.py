@@ -1950,7 +1950,7 @@ def _mextw_get(self, k):
         from . import mouth as MO
         return float(MO.ex_tw(self, MO.ex_now(_rig(), self))[k])
     except Exception:
-        return (100.0, 100.0, 0.0, 0.0, 1.0)[k]
+        return (100.0, 100.0, 0.0, 0.0, 1.0, 0.0, 30.0, 0.0)[k]
 
 
 def _mextw_set(self, k, v):
@@ -2074,6 +2074,26 @@ class FSKR_AtlasItem(bpy.types.PropertyGroup):
         get=lambda self: bool(_mextw_get(self, 4)),
         set=lambda self, v: _mextw_set(self, 4, 1.0 if v else 0.0),
         description="켜면 이 추가 입의 가로·세로 크기를 같이 바꿉니다")
+    mex_talk: bpy.props.BoolProperty(
+        name="말할 때 세로로 뻐끔",
+        get=lambda self: bool(_mextw_get(self, 5)),
+        set=lambda self, v: _mextw_set(self, 5, 1.0 if v else 0.0),
+        description="이 추가 입을 고른 채로 말하면(A·I·U·E·O 슬라이더·립싱크) "
+                    "입이 세로로만 벌어졌다 닫힙니다. 값이 0이면 '다물었을 때 "
+                    "높이', 1이면 원래 높이")
+    mex_closed: bpy.props.FloatProperty(
+        name="다물었을 때 높이", min=2.0, max=100.0, subtype='PERCENTAGE',
+        precision=0,
+        get=lambda self: _mextw_get(self, 6),
+        set=lambda self, v: _mextw_set(self, 6, v),
+        description="A·I·U·E·O가 전부 0일 때 이 추가 입의 높이 (원래 높이 대비)")
+    mex_anchor: bpy.props.EnumProperty(
+        name="고정할 곳",
+        items=(('TOP', "위 고정", "윗변은 그대로, 아래만 오르내림"),
+               ('MID', "가운데 고정", "위아래가 같이 줄어듦"),
+               ('BOT', "아래 고정", "아랫변은 그대로, 위만 오르내림")),
+        get=lambda self: int(round(_mextw_get(self, 7))) % 3,
+        set=lambda self, v: _mextw_set(self, 7, float(v)))
     mplace_open: bpy.props.BoolProperty(
         name="입 전체 위치·크기", default=False,
         description="닫힘·A·I·U·E·O·추가 입 전부에 먹는 입 전체의 위치와 크기")
@@ -3470,6 +3490,7 @@ def key_mouth(s, it, only=None):
     if is_morph(it):
         from . import mouth as MO
         lin = {MO.prop(it, k) for k in MO.keys(it)[1:]}
+        lin.add(MO.prop_bend(it))
     for p in _mouth_key_props(s, it):
         if only is not None and p not in only:
             continue
