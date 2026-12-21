@@ -459,6 +459,45 @@ def _sig(s, it):
                        s.rig.name if s.rig else ""])
 
 
+_CF = (("ofs", 0, 2), ("sc", 2, 4), ("ss", 4, 6), ("bc", 6, 8), ("bs", 8, 10))
+
+
+def _topo(s, it, cs=None):
+    """노드 구조를 정하는 것만 (값은 빼고): 이게 같으면 숫자만 고쳐 쓴다."""
+    cs = consts(it) if cs is None else cs
+    ks = keys(it)
+    same = [[[cs[si][k][lo:hi] == cs[0][k][lo:hi] for _f, lo, hi in _CF]
+             for k in ks] for si in range(1, len(cs))]
+    return json.dumps([4, ks, len(cs), prop_set(it),
+                       [prop(it, k) for k in ks[1:]],
+                       s.rig.name if s.rig else "", same])
+
+
+def _values_only(s, it, ng):
+    """구조가 그대로면 상수 노드의 숫자만 바꿈 (셰이더를 다시 안 만듦)."""
+    cs = consts(it)
+    if ng.get("fskr_topo", "") != _topo(s, it, cs):
+        return False
+    N = ng.nodes
+    for si in range(len(cs)):
+        for k, tup in cs[si].items():
+            for f, lo, hi in _CF:
+                n = N.get("C_%d_%s_%s" % (si, k, f))
+                if n is None:
+                    continue
+                v = tup[lo:hi] + (0.0,) * (3 - (hi - lo))
+                for i in range(3):
+                    if abs(n.inputs[i].default_value - float(v[i])) > 1e-9:
+                        n.inputs[i].default_value = float(v[i])
+    t = N.get("Threshold")
+    if t is None:
+        return False
+    if abs(t.outputs[0].default_value - float(it.mthr)) > 1e-9:
+        t.outputs[0].default_value = float(it.mthr)
+    ng["fskr_sig"] = _sig(s, it)
+    return True
+
+
 def group(s, it):
     """이 입의 크기 보간 노드 그룹 (없거나 설정이 바뀌었으면 다시 만듦)."""
     ng = bpy.data.node_groups.get(group_name(it))
@@ -508,6 +547,12 @@ def group_build(s, it):
         ensure_props(rig, it)
     name = group_name(it)
     ng = bpy.data.node_groups.get(name)
+    if ng is not None and len(ng.nodes):
+        try:
+            if _values_only(s, it, ng):
+                return ng
+        except Exception as e:
+            print("FSKR mouth values:", e)
     if ng is None:
         ng = bpy.data.node_groups.new(name, 'ShaderNodeTree')
     if ng.animation_data is not None:
@@ -594,9 +639,13 @@ def group_build(s, it):
     # 칸마다 세 벡터: P = (칸 u, 칸 v, 0) · S = (그림 중심 x, y, 0 / 폭, 높이)
     def cvec(k, lo, hi):
         """세트에 따라 고른 상수 벡터 (값 인덱스 lo..hi)."""
+        fname = next(f for f, a, b in _CF if (a, b) == (lo, hi))
+
         def pick(si):
             v = cs[si][k][lo:hi] + (0.0,) * (3 - (hi - lo))
-            return vec(v)
+            o = vec(v)
+            o.node.name = "C_%d_%s_%s" % (si, k, fname)
+            return o
         out = pick(0)
         for si in range(1, nsets):
             if si in is_set and cs[si][k][lo:hi] != cs[0][k][lo:hi]:
@@ -671,6 +720,7 @@ def group_build(s, it):
         Lk.new(f_bc, go.inputs["BoxC"])
         Lk.new(ratio, go.inputs["Ratio"])
     ng["fskr_sig"] = _sig(s, it)
+    ng["fskr_topo"] = _topo(s, it, cs)
     return ng
 
 
@@ -718,10 +768,13 @@ def on_change(self, context):
     _BUSY[0] = True
     try:
         s = (context or bpy.context).scene.fskr
-        if hasattr(self, "box") and _ok(it, self.cell):   # 칸이 바뀜
-            b = measure_cell(it, self.cell[0], self.cell[1])
-            if b is not None:
-                self.box = b
+        if hasattr(self, "box") and _ok(it, self.cell):
+            rc = "%d,%d,%s" % (self.cell[0], self.cell[1], it.image)
+            if str(self.get("mc", "")) != rc:             # 칸이 바뀔 때만 잼
+                b = measure_cell(it, self.cell[0], self.cell[1])
+                if b is not None:
+                    self.box = b
+                self["mc"] = rc
         refresh(s, it)
     finally:
         _BUSY[0] = False

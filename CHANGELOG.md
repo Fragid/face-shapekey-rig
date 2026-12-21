@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.276
+
+### Fixed
+- Heavy lag while adjusting a mouth shape's size/position or the opening
+  threshold: every change rebuilt the whole mouth node group (and
+  recompiled the shader). Now only the constant values are rewritten; the
+  group is rebuilt only when its structure changes.
+
 ## v1.0.275
 
 ### Changed
