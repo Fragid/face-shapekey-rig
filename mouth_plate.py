@@ -5,6 +5,7 @@
 
   머리 본
    ├─ FSKR_MP_<uid>_cam   카메라 위치를 따라감 (카메라가 얼굴 기준 어디 있는지 재는 용도)
+   ├─ FSKR_MP_<uid>_s     계산용: location.x = 옆으로 간 정도(-1~1), .y = 자동일 때 더 도는 각도
    └─ FSKR_MP_<uid>_auto  자동/슬라이더로 움직이는 본 (드라이버)
         └─ FSKR_MP_<uid>  사용자가 직접 G·R·S로 손보는 본 (키 가능) → 입 판
 
@@ -162,7 +163,7 @@ def _widget(context):
 
 
 def _remove_bones(context, rig, it):
-    names = [bone(it), bone(it, "_auto"), bone(it, "_cam")]
+    names = [bone(it), bone(it, "_auto"), bone(it, "_cam"), bone(it, "_s")]
     ad = rig.animation_data
     if ad is not None:
         for fc in list(ad.drivers):
@@ -242,12 +243,14 @@ def build(context, s, it):
             b9.parent = eb[parent]
         return b9
     new(bone(it, "_cam"), m["head"])
+    new(bone(it, "_s"), m["head"])
     new(bone(it, "_auto"), m["head"])
     new(bone(it), bone(it, "_auto")).use_deform = True
     bpy.ops.object.mode_set(mode='OBJECT')
     pbs = rig.pose.bones
     pc, pa, pm = pbs[bone(it, "_cam")], pbs[bone(it, "_auto")], pbs[bone(it)]
-    for pb in (pc, pa, pm):
+    ps = pbs[bone(it, "_s")]
+    for pb in (pc, pa, pm, ps):
         pb.rotation_mode = 'XYZ'
     pm.custom_shape = _widget(context)
     pm.use_custom_shape_bone_size = False
@@ -258,7 +261,7 @@ def build(context, s, it):
         _set_color(pm, True, (1.0, 0.72, 0.25))
     except Exception:
         pass
-    for hid in (pc, pa):
+    for hid in (pc, pa, ps):
         try:
             hid.bone.hide = True
         except Exception:
@@ -370,6 +373,7 @@ def remove(context, s, it):
         if me is not None and me.users == 0:
             bpy.data.meshes.remove(me)
     it.msplit = False
+    it["msp_edit"] = 0
     if rig is not None:
         prev_act = context.view_layer.objects.active
         prev_mode = context.mode
@@ -420,11 +424,38 @@ def _drv(rig, path, idx, expr, vars_):
     return fc
 
 
+def side_default(it, pos):
+    """한쪽으로 다 넘어갔을 때의 기본 자세 [위치3, 회전3, 배율3] (본 +X쪽 = pos)."""
+    w = float(it.get("msp_w", 0.2))
+    up = float(it.get("msp_up", 1.0))
+    ox = w * float(it.mside_x) / 100.0
+    oy = w * float(it.mside_y) / 100.0
+    oz = w * float(it.mside_z) / 100.0 * up
+    ang = math.radians(float(it.mside_ang))
+    return [ox if pos else -ox, oy, oz, 0.0, 0.0, -ang if pos else ang,
+            1.0, 1.0, 1.0]
+
+
+def side_pose(it, pos):
+    """저장해 둔 자세 (없으면 기본)."""
+    try:
+        v = [float(x) for x in it.get("msp_P" if pos else "msp_N", [])]
+    except Exception:
+        v = []
+    return v if len(v) == 9 else side_default(it, pos)
+
+
+def has_new_bones(rig, it):
+    return rig is not None and bone(it, "_s") in rig.pose.bones
+
+
 def refresh(s, it):
     """자동/슬라이더 드라이버와 카메라 연결을 지금 설정대로 다시 씀."""
     rig = s.rig
     if rig is None or bone(it, "_auto") not in rig.pose.bones:
         return
+    if not has_new_bones(rig, it):
+        return          # 예전 버전으로 만든 판: '판 다시 만들기'가 필요
     ensure_props(rig, it)
     pc = rig.pose.bones[bone(it, "_cam")]
     for c in list(pc.constraints):
@@ -436,35 +467,76 @@ def refresh(s, it):
         c.target = cam
         c.target_space = 'WORLD'
         c.owner_space = 'WORLD'
-    w = float(it.get("msp_w", 0.2))
     sgn = float(it.get("msp_sgn", 1.0))
-    up = float(it.get("msp_up", 1.0))
-    ox = w * float(it.mside_x) / 100.0
-    oy = w * float(it.mside_y) / 100.0
-    oz = w * float(it.mside_z) / 100.0 * up
     a0 = math.radians(max(0.0, min(float(it.mside_a0), float(it.mside_a1))))
     a1 = math.radians(max(float(it.mside_a0) + 0.5, float(it.mside_a1)))
     ang = math.radians(float(it.mside_ang))
-    cx, cy = bone(it, "_cam"), bone(it, "_cam")
-    V = [("cx", 'bone', cx, 'LOC_X'), ("cy", 'bone', cy, 'LOC_Y'),
+    cb = bone(it, "_cam")
+    V = [("cx", 'bone', cb, 'LOC_X'), ("cy", 'bone', cb, 'LOC_Y'),
          ("au", 'prop', prop_auto(it), None),
          ("ms", 'prop', prop_side(it), None)]
     yaw = "atan2(cx, cy)"
-    # 옆으로 간 정도 (-1 ~ 1). 자동: 카메라가 얼굴 정면에서 벗어난 각도로 정함
-    S = ("((smoothstep(%.5f, %.5f, abs(%s)) * (1.0 if cx > 0.0 else -1.0))"
-         " if au > 0.5 else clamp(ms * %.1f, -1.0, 1.0))" % (a0, a1, yaw, sgn))
+    sm = "smoothstep(%.5f, %.5f, abs(%s))" % (a0, a1, yaw)
+    # 계산용 본: x = 옆으로 간 정도 (-1 ~ 1)
+    #            y = 자동일 때 '카메라를 보는 각도'와 기본 각도(±ang)의 차이
+    sb = 'pose.bones["%s"].' % bone(it, "_s")
+    _drv(rig, sb + "location", 0,
+         "(%s * (1.0 if cx > 0.0 else -1.0)) if au > 0.5 else "
+         "clamp(ms * %.1f, -1.0, 1.0)" % (sm, sgn), V)
+    _drv(rig, sb + "location", 1,
+         "((%.5f if cx > 0.0 else -%.5f) - %s) * %s if au > 0.5 else 0.0"
+         % (ang, ang, yaw, sm), V)
+    try:
+        rig.driver_remove(sb + "location", 2)
+    except Exception:
+        pass
+    P, N = side_pose(it, True), side_pose(it, False)
+    W = [("s", 'bone', bone(it, "_s"), 'LOC_X'),
+         ("y", 'bone', bone(it, "_s"), 'LOC_Y')]
     base = 'pose.bones["%s"].' % bone(it, "_auto")
-    _drv(rig, base + "location", 0, "%s * %.6f" % (S, ox), V)
-    _drv(rig, base + "location", 1, "abs(%s) * %.6f" % (S, oy), V)
-    _drv(rig, base + "location", 2, "abs(%s) * %.6f" % (S, oz), V)
-    # 판이 보는 방향: 자동이면 카메라 쪽, 슬라이더면 값 × 각도
-    _drv(rig, base + "rotation_euler", 2,
-         "(-(%s) * abs(%s)) if au > 0.5 else (-clamp(ms * %.1f, -1.0, 1.0)"
-         " * %.5f)" % (yaw, S, sgn, ang), V)
+    for i in range(3):
+        _drv(rig, base + "location", i,
+             "(%.6f if s > 0.0 else %.6f) * abs(s)" % (P[i], N[i]), W)
+        _drv(rig, base + "rotation_euler", i,
+             "(%.6f if s > 0.0 else %.6f) * abs(s)%s"
+             % (P[3 + i], N[3 + i], " + y" if i == 2 else ""), W)
+        _drv(rig, base + "scale", i,
+             "1.0 + ((%.6f if s > 0.0 else %.6f) - 1.0) * abs(s)"
+             % (P[6 + i], N[6 + i]), W)
     try:
         rig.update_tag()
     except Exception:
         pass
+
+
+def edit_side(rig, it):
+    """지금 '옆으로' 값이 가리키는 쪽 (본 +X쪽이면 True). ±1이 아니면 None."""
+    try:
+        v = float(rig.get(prop_side(it), 0.0)) * float(it.get("msp_sgn", 1.0))
+    except Exception:
+        return None
+    if abs(v) < 0.5:
+        return None
+    return v > 0
+
+
+def edit_save(s, it):
+    """주황 본으로 손본 자세를 지금 쪽의 '다 넘어갔을 때 자세'로 저장."""
+    rig = s.rig
+    pos = int(it.get("msp_edit", 0)) > 0
+    pm = rig.pose.bones[bone(it)]
+    v = side_pose(it, pos)
+    A = Matrix.LocRotScale(Vector(v[0:3]),
+                           __import__("mathutils").Euler(v[3:6], 'XYZ'),
+                           Vector(v[6:9]))
+    M = A @ pm.matrix_basis
+    loc, rot, scl = M.decompose()
+    e = rot.to_euler('XYZ', __import__("mathutils").Euler(v[3:6], 'XYZ'))
+    it["msp_P" if pos else "msp_N"] = [loc.x, loc.y, loc.z, e.x, e.y, e.z,
+                                       scl.x, scl.y, scl.z]
+    pm.matrix_basis = Matrix.Identity(4)
+    it["msp_edit"] = 0
+    refresh(s, it)
 
 
 def on_setting(self, context):
@@ -546,6 +618,74 @@ class FSKR_OT_mouth_side_mode(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class FSKR_OT_mouth_side_edit(bpy.types.Operator):
+    bl_idname = "fskr.mouth_side_edit"
+    bl_label = "옆 자리 편집"
+    bl_description = ("'옆으로'를 −1이나 +1에 두고 누르면, 주황 네모 본을 G·R·S로 "
+                      "옮기고 돌려서 그쪽 자리를 직접 잡을 수 있습니다. 다시 누르면 "
+                      "그 자리와 회전이 저장됩니다 (왼쪽·오른쪽 따로)")
+    bl_options = {'REGISTER', 'UNDO'}
+    uid: bpy.props.StringProperty()
+    mode: bpy.props.StringProperty(default="TOGGLE")
+
+    def execute(self, context):
+        s = context.scene.fskr
+        it = AT._find(s, self.uid)
+        rig = s.rig
+        if it is None or rig is None or not is_on(it):
+            return {'CANCELLED'}
+        if not has_new_bones(rig, it):
+            err = build(context, s, it)
+            if err:
+                self.report({'WARNING'}, err)
+                return {'CANCELLED'}
+        editing = int(it.get("msp_edit", 0)) != 0
+        pm = rig.pose.bones[bone(it)]
+        if self.mode == "RESET":
+            side = edit_side(rig, it)
+            if side is None:
+                self.report({'WARNING'}, _tr("'옆으로'를 −1이나 +1에 두고 누르세요"))
+                return {'CANCELLED'}
+            k = "msp_P" if side else "msp_N"
+            if k in it.keys():
+                del it[k]
+            pm.matrix_basis = Matrix.Identity(4)
+            it["msp_edit"] = 0
+            refresh(s, it)
+        elif self.mode == "CANCEL":
+            pm.matrix_basis = Matrix.Identity(4)
+            it["msp_edit"] = 0
+        elif editing:
+            edit_save(s, it)
+            self.report({'INFO'}, _tr("옆 자리를 저장했습니다"))
+        else:
+            if float(rig.get(prop_auto(it), 0.0)) > 0.5:
+                rig[prop_auto(it)] = 0.0          # 편집은 수동에서
+            side = edit_side(rig, it)
+            if side is None:
+                self.report({'WARNING'}, _tr("'옆으로'를 −1이나 +1에 두고 누르세요"))
+                return {'CANCELLED'}
+            sg = float(it.get("msp_sgn", 1.0))
+            rig[prop_side(it)] = (1.0 if side else -1.0) * sg
+            it["msp_edit"] = 1 if side else -1
+            # 주황 본을 골라 바로 G·R·S 할 수 있게
+            try:
+                from .core import _to_object_mode
+                if context.mode != 'POSE' or \
+                        context.view_layer.objects.active is not rig:
+                    _to_object_mode(context, rig)
+                    bpy.ops.object.mode_set(mode='POSE')
+                from . import mouth_gz as GZ
+                for pb in rig.pose.bones:
+                    GZ._sel_set(pb, pb.name == bone(it))
+                rig.data.bones.active = rig.data.bones[bone(it)]
+            except Exception as e:
+                print("FSKR mouth side edit select:", e)
+        rig.update_tag()
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
 def draw(col, s, it):
     """⑥ 입 탭: 입 따로 떼기 칸."""
     rig = s.rig
@@ -560,7 +700,23 @@ def draw(col, s, it):
         b.operator("fskr.mouth_split", text=_tr("입 따로 떼기"),
                    icon='ADD').uid = it.uid
         return
+    # 다시 합치기 / 다시 만들기 (맨 위에)
+    er = b.row(align=True)
+    op = er.operator("fskr.mouth_split", text=_tr("입 다시 합치기"),
+                     icon='UNLINKED')
+    op.uid, op.off = it.uid, True
+    er.operator("fskr.mouth_split", text=_tr("판 다시 만들기"),
+                icon='FILE_REFRESH').uid = it.uid
+    if not has_new_bones(rig, it):
+        w = b.column(align=True)
+        w.alert = True
+        w.label(text=_tr("새 버전입니다: '판 다시 만들기'를 한 번 눌러 주세요"),
+                icon='ERROR')
+        return
+    b.separator(factor=0.5)
+    editing = int(it.get("msp_edit", 0)) != 0
     r = b.row(align=True)
+    r.enabled = not editing
     auto = rig is not None and float(rig.get(prop_auto(it), 0.0)) > 0.5
     op = r.operator("fskr.mouth_side_mode", text=_tr("수동"), depress=not auto)
     op.uid, op.auto = it.uid, False
@@ -569,9 +725,36 @@ def draw(col, s, it):
     op.uid, op.auto = it.uid, True
     if rig is not None and prop_side(it) in rig.keys():
         sr = b.row(align=True)
-        sr.active = not auto
-        sr.prop(rig, '["%s"]' % prop_side(it),
+        sl = sr.row(align=True)
+        sl.active = not auto
+        sl.enabled = not editing
+        sl.prop(rig, '["%s"]' % prop_side(it),
                 text=_tr("옆으로 (− 화면 왼쪽 · + 오른쪽)"), slider=True)
+        op = sr.operator("fskr.mouth_side_edit", text="",
+                         icon='GREASEPENCIL', depress=editing)
+        op.uid, op.mode = it.uid, "TOGGLE"
+    if editing:
+        left = (int(it.get("msp_edit", 0)) > 0) != \
+            (float(it.get("msp_sgn", 1.0)) > 0)
+        eb = b.box().column(align=True)
+        eb.alert = True
+        eb.label(text=_tr("화면 왼쪽 자리 편집 중") if left
+                 else _tr("화면 오른쪽 자리 편집 중"), icon='GREASEPENCIL')
+        g = eb.column(align=True)
+        g.scale_y = 0.8
+        g.label(text=_tr("주황 네모 본을 G · R · S로 옮기고 돌린 뒤 저장하세요"))
+        rr = eb.row(align=True)
+        op = rr.operator("fskr.mouth_side_edit", text=_tr("저장"),
+                         icon='CHECKMARK')
+        op.uid, op.mode = it.uid, "TOGGLE"
+        op = rr.operator("fskr.mouth_side_edit", text=_tr("취소"), icon='X')
+        op.uid, op.mode = it.uid, "CANCEL"
+    else:
+        rs = b.row(align=True)
+        op = rs.operator("fskr.mouth_side_edit",
+                         text=_tr("지금 쪽을 기본 자리로 되돌리기"),
+                         icon='LOOP_BACK')
+        op.uid, op.mode = it.uid, "RESET"
     b.separator(factor=0.5)
     cr = b.row(align=True)
     cr.prop(it, "mside_cam", text=_tr("카메라"))
@@ -580,32 +763,14 @@ def draw(col, s, it):
     ar.active = auto
     ar.prop(it, "mside_a0", text=_tr("넘어가기 시작"))
     ar.prop(it, "mside_a1", text=_tr("다 넘어감"))
-    mr = b.row(align=True)
-    mr.active = not auto
-    mr.prop(it, "mside_ang", text=_tr("수동일 때 도는 각도"))
-    b.separator(factor=0.5)
     g = b.column(align=True)
     g.active = False
     g.scale_y = 0.8
-    g.label(text=_tr("다 넘어갔을 때 자리 (캔버스 폭의 %)"))
-    xr = b.row(align=True)
-    xr.prop(it, "mside_x", text=_tr("옆"))
-    xr.prop(it, "mside_y", text=_tr("앞뒤"))
-    xr.prop(it, "mside_z", text=_tr("위아래"))
-    b.separator(factor=0.5)
-    er = b.row(align=True)
-    er.operator("fskr.mouth_split", text=_tr("판 다시 만들기"),
-                icon='FILE_REFRESH').uid = it.uid
-    op = er.operator("fskr.mouth_split", text=_tr("다시 붙이기"), icon='X')
-    op.uid, op.off = it.uid, True
-    g = b.column(align=True)
-    g.active = False
-    g.scale_y = 0.8
-    g.label(text=_tr("주황 네모 본을 골라 G·R·S로 직접 손볼 수도 있습니다"))
+    g.label(text=_tr("연필: '옆으로'가 −1 / +1일 때의 자리를 직접 잡아 저장"))
 
 
 classes = (FSKR_OT_mouth_split, FSKR_OT_mouth_side_cam,
-           FSKR_OT_mouth_side_mode)
+           FSKR_OT_mouth_side_mode, FSKR_OT_mouth_side_edit)
 
 _T = (
     ("입 따로 떼기", "Split mouth off", "口を分離"),
@@ -637,6 +802,26 @@ _T = (
      "Could not find the mouth position on the canvas",
      "キャンバス上で口の位置が見つかりません"),
     ("지금 카메라로", "Use scene camera", "現在のカメラを使う"),
+    ("입 다시 합치기", "Merge mouth back", "口を顔に戻す"),
+    ("옆 자리 편집", "Edit side pose", "横の位置を編集"),
+    ("새 버전입니다: '판 다시 만들기'를 한 번 눌러 주세요",
+     "New version: press 'Rebuild plate' once",
+     "新バージョン: 「板を作り直す」を一度押してください"),
+    ("화면 왼쪽 자리 편집 중", "Editing the screen-left pose", "画面左の位置を編集中"),
+    ("화면 오른쪽 자리 편집 중", "Editing the screen-right pose",
+     "画面右の位置を編集中"),
+    ("주황 네모 본을 G · R · S로 옮기고 돌린 뒤 저장하세요",
+     "Move/rotate/scale the orange square bone (G · R · S), then save",
+     "オレンジの四角ボーンを G · R · S で動かして保存"),
+    ("저장", "Save", "保存"), ("취소", "Cancel", "キャンセル"),
+    ("지금 쪽을 기본 자리로 되돌리기", "Reset this side to default",
+     "この側を既定に戻す"),
+    ("연필: '옆으로'가 −1 / +1일 때의 자리를 직접 잡아 저장",
+     "Pencil: pose the plate at side −1 / +1 and store it",
+     "鉛筆: 横が −1 / +1 のときの位置を直接決めて保存"),
+    ("'옆으로'를 −1이나 +1에 두고 누르세요", "Set 'Side' to −1 or +1 first",
+     "「横へ」を −1 か +1 にしてから押してください"),
+    ("옆 자리를 저장했습니다", "Side pose saved", "横の位置を保存しました"),
     ("자동 / 수동", "Auto / manual", "自動 / 手動"),
 )
 for _k, _e, _j in _T:

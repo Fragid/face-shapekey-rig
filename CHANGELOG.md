@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.0.298
+
+### Added
+- Split mouth: pencil button next to the side slider. With the slider at
+  -1 or +1, pose the plate's controller bone (G/R/S) and save; location,
+  rotation and scale are stored per side (like a shape key) and used by both
+  the manual slider and auto mode. Cancel and per-side reset included.
+
+### Changed
+- "Merge mouth back" and "Rebuild plate" moved to the top of the box.
+- Side offset / angle number fields replaced by the pencil workflow.
+- Plates made with 1.0.297 need one rebuild (done automatically when the
+  pencil is pressed).
+
 ## v1.0.297
 
 ### Added
