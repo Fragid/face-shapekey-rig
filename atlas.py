@@ -2010,6 +2010,28 @@ class FSKR_AtlasItem(bpy.types.PropertyGroup):
         size=2, get=lambda self: _mex_get(self),
         set=lambda self, v: _mex_set(self, v))
     mex_pick: _mexpick_prop()
+    mex_sx: bpy.props.FloatProperty(
+        name="가로", default=100.0, min=5.0, max=400.0, subtype='PERCENTAGE',
+        precision=0, update=_mo_update,
+        description="추가 입의 가로 크기 (닫힘·A·I·U·E·O에는 영향 없음)")
+    mex_sy: bpy.props.FloatProperty(
+        name="세로", default=100.0, min=5.0, max=400.0, subtype='PERCENTAGE',
+        precision=0, update=_mo_update,
+        description="추가 입의 세로 크기 (닫힘·A·I·U·E·O에는 영향 없음)")
+    mex_px: bpy.props.FloatProperty(
+        name="좌우", default=0.0, min=-100.0, max=100.0, precision=1,
+        update=_mo_update,
+        description="추가 입을 옆으로 옮김 (칸 폭의 %, 추가 입에만)")
+    mex_py: bpy.props.FloatProperty(
+        name="상하", default=0.0, min=-100.0, max=100.0, precision=1,
+        update=_mo_update,
+        description="추가 입을 위아래로 옮김 (칸 높이의 %, 추가 입에만)")
+    mex_lock: bpy.props.BoolProperty(
+        name="가로세로 같이", default=True,
+        description="켜면 추가 입의 가로·세로 크기를 같이 바꿉니다")
+    mplace_open: bpy.props.BoolProperty(
+        name="입 전체 위치·크기", default=False,
+        description="닫힘·A·I·U·E·O·추가 입 전부에 먹는 입 전체의 위치와 크기")
     msnap: bpy.props.FloatProperty(
         name="앵커 스냅 임계값", default=0.0, min=0.0, soft_max=0.5,
         precision=3,

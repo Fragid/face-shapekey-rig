@@ -95,6 +95,15 @@ _T = [
     ("이 음량이면 다 벌림", "Fully open at this loudness",
      "この音量で全開", "达到此音量时完全张开"),
     ("입 세트 %d", "Mouth set %d", "口セット %d", "嘴型组 %d"),
+    ("추가 입 위치·크기", "Extra mouth position · size", "追加の口の位置・サイズ",
+     "附加嘴型的位置·大小"),
+    ("시트에서 고른 추가 입에만 먹습니다 · 닫힘·A·I·U·E·O는 각 칸의 톱니에서",
+     "Applies only to the extra mouth picked from the sheet · closed/A/I/U/E/O "
+     "use the gear on each slot",
+     "シートから選んだ追加の口だけに効きます · 閉じ・A·I·U·E·Oは各枠の歯車で",
+     "仅作用于从图集选择的附加嘴型 · 闭合·A·I·U·E·O 在各格的齿轮中调整"),
+    ("입 전체 위치·크기 (모든 입 공통)", "Whole mouth position · size (all mouths)",
+     "口全体の位置・サイズ（全ての口に共通）", "整个嘴的位置·大小（所有嘴型通用）"),
     ("추가 입 (시트에서 바로 고르기)", "Extra mouth (pick straight from the sheet)",
      "追加の口（シートから直接選ぶ）", "附加嘴型（直接从图集选择）"),
     ("추가 입 고르기", "Pick extra mouth", "追加の口を選ぶ", "选择附加嘴型"),
@@ -604,8 +613,16 @@ def group_name(it):
     return GROUP_PREFIX + it.uid
 
 
+def ex_place(it):
+    """추가 입 전용 배치 → (놓일 중심 x, y, 배율 역수 x, y)."""
+    sx = max(5.0, float(it.mex_sx))
+    sy = sx if it.mex_lock else max(5.0, float(it.mex_sy))
+    return (0.5 + float(it.mex_px) / 100.0, 0.5 + float(it.mex_py) / 100.0,
+            100.0 / sx, 100.0 / sy)
+
+
 def _sig(s, it):
-    return json.dumps([consts(it), keys(it), float(it.mthr),
+    return json.dumps([consts(it), keys(it), float(it.mthr), ex_place(it),
                        prop_set(it), [prop(it, k) for k in keys(it)[1:]],
                        s.rig.name if s.rig else ""])
 
@@ -619,7 +636,7 @@ def _topo(s, it, cs=None):
     ks = keys(it)
     same = [[[cs[si][k][lo:hi] == cs[0][k][lo:hi] for _f, lo, hi in _CF]
              for k in ks] for si in range(1, len(cs))]
-    return json.dumps([7, ks, len(cs), prop_set(it), prop_ex(it),
+    return json.dumps([8, ks, len(cs), prop_set(it), prop_ex(it),
                        int(it.cols), int(it.rows),
                        [prop(it, k) for k in ks[1:]],
                        s.rig.name if s.rig else "", same])
@@ -641,6 +658,15 @@ def _values_only(s, it, ng):
                 for i in range(3):
                     if abs(n.inputs[i].default_value - float(v[i])) > 1e-9:
                         n.inputs[i].default_value = float(v[i])
+    xp = ex_place(it)
+    for nm9, v9 in (("EX_bc", (xp[0], xp[1], 0.0)),
+                    ("EX_rt", (xp[2], xp[3], 1.0))):
+        n = N.get(nm9)
+        if n is None:
+            return False
+        for i in range(3):
+            if abs(n.inputs[i].default_value - v9[i]) > 1e-9:
+                n.inputs[i].default_value = v9[i]
     t = N.get("Threshold")
     if t is None:
         return False
@@ -880,8 +906,13 @@ def group_build(s, it):
     Lk.new(math('DIVIDE', ex_c, float(ncol)), ex_cmb.inputs[0])
     Lk.new(math('DIVIDE', math('MULTIPLY', ex_r, -1.0), float(nrow)),
            ex_cmb.inputs[1])
+    # 추가 입 전용 위치·크기 (닫힘·A·I·U·E·O에는 안 먹음)
+    xp = ex_place(it)
     ex_half = vec((0.5, 0.5, 0.0))
-    ex_one = vec((1.0, 1.0, 1.0))
+    ex_bc = vec((xp[0], xp[1], 0.0))
+    ex_bc.node.name = "EX_bc"
+    ex_one = vec((xp[2], xp[3], 1.0))
+    ex_one.node.name = "EX_rt"
 
     def exmix(sock, alt):
         return vmix(sock, alt, ex_on)
@@ -890,7 +921,7 @@ def group_build(s, it):
     if best is None:
         Lk.new(exmix(C["N"]["ofs"], ex_cmb.outputs[0]), go.inputs["Ofs"])
         Lk.new(exmix(C["N"]["sc"], ex_half), go.inputs["TopC"])
-        Lk.new(exmix(C["N"]["bc"], ex_half), go.inputs["BoxC"])
+        Lk.new(exmix(C["N"]["bc"], ex_bc), go.inputs["BoxC"])
         Lk.new(exmix(vmath('DIVIDE', C["N"]["ss"],
                            vmath('MAXIMUM', C["N"]["bs"],
                                  vec((1e-4, 1e-4, 1)))), ex_one),
@@ -908,7 +939,7 @@ def group_build(s, it):
                             vec((1e-4, 1e-4, 1.0))))
         Lk.new(exmix(f_ofs, ex_cmb.outputs[0]), go.inputs["Ofs"])
         Lk.new(exmix(f_sc, ex_half), go.inputs["TopC"])
-        Lk.new(exmix(f_bc, ex_half), go.inputs["BoxC"])
+        Lk.new(exmix(f_bc, ex_bc), go.inputs["BoxC"])
         Lk.new(exmix(ratio, ex_one), go.inputs["Ratio"])
     ng["fskr_sig"] = _sig(s, it)
     ng["fskr_topo"] = _topo(s, it, cs)
@@ -2044,6 +2075,25 @@ def draw_place(col, s, rig, it):
     P = EY._anim_props(ast, aL)
     if not all(p in rig.keys() for p in P[:5]):
         return
+    # ---- 추가 입 전용 (닫힘·A·I·U·E·O에는 안 먹음) ----
+    b = col.box().column(align=True)
+    hr = b.row(align=True)
+    hr.label(text=_tr("추가 입 위치·크기"), icon='OBJECT_ORIGIN')
+    r = b.row(align=True)
+    r.prop(it, "mex_px", text=_tr("좌우"))
+    r.prop(it, "mex_py", text=_tr("상하"))
+    r = b.row(align=True)
+    r.prop(it, "mex_sx", text=_tr("크기") if it.mex_lock else _tr("가로"))
+    if not it.mex_lock:
+        r.prop(it, "mex_sy", text=_tr("세로"))
+    r.prop(it, "mex_lock", text="",
+           icon='LINKED' if it.mex_lock else 'UNLINKED')
+    g = b.column(align=True)
+    g.active = False
+    g.scale_y = 0.8
+    g.label(text=_tr("시트에서 고른 추가 입에만 먹습니다 · 닫힘·A·I·U·E·O는 "
+                     "각 칸의 톱니에서"))
+    # ---- 입 전체 (모든 입 공통): 접어 둠 ----
     b = col.box().column(align=True)
     if place_lost(s, it) is not None:
         fr = b.row()
@@ -2051,7 +2101,11 @@ def draw_place(col, s, rig, it):
         fr.scale_y = 1.3
         fr.operator("fskr.mouth_place_fix", icon='LOOP_BACK').uid = it.uid
     hr = b.row(align=True)
-    hr.label(text=_tr("입 위치·크기"), icon='OBJECT_ORIGIN')
+    hr.prop(it, "mplace_open", text=_tr("입 전체 위치·크기 (모든 입 공통)"),
+            icon='TRIA_DOWN' if it.mplace_open else 'TRIA_RIGHT',
+            emboss=False)
+    if not it.mplace_open:
+        return
     op = hr.operator("fskr.eye_key", text="", icon='KEY_HLT')
     op.uid, op.lid, op.what = ast.uid, aL.lid, 'ANIM'
     r = b.row(align=True)

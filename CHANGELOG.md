@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.289
+
+### Changed
+- The position/size box under the mouth sliders now applies to the extra
+  mouth only (own offset and scale, up to 400%). The whole-mouth placement
+  that affects every mouth moved into a collapsed box below it.
+
 ## v1.0.288
 
 ### Fixed
