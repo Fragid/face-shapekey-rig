@@ -95,6 +95,20 @@ _T = [
     ("이 음량이면 다 벌림", "Fully open at this loudness",
      "この音量で全開", "达到此音量时完全张开"),
     ("입 세트 %d", "Mouth set %d", "口セット %d", "嘴型组 %d"),
+    ("입 위치·크기", "Mouth position · size", "口の位置・サイズ", "嘴的位置·大小"),
+    ("좌우", "Left/right", "左右", "左右"),
+    ("입을 원래 자리로 되돌리기", "Put the mouth back where it was",
+     "口を元の位置に戻す", "将嘴恢复到原位"),
+    ("입으로 바꾸면서 틀어진 위치와 크기를, 바꾸기 전 자리로 되돌립니다",
+     "Restores the position and size that shifted when the part was turned "
+     "into the mouth", "口に変えたときにずれた位置とサイズを元に戻します",
+     "恢复转换为嘴时偏移的位置和大小"),
+    ("상하", "Up/down", "上下", "上下"),
+    ("뷰포트에서 잡아서 옮기기 (Ctrl+T)", "Grab and move in the viewport (Ctrl+T)",
+     "ビューポートでつかんで動かす (Ctrl+T)", "在视口中抓取移动 (Ctrl+T)"),
+    ("입은 '입' 탭에서 조절합니다", "The mouth is adjusted in the 'Mouth' tab",
+     "口は「口」タブで調整します", "嘴在“嘴”选项卡中调整"),
+    ("'입' 탭 열기", "Open the 'Mouth' tab", "「口」タブを開く", "打开“嘴”选项卡"),
     ("⑥ 입 (슬라이더·립싱크)", "⑥ Mouth (sliders · lip sync)",
      "⑥ 口（スライダー・リップシンク）", "⑥ 嘴（滑块·口型同步）"),
     ("이 파츠를 입으로 쓰기", "Use this part as the mouth",
@@ -1195,6 +1209,67 @@ def part_candidates(s):
     return out
 
 
+def _bake_cell(rig, L, P, e, syb):
+    try:
+        rig[P["px"]] = float(rig.get(P["px"], 0.0)) + float(e.lpx)
+        rig[P["py"]] = float(rig.get(P["py"], 0.0)) + float(e.lpy)
+        rig[P["rot"]] = float(rig.get(P["rot"], 0.0)) + float(e.lrot)
+        rig[P["op"]] = float(rig.get(P["op"], 1.0)) * float(e.lop)
+        rig[P["sx"]] = float(rig.get(P["sx"], 1.0)) * float(e.lkx)
+        if abs(float(e.lkx) - float(e.lky)) > 1e-6:
+            L.scale_lock = False
+        rig[P["sy"]] = syb * float(e.lky)
+        rig.update_tag()
+    except Exception as ex:
+        print("FSKR mouth bake:", ex)
+
+
+def place_lost(s, it):
+    """1.0.269로 바꾼 입: 칸 보정이 빠져 자리가 틀어진 경우 (st, L, 칸 항목)."""
+    from . import eye as EY
+    if it.get("mbake") or not len(it.msets):
+        return None
+    ml = EY.mouth_layers(s, it)
+    if not ml:
+        return None
+    st, L = ml[0][0], ml[0][1]
+    n = slot(it.msets[0], 'N')
+    if n is None or n.cell[0] < 0:
+        return None
+    e = EY._px_entry(L, int(n.cell[0]), int(n.cell[1]))
+    if e is None:
+        return None
+    if abs(e.lpx) + abs(e.lpy) + abs(e.lrot) + abs(e.lkx - 1) + \
+            abs(e.lky - 1) + abs(e.lop - 1) < 1e-6:
+        return None
+    return st, L, e
+
+
+class FSKR_OT_mouth_place_fix(bpy.types.Operator):
+    bl_idname = "fskr.mouth_place_fix"
+    bl_label = "입을 원래 자리로 되돌리기"
+    bl_description = ("입으로 바꾸면서 틀어진 위치와 크기를, 바꾸기 전 "
+                      "자리로 되돌립니다")
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        from . import eye as EY
+        s = context.scene.fskr
+        it = next((a for a in s.atlases if a.uid == self.uid), None)
+        hit = place_lost(s, it) if it is not None else None
+        if hit is None or s.rig is None:
+            return {'CANCELLED'}
+        st, L, e = hit
+        ast, aL = EY._anim_source(s, st, L)
+        P = dict(zip(EY.ANIM_KEYS, EY._anim_props(ast, aL)))
+        _bake_cell(s.rig, L, P, e, EY._cx_syb(s.rig, L, P))
+        it["mbake"] = 1
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
 def _to_mouth(context, s, st, L):
     """일반 파츠 → 입 파츠 (지금 보이는 칸이 닫힌 입이 됨)."""
     from . import eye as EY
@@ -1209,9 +1284,23 @@ def _to_mouth(context, s, st, L):
         idx = int(EY.part_cell_now(rig, st, L))
     except Exception:
         idx = 0
+    # 이 칸에만 걸려 있던 배치 보정(위치·크기·회전·불투명도)을 공통 값에
+    # 합쳐 둠: 입은 칸별 보정을 안 쓰므로, 안 합치면 입이 다른 자리로 감
+    e = None
+    P = None
+    try:
+        x = EY.cell_table(s, st, L)
+        if x is not None:
+            e, P = x.entry(*x.cur), dict(x.P)
+    except Exception as ex:
+        print("FSKR mouth bake:", ex)
+    syb = EY._cx_syb(rig, L, P) if P else 1.0
     it = FU._mouth_atlas_for(context, s, st, sh, idx)
     L["atlas"] = it.uid
     L["kind"] = 1
+    if e is not None:
+        _bake_cell(rig, L, P, e, syb)
+    it["mbake"] = 1
     ensure_sets(it, base=(idx // max(1, int(it.cols)),
                           idx % max(1, int(it.cols))))
     measure(it)
@@ -1363,6 +1452,42 @@ def draw_start(layout, context, s, first):
     g.label(text=_tr("칸마다 입 모양이 하나씩 그려진 이미지 한 장이면 됩니다"))
 
 
+def draw_place(col, s, rig, it):
+    """⑥ 입 위치·크기 (모든 입 모양 공통, 키 가능)."""
+    from . import eye as EY
+    ml = EY.mouth_layers(s, it)
+    if not ml or rig is None:
+        return
+    st, L = ml[0][0], ml[0][1]
+    ast, aL = EY._anim_source(s, st, L)
+    P = EY._anim_props(ast, aL)
+    if not all(p in rig.keys() for p in P[:5]):
+        return
+    b = col.box().column(align=True)
+    if place_lost(s, it) is not None:
+        fr = b.row()
+        fr.alert = True
+        fr.scale_y = 1.3
+        fr.operator("fskr.mouth_place_fix", icon='LOOP_BACK').uid = it.uid
+    hr = b.row(align=True)
+    hr.label(text=_tr("입 위치·크기"), icon='OBJECT_ORIGIN')
+    op = hr.operator("fskr.eye_key", text="", icon='KEY_HLT')
+    op.uid, op.lid, op.what = ast.uid, aL.lid, 'ANIM'
+    r = b.row(align=True)
+    r.prop(rig, '["%s"]' % P[1], text=_tr("좌우"))
+    r.prop(rig, '["%s"]' % P[2], text=_tr("상하"))
+    r = b.row(align=True)
+    r.prop(rig, '["%s"]' % P[3], text=_tr("크기") if L.scale_lock
+           else _tr("가로"))
+    if not L.scale_lock:
+        r.prop(rig, '["%s"]' % P[4], text=_tr("세로"))
+    r.prop(L, "scale_lock", text="",
+           icon='LINKED' if L.scale_lock else 'UNLINKED')
+    op = b.operator("fskr.part_transform", icon='FULLSCREEN_ENTER',
+                    text=_tr("뷰포트에서 잡아서 옮기기 (Ctrl+T)"))
+    op.uid, op.lid = st.uid, L.lid
+
+
 def draw(col, context, s, rig, it, has_icons):
     if not len(it.msets) or it.mver < 1:
         r = col.row()
@@ -1389,6 +1514,7 @@ def draw(col, context, s, rig, it, has_icons):
     g.scale_y = 0.8
     g.label(text=_tr("값이 가장 큰 입의 그림을, 슬라이더대로 섞은 크기로 "
                      "늘이거나 줄여서 보여 줍니다"))
+    draw_place(col, s, rig, it)
     # ---- 세트 ----
     for si, ms in enumerate(it.msets):
         b = col.box().column(align=True)
@@ -1483,7 +1609,7 @@ def draw_mini(b, rig, it):
 
 
 mouth_classes = (
-    FSKR_OT_mouth_from_part, FSKR_OT_mouth_create,
+    FSKR_OT_mouth_from_part, FSKR_OT_mouth_create, FSKR_OT_mouth_place_fix,
     FSKR_OT_mouth_setup, FSKR_OT_mouth_set_add, FSKR_OT_mouth_set_remove,
     FSKR_OT_mouth_set_use, FSKR_OT_mouth_extra_add,
     FSKR_OT_mouth_extra_remove, FSKR_OT_mouth_key, FSKR_OT_mouth_measure,

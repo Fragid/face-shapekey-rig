@@ -2876,6 +2876,17 @@ class FSKR_PT_f4_layers(_SpritePanel, bpy.types.Panel):
         if getattr(L, "kind", 'PART') == 'FOLDER':
             self._draw_folder(col, s, st, L, rig)
             return
+        ait9 = EY._layer_atlas(s, L) if L.kind == 'MOUTH' else None
+        if ait9 is not None and AT.is_morph(ait9):
+            # 입은 ⑥ '입' 탭에서만 다룸 (여기서 건드리면 두 군데가 엇갈림)
+            from . import mouth as MO
+            nb = col.box().column(align=True)
+            nb.label(text=MO._tr("입은 '입' 탭에서 조절합니다"), icon='INFO')
+            rr = nb.row()
+            rr.scale_y = 1.3
+            rr.prop_enum(s, "sprite_tab", 'MOUTH',
+                         text=MO._tr("'입' 탭 열기"), icon='FORWARD')
+            return
         draw_part_props(col, context, s, st, L, rig)
         # 겹치기
         b = col.box().column()

@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.0.270
+
+### Fixed
+- Turning an existing part into the mouth moved and resized it: the
+  per-cell placement of the shown cell was dropped. It is now folded into
+  the mouth's placement, and files converted with 1.0.269 get a
+  "Put the mouth back where it was" button.
+
+### Changed
+- ⑥ Mouth tab: new "Mouth position · size" box (left/right, up/down, size,
+  grab in viewport).
+- ④ Parts tab no longer shows editing controls for the mouth part; it
+  points to the Mouth tab instead.
+
 ## v1.0.269
 
 ### Changed
