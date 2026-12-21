@@ -1264,6 +1264,9 @@ def _sync_one(scene, s, rig, it, from_frame=False):
             cur = _clamp(_get_val(rig, prop), d["n"])
         ax9 = 0 if d["kind"] == "vow" else 1
         lv = _loc_level(m, d, b.location[ax9])
+        if d["kind"] == "vow":
+            _sync_vow(rig, it, m, d, b, lv_last, from_frame, prop, cur, lv)
+            continue
         if lv != cur:
             if not from_frame and d["h"] in lv_last and lv != lv_last[d["h"]]:
                 rig[prop] = lv
@@ -1279,6 +1282,26 @@ def _sync_one(scene, s, rig, it, from_frame=False):
             else:
                 b.location[ax9] = _level_loc(m, d, cur)
         lv_last[d["h"]] = cur
+
+
+def _sync_vow(rig, it, m, d, b, last, from_frame, prop, cur, raw):
+    """가로 슬라이더: 값이 밖에서 바뀌면 손잡이를 옮기고, 손잡이를 끌면 값을 씀
+    (앵커 스냅 반영). raw = 손잡이 위치 그대로의 값."""
+    from .mouth import sld_snap
+    h = d["h"]
+    rk = h + "#r"
+    if from_frame or rk not in last or last.get(h) != cur:
+        if raw != cur:                       # 값이 기준
+            b.location[0] = _level_loc(m, d, cur)
+            raw = cur
+    elif last[rk] != raw:                    # 사용자가 끎
+        lv = round(sld_snap(raw, float(getattr(it, "msnap", 0.0))), 4)
+        if lv != cur:
+            rig[prop] = lv
+            _live_touch(rig, it, {h.rsplit("_v", 1)[-1]: float(lv)}, [prop])
+            cur = lv
+    last[h] = cur
+    last[rk] = raw
 
 
 _LIVE = {}          # uid -> {"t": 마지막으로 끈 시각, "props": 바뀐 프로퍼티}
@@ -1358,7 +1381,10 @@ def _sync_pad(rig, it, m, d, b, last, from_frame, key):
     elif prev[0] != loc:
         # 사용자가 손잡이를 끎 → 값 기록. 끄는 동안은 셰이더 값만 바로 바꾸고,
         # 리그 갱신과 키 넣기는 손을 멈춘 뒤 한 번만 (_live_tick)
-        ws = pad_weights(d["slots"], loc[0] / pmx, loc[1] / pmx)
+        from .mouth import pad_snap
+        su, sv = pad_snap(loc[0] / pmx, loc[1] / pmx,
+                          float(getattr(it, "msnap", 0.0)))
+        ws = pad_weights(d["slots"], su, sv)
         for k, p in props.items():
             w = float(ws.get(k, 0.0))
             rig[p] = w

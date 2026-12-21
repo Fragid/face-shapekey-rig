@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.280
+
+### Added
+- Anchor snap threshold for the sprite mouth pad and sliders, same rule as
+  the driver-mode 2D pad: within the radius the handle position and value
+  lock to the anchor (pad: center, edge midpoints, corners; slider: start,
+  middle, end). Applies to G, gizmo drag and direct bone moves.
+
+### Fixed
+- Slider values set from the panel or by keys are no longer overwritten
+  when the handle is repositioned.
+
 ## v1.0.279
 
 ### Added

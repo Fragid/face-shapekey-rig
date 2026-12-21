@@ -62,6 +62,7 @@ def elements(s, rig):
                         "f": h + "_frame", "slots": d.get("slots") or {},
                         "props": d.get("props") or {},
                         "prop": d.get("prop") or "",
+                        "snap": float(getattr(it, "msnap", 0.0)),
                         "pm": float(m.get("pm", AV._PADM)),
                         "vh": float(m.get("vh", AV._VOW_H))})
     return out
@@ -102,15 +103,23 @@ def local_from_ray(rig, el, origin, direction):
 
 
 def uv_clamp(el, x, y, snap=False):
+    """snap = Ctrl (무조건 가장 가까운 앵커). 평소에는 '앵커 스냅 임계값'
+    반경 안에서만 앵커에 붙는다."""
+    from .mouth import pad_snap, sld_snap
+    r = float(el.get("snap", 0.0))
     if el["kind"] == "pad":
         u = max(-1.0, min(1.0, x / el["pm"]))
         v = max(-1.0, min(1.0, y / el["pm"]))
         if snap:
             u, v = float(round(u)), float(round(v))
+        else:
+            u, v = pad_snap(u, v, r)
         return u, v
     u = max(0.0, min(1.0, x / el["vh"]))
     if snap:
         u = round(u * 4.0) / 4.0
+    else:
+        u = sld_snap(u, r)
     return u, 0.0
 
 
@@ -199,6 +208,7 @@ def commit(s, rig, el, uv):
         rig[p] = u
         b.location[0] = x
         lv[el["h"]] = u
+        lv[el["h"] + "#r"] = u
         touched = {p}
     AV._LIVE[it.uid] = {"t": 0.0, "props": touched}
     AV._live_end(it.uid)      # 자동 키 + 리그 갱신 한 번 + 임시 값 끔

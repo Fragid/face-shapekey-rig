@@ -1953,6 +1953,12 @@ class FSKR_MouthExtra(bpy.types.PropertyGroup):
 class FSKR_AtlasItem(bpy.types.PropertyGroup):
     msets: bpy.props.CollectionProperty(type=FSKR_MouthSet)
     mextras: bpy.props.CollectionProperty(type=FSKR_MouthExtra)
+    msnap: bpy.props.FloatProperty(
+        name="앵커 스냅 임계값", default=0.0, min=0.0, soft_max=0.5,
+        precision=3,
+        description="뷰포트 입 패드/슬라이더의 손잡이가 앵커(가운데·변 중앙·"
+                    "모서리, 슬라이더는 시작·중간·끝) 반경 안이면 위치와 값이 "
+                    "앵커에 고정됩니다. 이동 범위 대비 비율 (0 = 끄기)")
     mthr: bpy.props.FloatProperty(
         name="입 열림 시작", default=0.15, min=0.01, max=0.9,
         subtype='FACTOR', update=_mo_update,

@@ -1358,6 +1358,32 @@ def _pad_deg(u, v):
     return (q * 45.0) % 360.0
 
 
+def pad_snap(u, v, r):
+    """앵커 스냅 (드라이버 방식 패드와 같은 규칙): 가운데·변 중앙·모서리
+    9곳 중 반경 r(이동 범위 대비) 안의 가장 가까운 곳으로 고정."""
+    if r <= 0.0:
+        return u, v
+    best, bd = None, r
+    for ax in (-1.0, 0.0, 1.0):
+        for ay in (-1.0, 0.0, 1.0):
+            d = ((u - ax) ** 2 + (v - ay) ** 2) ** 0.5
+            if d < bd:
+                bd, best = d, (ax, ay)
+    return best if best is not None else (u, v)
+
+
+def sld_snap(t, r):
+    """슬라이더 앵커 스냅: 시작·중간·끝 (반경은 드라이버 방식처럼 범위의 절반 기준)."""
+    if r <= 0.0:
+        return t
+    best, bd = t, r * 0.5
+    for a in (0.0, 0.5, 1.0):
+        d = abs(t - a)
+        if d < bd:
+            bd, best = d, a
+    return best
+
+
 def pad_weights(pm, u, v):
     """손잡이 위치(-1~1) → {입 키: 값}. 가운데서 멀수록 크게, 방향은
     가까운 두 칸 사이를 섞는다."""
@@ -1936,6 +1962,7 @@ def draw(col, context, s, rig, it, has_icons):
     vb.label(text=_tr("뷰포트 입 패드"), icon='ARMATURE_DATA')
     from .atlas_vp import vp_draw
     vp_draw(vb, rig, it)
+    vb.prop(it, "msnap", text=_tr("앵커 스냅 임계값"))
     draw_pad_map(vb, it)
 
 
