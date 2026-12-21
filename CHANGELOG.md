@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.294
+
+### Removed
+- Viewport "closed height" slider (confusing next to the Open slider). The
+  setting stays in the panel, per extra mouth.
+
 ## v1.0.293
 
 ### Added

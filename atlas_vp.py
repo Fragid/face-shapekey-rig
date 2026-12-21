@@ -157,9 +157,6 @@ def _sliders_morph(it):
                     "ticks": [_tr("다묾"), _tr("다 벌림")],
                     "props": {k: MO.prop(it, k) for k in MO.keys(it)[1:]}})
     if ok:      # 지금 고른 추가 입의 '다문 높이'와 '고정할 곳'
-        out.append({"kind": "tw", "h": b + "_twC", "f": b + "_twC_frame",
-                    "s": b + "_twC_sel", "n": 2, "tw": 6,
-                    "name": _tr("다문 높이")})
         out.append({"kind": "tw", "h": b + "_twA", "f": b + "_twA_frame",
                     "s": b + "_twA_sel", "n": 2, "tw": 7,
                     "name": _tr("고정"),
@@ -242,7 +239,7 @@ def _meta(rig, it):
 def vp_stale(rig, it):
     m = _meta(rig, it)
     return m is not None and (m.get("sig") != _sig(it)
-                              or int(m.get("fv", 0) or 0) < 9)
+                              or int(m.get("fv", 0) or 0) < 10)
 
 
 def _geom(it):
@@ -1026,7 +1023,7 @@ def vp_build(context, s, it):
     fb["fskr_fixed"] = 1
     meta = {"cols": cols, "rows": rows, "cw": cw, "ch": ch,
             "step": step, "sig": _sig(it), "uid": it.uid, "foot": foot,
-            "fv": 9,
+            "fv": 10,
             "xr": max([x + 0.06 for d, (x, _y) in zip(sls, spos)
                        if d["kind"] == "talk"] or [0.0]),
             "ls": _LIST_STEP, "vh": _VOW_H, "pp": _POSM, "th": _TW_H,
