@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.299
+
+### Fixed
+- Split mouth: after "Merge mouth back", the "Split mouth off" button did
+  nothing because it inherited the last-used `off` operator setting. The
+  buttons now set it explicitly and the properties are SKIP_SAVE.
+
 ## v1.0.298
 
 ### Added

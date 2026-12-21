@@ -558,7 +558,8 @@ class FSKR_OT_mouth_split(bpy.types.Operator):
                       "있습니다")
     bl_options = {'REGISTER', 'UNDO'}
     uid: bpy.props.StringProperty()
-    off: bpy.props.BoolProperty(default=False)
+    # SKIP_SAVE: 버튼이 값을 안 주면 지난번 값이 아니라 기본값으로
+    off: bpy.props.BoolProperty(default=False, options={'SKIP_SAVE'})
 
     def execute(self, context):
         s = context.scene.fskr
@@ -598,7 +599,7 @@ class FSKR_OT_mouth_side_mode(bpy.types.Operator):
                       "(자동 키가 켜져 있으면 키가 찍힙니다)")
     bl_options = {'REGISTER', 'UNDO'}
     uid: bpy.props.StringProperty()
-    auto: bpy.props.BoolProperty(default=False)
+    auto: bpy.props.BoolProperty(default=False, options={'SKIP_SAVE'})
 
     def execute(self, context):
         s = context.scene.fskr
@@ -626,7 +627,7 @@ class FSKR_OT_mouth_side_edit(bpy.types.Operator):
                       "그 자리와 회전이 저장됩니다 (왼쪽·오른쪽 따로)")
     bl_options = {'REGISTER', 'UNDO'}
     uid: bpy.props.StringProperty()
-    mode: bpy.props.StringProperty(default="TOGGLE")
+    mode: bpy.props.StringProperty(default="TOGGLE", options={'SKIP_SAVE'})
 
     def execute(self, context):
         s = context.scene.fskr
@@ -697,16 +698,18 @@ def draw(col, s, it):
         g.active = False
         g.scale_y = 0.8
         g.label(text=_tr("입만 평평한 판으로 떼어, 옆을 볼 때 볼 쪽으로 옮깁니다"))
-        b.operator("fskr.mouth_split", text=_tr("입 따로 떼기"),
-                   icon='ADD').uid = it.uid
+        op = b.operator("fskr.mouth_split", text=_tr("입 따로 떼기"),
+                        icon='ADD')
+        op.uid, op.off = it.uid, False
         return
     # 다시 합치기 / 다시 만들기 (맨 위에)
     er = b.row(align=True)
     op = er.operator("fskr.mouth_split", text=_tr("입 다시 합치기"),
                      icon='UNLINKED')
     op.uid, op.off = it.uid, True
-    er.operator("fskr.mouth_split", text=_tr("판 다시 만들기"),
-                icon='FILE_REFRESH').uid = it.uid
+    op = er.operator("fskr.mouth_split", text=_tr("판 다시 만들기"),
+                     icon='FILE_REFRESH')
+    op.uid, op.off = it.uid, False
     if not has_new_bones(rig, it):
         w = b.column(align=True)
         w.alert = True
