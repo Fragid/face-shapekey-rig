@@ -238,6 +238,13 @@ def register():
         # 배치 모드에서 G = 이동 (Ctrl=스냅, 조건 밖에서는 일반 G로 통과)
         kmi = km.keymap_items.new("fskr.snap_move", 'G', 'PRESS')
         addon_keymaps.append((km, kmi))
+        # 입 패드/슬라이더 손잡이를 고르고 G = 캐릭터를 다시 계산하지 않는 이동
+        # (그 손잡이가 아니면 일반 G로 통과)
+        try:
+            kmi = km.keymap_items.new("fskr.mouth_grab", 'G', 'PRESS')
+            addon_keymaps.append((km, kmi))
+        except Exception as e:
+            print("FSKR mouth grab keymap:", e)
         # Alt+G/R/S: 몸 본과 함께 선택된 페이스 컨트롤러는 보호
         for ck, cw in (('G', 'LOC'), ('R', 'ROT'), ('S', 'SCALE')):
             kmi = km.keymap_items.new("fskr.pose_clear_guard", ck, 'PRESS',

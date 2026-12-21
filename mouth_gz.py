@@ -132,6 +132,34 @@ def live(s, rig, el, uv):
     return MO.live_set(rig, it, values(el, uv))
 
 
+def _sel_get(pb):
+    """본 선택 여부 (Blender 5: 포즈 본 쪽, 그 전: 본 쪽)."""
+    if hasattr(pb, "select"):
+        return bool(pb.select)
+    return bool(pb.bone.select)
+
+
+def _sel_set(pb, v):
+    if hasattr(pb, "select"):
+        pb.select = v
+    else:
+        pb.bone.select = v
+
+
+def select_handle(rig, name):
+    """손잡이 본 하나만 선택 (활성)."""
+    try:
+        for pb in rig.pose.bones:
+            if pb.name != name and _sel_get(pb):
+                _sel_set(pb, False)
+        pb = rig.pose.bones.get(name)
+        if pb is not None:
+            _sel_set(pb, True)
+            rig.data.bones.active = pb.bone
+    except Exception as e:
+        print("FSKR mouth select:", e)
+
+
 def cancel(s, el):
     from . import atlas as AT
     from . import mouth as MO
@@ -178,13 +206,170 @@ def commit(s, rig, el, uv):
 
 
 # ------------------------------------------------------------------
+# G 키: 손잡이를 고르고 G → 마우스를 따라 움직임 (본은 안 옮김)
+# ------------------------------------------------------------------
+
+_OVERRIDE = {}      # 손잡이 본 이름 -> 끄는 중인 위치 (uv): 고리를 여기 그림
+
+
+def _draw_ring(rig_name, el, opself):
+    """끄는 중인 손잡이 자리의 고리 (기즈모 표시가 꺼져 있어도 보이게)."""
+    try:
+        import gpu
+        from gpu_extras.batch import batch_for_shader
+        rig = bpy.data.objects.get(rig_name)
+        uv = _OVERRIDE.get(el["h"])
+        if rig is None or uv is None:
+            return
+        M = handle_matrix(rig, el, uv)
+        n = 32
+        pts = []
+        for i in range(n):
+            a0, a1 = 2 * pi * i / n, 2 * pi * (i + 1) / n
+            pts.append(M @ Vector((_R * cos(a0), _R * sin(a0), 0.0)))
+            pts.append(M @ Vector((_R * cos(a1), _R * sin(a1), 0.0)))
+        sh = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
+        bt = batch_for_shader(sh, 'LINES', {"pos": pts})
+        gpu.state.blend_set('ALPHA')
+        gpu.state.depth_test_set('NONE')
+        sh.bind()
+        vp = gpu.state.viewport_get()
+        sh.uniform_float("viewportSize", (vp[2], vp[3]))
+        sh.uniform_float("lineWidth", 3.0)
+        sh.uniform_float("color", (1.0, 1.0, 1.0, 1.0))
+        bt.draw(sh)
+        gpu.state.blend_set('NONE')
+    except Exception as e:
+        print("FSKR mouth grab draw:", e)
+
+
+def grab_element(s, rig, bone_name):
+    """이 본이 입 패드/슬라이더 손잡이면 그 정보."""
+    if not bone_name or not bone_name.startswith("FP_spr_"):
+        return None
+    return next((e for e in elements(s, rig) if e["h"] == bone_name), None)
+
+
+class FSKR_OT_mouth_grab(bpy.types.Operator):
+    bl_idname = "fskr.mouth_grab"
+    bl_label = "입 손잡이 이동"
+    bl_description = ("입 패드/슬라이더 손잡이를 고르고 G: 마우스를 따라 "
+                      "움직입니다. 끄는 동안 캐릭터를 다시 계산하지 않아 "
+                      "끊기지 않습니다. 클릭/Enter = 확정, 우클릭/Esc = 취소, "
+                      "Ctrl = 자리에 붙이기")
+    bl_options = {'REGISTER', 'UNDO', 'BLOCKING'}
+
+    @classmethod
+    def poll(cls, context):
+        try:
+            return (context.scene.fskr.rig is not None
+                    and context.area is not None
+                    and context.area.type == 'VIEW_3D')
+        except Exception:
+            return False
+
+    def _ray(self, context, event):
+        from bpy_extras import view3d_utils as V
+        co = (event.mouse_x - self.region.x, event.mouse_y - self.region.y)
+        return (V.region_2d_to_origin_3d(self.region, self.rv3d, co),
+                V.region_2d_to_vector_3d(self.region, self.rv3d, co))
+
+    def _end(self, context):
+        _OVERRIDE.pop(self.el["h"], None)
+        if getattr(self, "_dh", None) is not None:
+            try:
+                bpy.types.SpaceView3D.draw_handler_remove(self._dh, 'WINDOW')
+            except Exception:
+                pass
+            self._dh = None
+        try:
+            context.area.header_text_set(None)
+            context.area.tag_redraw()
+        except Exception:
+            pass
+
+    def invoke(self, context, event):
+        try:
+            s = context.scene.fskr
+            rig = s.rig
+            if context.mode != 'POSE' or getattr(s, "arrange", False):
+                return {'PASS_THROUGH'}          # 조건이 아니면 일반 G로
+            ab = context.active_pose_bone
+            if ab is None or ab.id_data is not rig or not _sel_get(ab):
+                return {'PASS_THROUGH'}
+            el = grab_element(s, rig, ab.name)
+            if el is None:
+                return {'PASS_THROUGH'}
+            area = context.area
+            self.region = next((r for r in area.regions
+                                if r.type == 'WINDOW'), None)
+            self.rv3d = area.spaces.active.region_3d
+            if self.region is None or self.rv3d is None:
+                return {'PASS_THROUGH'}
+            self.el = el
+            self.uv = uv_now(rig, el)
+            x, y = uv_local(el, self.uv)
+            o, d = self._ray(context, event)
+            p = local_from_ray(rig, el, o, d)
+            if p is None:
+                return {'PASS_THROUGH'}
+            self.off = (x - p[0], y - p[1])
+            _OVERRIDE[el["h"]] = self.uv
+            self._dh = bpy.types.SpaceView3D.draw_handler_add(
+                _draw_ring, (rig.name, el, None), 'WINDOW', 'POST_VIEW')
+            context.window_manager.modal_handler_add(self)
+            return {'RUNNING_MODAL'}
+        except Exception as e:
+            print("FSKR mouth grab:", e)
+            return {'PASS_THROUGH'}
+
+    def modal(self, context, event):
+        s = context.scene.fskr
+        rig = s.rig
+        try:
+            if event.type in {'RIGHTMOUSE', 'ESC'}:
+                cancel(s, self.el)
+                self._end(context)
+                return {'CANCELLED'}
+            if event.type in {'LEFTMOUSE', 'RET', 'NUMPAD_ENTER'} and \
+                    event.value == 'PRESS':
+                self._end(context)
+                commit(s, rig, self.el, self.uv)
+                return {'FINISHED'}
+            if event.type in {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE',
+                              'LEFT_CTRL', 'RIGHT_CTRL'}:
+                o, d = self._ray(context, event)
+                p = local_from_ray(rig, self.el, o, d)
+                if p is not None:
+                    self.uv = uv_clamp(self.el, p[0] + self.off[0],
+                                       p[1] + self.off[1], event.ctrl)
+                    _OVERRIDE[self.el["h"]] = self.uv
+                    live(s, rig, self.el, self.uv)
+                    ws = values(self.el, self.uv)
+                    context.area.header_text_set("  ".join(
+                        "%s %.2f" % (k, v) for k, v in ws.items() if v > 0.004)
+                        or "0")
+                    context.area.tag_redraw()
+        except Exception as e:
+            print("FSKR mouth grab modal:", e)
+            try:
+                cancel(s, self.el)
+                self._end(context)
+            except Exception:
+                pass
+            return {'CANCELLED'}
+        return {'RUNNING_MODAL'}
+
+
+# ------------------------------------------------------------------
 # 기즈모
 # ------------------------------------------------------------------
 
 class FSKR_GT_mouth_handle(bpy.types.Gizmo):
     bl_idname = "FSKR_GT_mouth_handle"
 
-    __slots__ = ("el", "uv", "off", "shape_ring", "shape_hit", "drag")
+    __slots__ = ("el", "uv", "off", "shape_ring", "shape_hit", "drag",
+                 "moved", "m0")
 
     def setup(self):
         self.shape_ring = self.new_custom_shape('TRIS', _disc(_R * 0.62, _R))
@@ -193,6 +378,8 @@ class FSKR_GT_mouth_handle(bpy.types.Gizmo):
         self.uv = (0.0, 0.0)
         self.off = (0.0, 0.0)
         self.drag = False
+        self.moved = False
+        self.m0 = (0, 0)
 
     def draw(self, context):
         self.draw_custom_shape(self.shape_ring)
@@ -219,6 +406,8 @@ class FSKR_GT_mouth_handle(bpy.types.Gizmo):
             p = local_from_ray(rig, self.el, o, d)
             self.off = (x - p[0], y - p[1]) if p is not None else (0.0, 0.0)
             self.drag = True
+            self.moved = False
+            self.m0 = (event.mouse_x, event.mouse_y)
         except Exception as e:
             print("FSKR mouth gizmo invoke:", e)
             return {'CANCELLED'}
@@ -228,6 +417,12 @@ class FSKR_GT_mouth_handle(bpy.types.Gizmo):
         try:
             s = context.scene.fskr
             rig = s.rig
+            if not self.moved:
+                # 살짝 누르기만 한 건 "선택"으로 침 (그 뒤 G로 옮길 수 있게)
+                if abs(event.mouse_x - self.m0[0]) + \
+                        abs(event.mouse_y - self.m0[1]) < 4:
+                    return {'RUNNING_MODAL'}
+                self.moved = True
             o, d = self._ray(context, event)
             p = local_from_ray(rig, self.el, o, d)
             if p is not None:
@@ -248,6 +443,9 @@ class FSKR_GT_mouth_handle(bpy.types.Gizmo):
             if cancel_ or rig is None or self.el is None:
                 if self.el is not None:
                     cancel(s, self.el)
+                return
+            if not getattr(self, "moved", False):
+                select_handle(rig, self.el["h"])     # 클릭 = 손잡이 선택
                 return
             commit(s, rig, self.el, self.uv)
             try:
@@ -317,6 +515,11 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
                 if gz.drag:
                     continue
                 gz.el = el
+                ov = _OVERRIDE.get(el["h"])
+                if ov is not None:            # G로 끄는 중: 고리가 따라감
+                    gz.hide = False
+                    gz.matrix_basis = handle_matrix(rig, el, ov)
+                    continue
                 hb = rig.pose.bones[el["h"]]
                 # 패널을 숨겼거나(토글) 배치 모드면 기즈모도 숨김
                 small = (rig.matrix_world @ hb.matrix).to_scale().x < 1e-5
@@ -331,7 +534,7 @@ _REG = []
 
 
 def register():
-    for cls in (FSKR_GT_mouth_handle, FSKR_GGT_mouth):
+    for cls in (FSKR_OT_mouth_grab, FSKR_GT_mouth_handle, FSKR_GGT_mouth):
         try:
             bpy.utils.register_class(cls)
             _REG.append(cls)

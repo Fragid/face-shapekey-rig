@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.279
+
+### Added
+- Select a mouth pad / slider handle and press G: the handle follows the
+  mouse through the same lag-free path as the gizmo (no bone move, no rig
+  evaluation until confirmed). Click/Enter confirms, RMB/Esc cancels, Ctrl
+  snaps. Any other bone still gets Blender's normal G.
+- A plain click on the handle gizmo selects the handle.
+
 ## v1.0.278
 
 ### Added
