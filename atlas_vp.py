@@ -111,9 +111,37 @@ def _auto_src(it):
     return [("자동 (표정 따라)", True)]
 
 
+_VOW_H = 0.11       # 모음 슬라이더 레일 길이 (0 ~ 1)
+_VOW_GAP = 0.05     # 모음 슬라이더 사이 간격
+
+
+def _morph(it):
+    from .atlas import is_morph
+    return is_morph(it) and len(it.msets) > 0 and it.mver >= 1
+
+
+def _sliders_morph(it):
+    """새 입(모음 슬라이더): 입 세트 목록(2벌 이상일 때) + A·I·U·E·O·추가 입."""
+    from . import mouth as MO
+    b = "FP_spr_" + it.uid
+    out = []
+    if len(it.msets) > 1:
+        names = [ms.name or ("%d" % (i + 1)) for i, ms in enumerate(it.msets)]
+        out.append({"kind": "list", "h": b + "_seq", "f": b + "_seq_frame",
+                    "s": b + "_seq_sel", "n": len(names), "names": names,
+                    "name": "", "prop": MO.prop_set(it), "raw": True})
+    for k in MO.keys(it)[1:]:
+        out.append({"kind": "vow", "h": b + "_v" + k, "f": b + "_v" + k
+                    + "_frame", "s": b + "_v" + k + "_sel", "n": 2,
+                    "name": MO.label(it, k), "prop": MO.prop(it, k)})
+    return out
+
+
 def _sliders(it):
     """격자 아래 입 컨트롤: 시퀀스 목록(어느 시퀀스로 말할지) + 말하기
     슬라이더 하나(기본/닫힘/반/열림). 목록 = 프로퍼티 q, 슬라이더 = t."""
+    if _morph(it):
+        return _sliders_morph(it)
     if not _has_talk(it) or not len(it.flaps):
         return []  # 시퀀스가 하나도 없으면 말하기 컨트롤 없음
     b = "FP_spr_" + it.uid
@@ -127,7 +155,9 @@ def _sliders(it):
 
 def _sig(it):
     return json.dumps([int(it.rows), int(it.cols), it.image, it.layout,
-                       [(d["kind"], d["n"], d.get("names"))
+                       [(d["kind"], d["n"], d.get("names"),
+                         d.get("name") if d["kind"] == "vow" else None,
+                         d.get("prop"))
                         for d in _sliders(it)]])
 
 
@@ -593,6 +623,12 @@ def _layout(it, cols, rows, cw, ch, step):
             x += lw + 0.04
             foot = max(foot, -(y0 - _LIST_STEP * (d["n"] - 1)
                                - _LIST_STEP / 2 - 0.005))
+        elif d["kind"] == "vow":
+            y0 = top_y - 0.03 - _VOW_H
+            w9 = max(_VOW_GAP, _name_w(d.get("name", ""), 0.016) + 0.016)
+            pos.append((x + w9 / 2 - 0.005, y0))
+            x += w9
+            foot = max(foot, -(y0 - 0.045))
         else:
             y0 = top_y - 0.012 - step * (d["n"] - 1)
             pos.append((x + 0.02, y0))
@@ -738,8 +774,9 @@ def vp_build(context, s, it):
             "fv": 4,
             "xr": max([x + 0.06 for d, (x, _y) in zip(sls, spos)
                        if d["kind"] == "talk"] or [0.0]),
-            "ls": _LIST_STEP,
-            "sl": [{"h": d["h"], "kind": d["kind"], "n": d["n"]}
+            "ls": _LIST_STEP, "vh": _VOW_H,
+            "sl": [{"h": d["h"], "kind": d["kind"], "n": d["n"],
+                    "prop": d.get("prop", "")}
                    for d in sls]}
     fb["fskr_spr"] = json.dumps(meta)
     fb["fskr_spr_top"] = 0.05
@@ -780,6 +817,16 @@ def vp_build(context, s, it):
                  ["0.0",
                   "-min(max(floor(-y/%r+0.5),0),%d)*%r" % (ls, n - 1, ls),
                   "0.0"],
+                 {"y": (rig, tp)})
+        elif d["kind"] == "vow":
+            w_vow = _talk_widget(coll, "%s_v%d" % (nm["wt"],
+                                                   int(_VOW_H * 1000)),
+                                 _VOW_H, 2)
+            _bone_setup(rig, tf, w_vow, (1.0, 1.0, 1.0))
+            _bone_setup(rig, th, w_sel, (0.036, 0.014, 1.0))
+            _limit(th, (0.0, 0.0), (0.0, _VOW_H))
+            _drv(rig, 'pose.bones["%s"].location' % d["s"],
+                 ["0.0", "min(max(y,0),%r)" % _VOW_H, "0.0"],
                  {"y": (rig, tp)})
         else:
             w_talk = _talk_widget(coll, "%s_%d" % (nm["wt"], n), step, n)
@@ -836,8 +883,14 @@ def vp_build(context, s, it):
                             0.0125, nm["f"],
                             at((sx - d["w"] / 2 + 0.01,
                                 sy - k * _LIST_STEP, 0.0)),
-                            src=(_auto_src(it) if k == 0 else None))
+                            src=(_auto_src(it) if k == 0
+                                 and not d.get("raw") else None))
                 ob.data.align_x = 'LEFT'
+        elif d["kind"] == "vow":
+            ob = _label(context, rig, "%s_v%s" % (nm["lbl"], d["h"][-2:]
+                        if d["h"][-2] == "X" else d["h"][-1:]), d["name"],
+                        0.016, nm["f"], at((sx, sy - 0.034, 0.0)))
+            ob.data.align_x = 'CENTER'
         else:
             tl_names = ("기본", "닫힘", "반", "열림")
             for k, body in enumerate(tl_names[:d["n"]]):
@@ -878,14 +931,27 @@ def _loc_cell(m, x, y):
     return r, c
 
 
+def _key_d(rig, d, prop, frame=None):
+    if d.get("kind") == "vow":
+        from .mouth import key_lin
+        key_lin(rig, prop, frame)
+    else:
+        _key(rig, prop, frame)
+
+
 def _loc_level(m, d, y):
     """핸들 위치 → 단계/줄 번호 (목록은 아래로, 슬라이더는 위로)."""
+    if d.get("kind") == "vow":
+        vh = m.get("vh", _VOW_H)
+        return round(max(0.0, min(1.0, y / vh)), 4)
     if d.get("kind") == "list":
         return _clamp(floor(-y / m.get("ls", _LIST_STEP) + 0.5), d["n"])
     return _clamp(floor(y / m["step"] + 0.5), d["n"])
 
 
 def _level_loc(m, d, lv):
+    if d.get("kind") == "vow":
+        return float(lv) * m.get("vh", _VOW_H)
     if d.get("kind") == "list":
         return -lv * m.get("ls", _LIST_STEP)
     return lv * m["step"]
@@ -969,13 +1035,13 @@ def _absorb(scene, s, rig, it, m):
         keep_h = _loc_cell(m, ev(lh, 0, cur), ev(lh, 1, cur))
     keep_qt = {}
     for d in sls:
-        prop = pq if d.get("kind") == "list" else ptk
+        prop = d.get("prop") or (pq if d.get("kind") == "list" else ptk)
         if prop not in rig.keys():
             continue
         ld = locs(d["h"])
         for f in frames(ld):
             rig[prop] = _loc_level(m, d, ev(ld, 1, f))
-            _key(rig, prop, f)
+            _key_d(rig, d, prop, f)
             n += 1
         if ld:
             keep_qt[prop] = _loc_level(m, d, ev(ld, 1, cur))
@@ -1044,17 +1110,23 @@ def _sync_one(scene, s, rig, it, from_frame=False):
         b = rig.pose.bones.get(d["h"])
         if b is None or "kind" not in d:
             continue
-        prop = pq if d["kind"] == "list" else ptk
+        prop = d.get("prop") or (pq if d["kind"] == "list" else ptk)
         if prop not in rig.keys():
             continue
-        cur = _clamp(_get_val(rig, prop), d["n"])
+        if d["kind"] == "vow":
+            try:
+                cur = round(max(0.0, min(1.0, float(rig[prop]))), 4)
+            except Exception:
+                cur = 0.0
+        else:
+            cur = _clamp(_get_val(rig, prop), d["n"])
         lv = _loc_level(m, d, b.location[1])
         if lv != cur:
             if not from_frame and d["h"] in lv_last and lv != lv_last[d["h"]]:
                 key = _autokey_on(it) if key is None else key
                 rig[prop] = lv
                 if key:
-                    _key(rig, prop)
+                    _key_d(rig, d, prop)
                 _tag(rig, it)
                 cur = lv
             else:

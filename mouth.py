@@ -95,6 +95,8 @@ _T = [
     ("이 음량이면 다 벌림", "Fully open at this loudness",
      "この音量で全開", "达到此音量时完全张开"),
     ("입 세트 %d", "Mouth set %d", "口セット %d", "嘴型组 %d"),
+    ("뷰포트 입 슬라이더", "Viewport mouth sliders", "ビューポートの口スライダー",
+     "视口嘴型滑块"),
     ("입 위치·크기", "Mouth position · size", "口の位置・サイズ", "嘴的位置·大小"),
     ("좌우", "Left/right", "左右", "左右"),
     ("입을 원래 자리로 되돌리기", "Put the mouth back where it was",
@@ -1129,6 +1131,21 @@ class FSKR_OT_mouth_extra_remove(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def key_lin(rig, p, frame=None):
+    """모음 슬라이더 키 (LINEAR: 입이 서서히 벌어지게)."""
+    fr = bpy.context.scene.frame_current if frame is None else frame
+    path = '["%s"]' % p
+    try:
+        kfi(rig, data_path=path, frame=fr, group="Sprite Sheet")
+        for fc in AT._fcurves_for(rig, path):
+            for kp in fc.keyframe_points:
+                if abs(kp.co[0] - fr) < 0.5:
+                    kp.interpolation = 'LINEAR'
+            fc.update()
+    except Exception:
+        pass
+
+
 class FSKR_OT_mouth_key(bpy.types.Operator):
     bl_idname = "fskr.mouth_key"
     bl_label = "입 키 넣기"
@@ -1159,16 +1176,7 @@ class FSKR_OT_mouth_key(bpy.types.Operator):
                 return {'FINISHED'}
         fr = context.scene.frame_current
         for k in keys(it)[1:]:
-            path = '["%s"]' % prop(it, k)
-            try:
-                kfi(rig, data_path=path, frame=fr, group="Sprite Sheet")
-                for fc in AT._fcurves_for(rig, path):
-                    for kp in fc.keyframe_points:
-                        if abs(kp.co[0] - fr) < 0.5:
-                            kp.interpolation = 'LINEAR'
-                    fc.update()
-            except Exception:
-                pass
+            key_lin(rig, prop(it, k), fr)
         AT._key(rig, prop_set(it))
         _redraw_ui(context)
         return {'FINISHED'}
@@ -1578,11 +1586,10 @@ def draw(col, context, s, rig, it, has_icons):
     lr = lb.row(align=True)
     lr.active = it.lip_on
     lr.prop(it, "lip_th_open", text=_tr("이 음량이면 다 벌림"), slider=True)
-    g = col.column(align=True)
-    g.active = False
-    g.scale_y = 0.8
-    g.label(text=_tr("뷰포트 슬라이더 컨트롤러는 다음 버전에서 추가됩니다"),
-            icon='INFO')
+    vb = col.box().column(align=True)
+    vb.label(text=_tr("뷰포트 입 슬라이더"), icon='ARMATURE_DATA')
+    from .atlas_vp import vp_draw
+    vp_draw(vb, rig, it)
 
 
 def draw_mini(b, rig, it):

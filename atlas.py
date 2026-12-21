@@ -3336,10 +3336,17 @@ def key_mouth(s, it, only=None):
     if rig is None:
         return 0
     n = 0
+    lin = set()
+    if is_morph(it):
+        from . import mouth as MO
+        lin = {MO.prop(it, k) for k in MO.keys(it)[1:]}
     for p in _mouth_key_props(s, it):
         if only is not None and p not in only:
             continue
-        _key(rig, p)
+        if p in lin:      # 모음 슬라이더는 서서히 바뀌는 키
+            MO.key_lin(rig, p)
+        else:
+            _key(rig, p)
         n += 1
     seen = set()
     for st, L in EY.mouth_layers(s, it):

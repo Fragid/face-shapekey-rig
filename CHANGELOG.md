@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.272
+
+### Added
+- Viewport mouth sliders for the new sprite mouth: one vertical slider per
+  vowel (A/I/U/E/O) and extra mouth, plus a mouth-set list when there are
+  two or more sets. Handles and panel sliders follow each other; keys put
+  on a handle become linear slider keys.
+
+### Fixed
+- Auto-key on vowel sliders wrote constant keys; they are linear now.
+
 ## v1.0.271
 
 ### Fixed
