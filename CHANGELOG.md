@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.282
+
+### Changed
+- The mouth pad frame is a sharp-cornered square again, so corner anchors
+  sit exactly on the corners and a snapped handle lines up with the frame.
+
 ## v1.0.281
 
 ### Added

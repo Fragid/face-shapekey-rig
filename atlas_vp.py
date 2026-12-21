@@ -190,7 +190,7 @@ def _meta(rig, it):
 def vp_stale(rig, it):
     m = _meta(rig, it)
     return m is not None and (m.get("sig") != _sig(it)
-                              or int(m.get("fv", 0) or 0) < 6)
+                              or int(m.get("fv", 0) or 0) < 7)
 
 
 def _geom(it):
@@ -294,7 +294,7 @@ def _ring_widget(coll, n=28):
 
 
 def _pad_widget(coll, name, P, slots):
-    """입 패드 틀: 모서리가 둥근 네모 + 가운데 고리(닫힘) + 입이 놓인
+    """입 패드 틀: 각진 네모 + 가운데 고리(닫힘) + 입이 놓인
     자리마다 작은 고리. 원점 = 가운데."""
     from math import cos, sin, pi
     from .mouth import _pad_sq, _PAD_ANG
@@ -308,24 +308,15 @@ def _pad_widget(coll, name, P, slots):
         if closed:
             e.append((b + len(pts) - 1, b))
 
-    r = P * 0.16
-    out = []
-    for cx, cy, a0 in ((P - r, P - r, 0.0), (-P + r, P - r, 90.0),
-                       (-P + r, -P + r, 180.0), (P - r, -P + r, 270.0)):
-        for i in range(7):
-            a = (a0 + 15.0 * i) * pi / 180.0
-            out.append((cx + r * cos(a), cy + r * sin(a), 0.0))
-    loop(out)
+    # 모서리가 각진 네모: 모서리 앵커가 정확히 꼭짓점에 놓임
+    loop([(P, P, 0.0), (-P, P, 0.0), (-P, -P, 0.0), (P, -P, 0.0)])
 
     def circle(cx, cy, rad, n=14):
         loop([(cx + rad * cos(2 * pi * i / n), cy + rad * sin(2 * pi * i / n),
                0.0) for i in range(n)])
     circle(0.0, 0.0, P * 0.085)                    # 가운데 = 닫힘
-    k = 1.0 - 0.16 * (1.0 - 0.7071)                # 둥근 모서리 위의 점
     for sl in slots:
         ux, uy = _pad_sq(_PAD_ANG[sl])
-        if abs(ux) > 0.99 and abs(uy) > 0.99:
-            ux, uy = ux * k, uy * k
         circle(ux * P, uy * P, P * 0.06, 10)
         # 가운데에서 그 자리로 가는 짧은 안내선
         loop([(ux * P * 0.20, uy * P * 0.20, 0.0),
@@ -869,7 +860,7 @@ def vp_build(context, s, it):
     fb["fskr_fixed"] = 1
     meta = {"cols": cols, "rows": rows, "cw": cw, "ch": ch,
             "step": step, "sig": _sig(it), "uid": it.uid, "foot": foot,
-            "fv": 6,
+            "fv": 7,
             "xr": max([x + 0.06 for d, (x, _y) in zip(sls, spos)
                        if d["kind"] == "talk"] or [0.0]),
             "ls": _LIST_STEP, "vh": _VOW_H,
@@ -920,7 +911,7 @@ def vp_build(context, s, it):
                  {"y": (rig, tp)})
         elif d["kind"] == "pad":
             P9 = _PADM
-            w_pad = _pad_widget(coll, "%s_pad%d_%s" % (
+            w_pad = _pad_widget(coll, "%s_padq%d_%s" % (
                 nm["wt"], int(P9 * 1000), "".join(sorted(d["slots"]))),
                 P9, d["slots"])
             _bone_setup(rig, tf, w_pad, (1.0, 1.0, 1.0))
