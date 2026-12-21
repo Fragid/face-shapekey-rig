@@ -866,6 +866,12 @@ def vp_build(context, s, it):
                 0.0 if old.get("fv") else _old_gap(rig, nm, old_foot))
     from .layer_vp import _cur_col
     navy_fix(rig)
+    if _morph(it):
+        try:
+            from .mouth import group_fresh
+            group_fresh(s, it)
+        except Exception:
+            pass
     cols_keep = (_GRID_COLOR, _SEL_COLOR)
     if _morph(it):
         cols_keep = (_PAD_COLOR, _SEL_COLOR)   # 어두운 배경에서도 보이는 밝은 색
@@ -1489,6 +1495,11 @@ def _sync_grid(rig, it, m, d, b, last, from_frame):
     elif last[rk] != raw:                      # 사용자가 옮김
         idx = _grid_idx(m, d, raw[0], raw[1])
         if idx != cur:
+            try:
+                from .mouth import group_fresh
+                group_fresh(bpy.context.scene.fskr, it)
+            except Exception:
+                pass
             rig[prop] = int(idx)
             if _autokey_on(it):
                 _key(rig, prop)

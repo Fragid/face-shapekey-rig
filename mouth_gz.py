@@ -262,6 +262,7 @@ def live(s, rig, el, uv):
         idx = AV._grid_idx(el["m"], el["d"], uv[0], uv[1])
         if el["h"] not in _GRID0:
             _GRID0[el["h"]] = MO.ex_now(rig, it)
+            MO.group_fresh(s, it)
         if MO.ex_now(rig, it) != idx:
             rig[el["prop"]] = int(idx)
             rig.update_tag()

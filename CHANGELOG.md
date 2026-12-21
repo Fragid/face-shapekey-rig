@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.288
+
+### Fixed
+- Picking an extra mouth did nothing in files made with an earlier
+  version: their mouth node group predates the override nodes and was not
+  rebuilt. The group is now refreshed on file load, on add-on enable and
+  whenever an extra mouth is picked or the controller is rebuilt.
+
 ## v1.0.287
 
 ### Changed

@@ -313,8 +313,50 @@ def ex_allowed(it):
     return out
 
 
+def group_fresh(s, it):
+    """입 노드 그룹이 지금 버전·설정과 맞는지 보고, 아니면 다시 만든다.
+    (예전 버전으로 만든 파일은 추가 입 같은 새 기능의 노드가 없음)"""
+    try:
+        ng = bpy.data.node_groups.get(group_name(it))
+        if ng is None or not len(ng.nodes) or \
+                ng.get("fskr_topo", "") != _topo(s, it):
+            group_build(s, it)
+            if s.rig is not None:
+                s.rig.update_tag()
+            return True
+    except Exception as e:
+        print("FSKR mouth group:", e)
+    return False
+
+
+def groups_fresh_all():
+    """열려 있는 파일의 모든 입 노드 그룹을 지금 버전으로."""
+    n = 0
+    try:
+        for sc in bpy.data.scenes:
+            s = getattr(sc, "fskr", None)
+            if s is None or s.rig is None:
+                continue
+            for it in s.atlases:
+                if AT.is_morph(it) and it.mver >= 1 and len(it.msets) and \
+                        bpy.data.node_groups.get(group_name(it)) is not None:
+                    n += int(group_fresh(s, it))
+    except Exception as e:
+        print("FSKR mouth groups:", e)
+    return n
+
+
+def _fresh_tick():
+    groups_fresh_all()
+    return None
+
+
 def ex_set(rig, it, idx, key=None):
     """추가 입 고르기 (-1 = 없음). 고를 수 없는 칸이면 없음으로."""
+    try:
+        group_fresh(bpy.context.scene.fskr, it)
+    except Exception:
+        pass
     ensure_props(rig, it)
     if idx not in ex_allowed(it):
         idx = -1
@@ -1185,6 +1227,7 @@ def _on_load(*_a):
                     migrate(s)
         except Exception as e:
             print("FSKR mouth load:", e)
+        groups_fresh_all()
         return None
     try:
         bpy.app.timers.register(run, first_interval=0.5)
@@ -2200,6 +2243,10 @@ def mouth_register():
         mouth_gz.register()
     except Exception as e:
         print("FSKR mouth gizmo:", e)
+    try:      # 애드온을 갈아 끼운 직후: 열려 있는 파일의 노드도 새 버전으로
+        bpy.app.timers.register(_fresh_tick, first_interval=1.2)
+    except Exception:
+        pass
 
 
 def mouth_unregister():
