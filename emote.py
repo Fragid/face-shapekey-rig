@@ -15,7 +15,7 @@ import bpy
 from . import eye as EY
 from .core import _EN, _JA, _ZH, _redraw_ui, _tr
 
-MAT_VER = 2         # 2: 끄는 중인 크기·위치를 Plane 오브젝트 값으로 (리그를 안 거침)
+MAT_VER = 3         # 3: 끄는 중인 회전도 Plane 오브젝트 값으로
 SLOTS = 3           # 동시에 띄울 수 있는 감정표현 수
 SLOT_COLORS = ((1.00, 0.82, 0.12), (0.25, 0.85, 1.00), (1.00, 0.45, 0.75))
 SIZE_MAX = 0.6      # 크기 슬라이더 오른쪽 끝 (캔버스 폭 대비)
@@ -455,6 +455,8 @@ def toggle(rig, est, cell, key=False, dup=False):
                 Ls, Ld = slots(est)[src], slots(est)[k]
                 for f in (EY._p_sx, EY._p_sy):
                     rig[f(est, Ld)] = float(rig.get(f(est, Ls), 0.15))
+                rig[EY._p_rot(est, Ld)] = float(
+                    rig.get(EY._p_rot(est, Ls), 0.0))
                 px, py = pos(rig, est, src)
                 off = 0.06 if px <= POS_R - 0.07 else -0.06
                 set_pos(rig, est, k, px + off, py, key)
@@ -487,6 +489,27 @@ def set_size(rig, est, k, v, key=False):
     if key:
         _key(rig, px)
         _key(rig, py)
+    rig.update_tag()
+    return True
+
+
+def rot(rig, est, k):
+    """슬롯 k의 회전 (도)."""
+    L = slots(est)[k]
+    try:
+        return float(rig.get(EY._p_rot(est, L), 0.0))
+    except Exception:
+        return 0.0
+
+
+def set_rot(rig, est, k, deg, key=False):
+    L = slots(est)[k]
+    if L is None:
+        return False
+    p = EY._p_rot(est, L)
+    rig[p] = float(deg)
+    if key:
+        _key(rig, p)
     rig.update_tag()
     return True
 

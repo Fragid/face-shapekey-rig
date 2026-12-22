@@ -155,7 +155,7 @@ def _emo_live_clear(s, el):
         return
     ek = "%s%d" % (EY.EMO_L, k9)
     ch = False
-    for sf, dv in (("_x", 0.0), ("_y", 0.0), ("_s", 1.0)):
+    for sf, dv in (("_x", 0.0), ("_y", 0.0), ("_s", 1.0), ("_r", 0.0)):
         if abs(float(ob.get(ek + sf, dv)) - dv) > 1e-9:
             ob[ek + sf] = dv
             ch = True
@@ -170,14 +170,18 @@ def _emo_apply(s, rig, el, uv, key=False):
     if el["kind"] == "esz":
         return EM.set_size(rig, est, k,
                            max(0.01, float(uv[0]) * EM.SIZE_MAX), key)
+    if el["kind"] == "ero":
+        return EM.set_rot(rig, est, k, (float(uv[0]) - 0.5) * 360.0, key)
     return EM.set_pos(rig, est, k, float(uv[0]) * EM.POS_R,
                       float(uv[1]) * EM.POS_R, key)
 
 
 def uv_now(rig, el):
     b = rig.pose.bones[el["h"]]
-    if el["kind"] == "esz":
+    if el["kind"] in ("esz", "ero"):
         return (max(0.0, min(1.0, b.location[0] / el["vh"])), 0.0)
+    if el["kind"] == "bbase":          # 위 = 0, 아래 = 1
+        return (max(0.0, min(1.0, -b.location[1] / el["vh"])), 0.0)
     if el["kind"] == "eps":
         return (max(-1.0, min(1.0, b.location[0] / el["pm"])),
                 max(-1.0, min(1.0, b.location[1] / el["pm"])))
@@ -195,8 +199,10 @@ def uv_now(rig, el):
 
 
 def uv_local(el, uv):
-    if el["kind"] == "esz":            # ox, oy = 틀 안에서 손잡이의 제자리
+    if el["kind"] in ("esz", "ero"):   # ox, oy = 틀 안에서 손잡이의 제자리
         return el["ox"] + uv[0] * el["vh"], el["oy"]
+    if el["kind"] == "bbase":
+        return el.get("x0", 0.0), -uv[0] * el["vh"]
     if el["kind"] == "eps":
         return el["ox"] + uv[0] * el["pm"], el["oy"] + uv[1] * el["pm"]
     if el["kind"] == "grid":
@@ -238,6 +244,16 @@ def uv_clamp(el, x, y, snap=False):
     from .mouth import pad_snap, sld_snap
     if el["kind"] == "esz":
         t = max(0.0, min(1.0, (x - el["ox"]) / el["vh"]))
+        return (round(t * 20.0) / 20.0 if snap else t), 0.0
+    if el["kind"] == "ero":            # 가운데 = 0°, 양 끝 = ∓180°
+        t = max(0.0, min(1.0, (x - el["ox"]) / el["vh"]))
+        if snap:
+            t = round(t * 24.0) / 24.0        # Ctrl: 15° 단위
+        elif abs(t - 0.5) < 0.03:
+            t = 0.5                           # 0° 근처는 살짝 붙음
+        return t, 0.0
+    if el["kind"] == "bbase":
+        t = max(0.0, min(1.0, -y / el["vh"]))
         return (round(t * 20.0) / 20.0 if snap else t), 0.0
     if el["kind"] == "eps":
         u = max(-1.0, min(1.0, (x - el["ox"]) / el["pm"]))
@@ -299,6 +315,10 @@ def values(el, uv):
     if el["kind"] == "esz":
         from . import emote as EM
         return {"size": float(uv[0]) * EM.SIZE_MAX}
+    if el["kind"] == "ero":
+        return {"rot": (float(uv[0]) - 0.5) * 360.0 + 1e-9}
+    if el["kind"] == "bbase":
+        return {"base": el["hi"] - float(uv[0]) * (el["hi"] - el["lo"])}
     if el["kind"] == "eps":
         from . import emote as EM
         return {"x": float(uv[0]) * EM.POS_R + 1e-9,
@@ -402,8 +422,31 @@ def live(s, rig, el, uv):
     from . import mouth as MO
     if el["kind"] == "gaze":
         return _gaze_live(s, rig, el, uv)
-    if el["kind"] in ("esz", "eps"):
-        # 감정표현 슬롯의 크기·위치: 끄는 동안에는 리그 값을 건드리지 않고 Plane
+    if el["kind"] == "bbase":
+        # 눈 감는 기준 높이: 끄는 동안에는 캔버스 오브젝트의 값(셰이더가 읽음)만
+        # 바꾼다. 씬 설정(blink_base)은 손을 뗄 때 한 번만 적는다 — 씬 값을 고치면
+        # 그때마다 캐릭터가 다시 계산된다. 끄는 동안 초록 기준선을 켜 보여 준다
+        from . import blink as BK
+        from . import eye as EY
+        st9 = BK.stack_of(s, el["uid"])
+        ob = EY._canvas_ob(st9) if st9 is not None else None
+        if ob is None:
+            return False
+        v = el["hi"] - float(uv[0]) * (el["hi"] - el["lo"])
+        if not EY.blink_live_ok(st9):       # 예전 머티리얼: 직접 (느림)
+            if abs(float(st9.blink_base) - v) > 1e-6:
+                st9.blink_base = v
+            return True
+        _ELIVE.setdefault(el["h"], {})["v0"] = 1
+        kb, kl = EY.BLK_P["BLK_base"], EY.BLK_P["BLK_line"]
+        if abs(float(ob.get(kb, -9.0)) - v) > 1e-7 or \
+                float(ob.get(kl, 0.0)) < 0.5:
+            ob[kb] = v
+            ob[kl] = 1.0
+            ob.update_tag()
+        return True
+    if el["kind"] in ("esz", "eps", "ero"):
+        # 감정표현 슬롯의 크기·위치·회전: 끄는 동안에는 리그 값을 건드리지 않고 Plane
         # 오브젝트의 값(셰이더가 읽음)만 바꾼다 → 캐릭터를 다시 계산하지 않음
         from . import eye as EY
         EM, est, k9 = _emo(s, el)
@@ -414,13 +457,19 @@ def live(s, rig, el, uv):
             return False
         d9 = _ELIVE.setdefault(el["h"], {})
         if "v0" not in d9:
-            d9["v0"] = (EM.size(rig, est, k9), EM.pos(rig, est, k9))
-        sz0, ps0 = d9["v0"]
+            d9["v0"] = (EM.size(rig, est, k9), EM.pos(rig, est, k9),
+                        EM.rot(rig, est, k9))
+        sz0, ps0, rt0 = d9["v0"]
         ek = "%s%d" % (EY.EMO_L, k9)
         if el["kind"] == "esz":
             v = max(0.01, float(uv[0]) * EM.SIZE_MAX) / max(1e-6, sz0)
             if abs(float(ob.get(ek + "_s", 1.0)) - v) > 1e-7:
                 ob[ek + "_s"] = v
+                ob.update_tag()
+        elif el["kind"] == "ero":
+            v = (float(uv[0]) - 0.5) * 360.0 - rt0
+            if abs(float(ob.get(ek + "_r", 0.0)) - v) > 1e-6:
+                ob[ek + "_r"] = v
                 ob.update_tag()
         else:
             lx = float(uv[0]) * EM.POS_R - ps0[0]
@@ -571,7 +620,15 @@ def _pos_commit(s, rig, it, el, uv):
 def cancel(s, el):
     from . import atlas as AT
     from . import mouth as MO
-    if el["kind"] in ("esz", "eps"):
+    if el["kind"] == "bbase":
+        from . import blink as BK
+        from . import eye as EY
+        _ELIVE.pop(el["h"], None)
+        st9 = BK.stack_of(s, el["uid"])
+        if st9 is not None:
+            EY.blink_values(st9)        # 캔버스 값을 설정값으로 되돌림
+        return
+    if el["kind"] in ("esz", "eps", "ero"):
         _ELIVE.pop(el["h"], None)
         _emo_live_clear(s, el)
         return
@@ -614,7 +671,20 @@ def commit(s, rig, el, uv):
     from . import mouth as MO
     if el["kind"] == "gaze":
         return _gaze_commit(s, rig, el, uv)
-    if el["kind"] in ("esz", "eps"):
+    if el["kind"] == "bbase":
+        from . import blink as BK
+        from . import eye as EY
+        from . import eye_vp as EV
+        _ELIVE.pop(el["h"], None)
+        st9 = BK.stack_of(s, el["uid"])
+        if st9 is None:
+            return False
+        st9.blink_base = el["hi"] - float(uv[0]) * (el["hi"] - el["lo"])
+        EY.blink_values(st9)            # 기준선 보기는 설정대로 되돌아감
+        rig.pose.bones[el["h"]].location[1] = -float(uv[0]) * el["vh"]
+        EV._LAST.setdefault(st9.uid, {}).pop("bb", None)
+        return True
+    if el["kind"] in ("esz", "eps", "ero"):
         from . import eye_vp as EV
         _ELIVE.pop(el["h"], None)
         _emo_live_clear(s, el)      # 임시 값은 지우고, 리그 값은 여기서 한 번만

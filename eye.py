@@ -4306,12 +4306,44 @@ def blink_mats(st):
     return out
 
 
-def blink_values(st):
-    """기준 높이·다 감았을 때 높이·기준선 보기를 노드 값으로 (다시 만들지 않음)."""
+BLK_P = {"BLK_base": "fskr_bk_base", "BLK_min": "fskr_bk_min",
+         "BLK_line": "fskr_bk_line"}   # 노드 → 캔버스 오브젝트의 값 (셰이더가 읽음)
+
+
+def _blink_vals(st):
+    return {"BLK_base": float(st.blink_base),
+            "BLK_min": max(0.01, float(st.blink_min) / 100.0),
+            "BLK_line": 1.0 if st.blink_line else 0.0}
+
+
+def blink_live_ok(st):
+    """깜빡임 숫자가 캔버스 오브젝트 값으로 연결돼 있는가 (1.0.314부터).
+    아니면 머티리얼을 한 번 다시 만들어야 기준 높이를 끊김 없이 끌 수 있다."""
     for m in blink_mats(st):
-        for nm, v in (("BLK_base", float(st.blink_base)),
-                      ("BLK_min", max(0.01, float(st.blink_min) / 100.0)),
-                      ("BLK_line", 1.0 if st.blink_line else 0.0)):
+        ad = m.node_tree.animation_data
+        paths = {fc.data_path for fc in ad.drivers} if ad is not None else set()
+        if 'nodes["BLK_base"].outputs[0].default_value' in paths:
+            return True
+    return False
+
+
+def blink_values(st):
+    """기준 높이·다 감았을 때 높이·기준선 보기를 지금 값으로 (다시 만들지 않음).
+    값은 캔버스 오브젝트에 적고 셰이더가 그걸 읽는다: 노드 숫자를 직접 고치면
+    머티리얼 전체가 다시 계산돼 끌 때 끊긴다. (예전 머티리얼은 노드에 직접)"""
+    vals = _blink_vals(st)
+    ob = _canvas_ob(st)
+    if ob is not None and blink_live_ok(st):
+        ch = False
+        for nm, v in vals.items():
+            if abs(float(ob.get(BLK_P[nm], -9.0)) - v) > 1e-9:
+                ob[BLK_P[nm]] = v
+                ch = True
+        if ch:
+            ob.update_tag()
+        return
+    for m in blink_mats(st):
+        for nm, v in vals.items():
             n = m.node_tree.nodes.get(nm)
             if n is not None:
                 n.outputs[0].default_value = v
@@ -4489,7 +4521,8 @@ def _eye_mat(s, st, over=False, plate=False):
         for _L9 in lst.layers:      # 감정표현 슬롯: 끄는 중인 위치·크기
             if _L9.get("emo_slot") is not None:
                 _k9 = int(_L9.get("emo_slot"))
-                for _sf, _dv in (("_x", 0.0), ("_y", 0.0), ("_s", 1.0)):
+                for _sf, _dv in (("_x", 0.0), ("_y", 0.0), ("_s", 1.0),
+                                 ("_r", 0.0)):
                     if "%s%d%s" % (EMO_L, _k9, _sf) not in mob.keys():
                         mob["%s%d%s" % (EMO_L, _k9, _sf)] = _dv
 
@@ -4512,6 +4545,12 @@ def _eye_mat(s, st, over=False, plate=False):
         bby = node('ShaderNodeValue', -2500, -400)
         bby.name = bby.label = "BLK_base"
         bby.outputs[0].default_value = lst.blink_base
+        if mob is not None:   # 숫자는 캔버스 오브젝트 값에서 (끌 때 가볍게)
+            for _nm9, _v9 in _blink_vals(lst).items():
+                mob[BLK_P[_nm9]] = _v9
+            for _nd9, _nm9 in ((bmn, "BLK_min"), (bby, "BLK_base")):
+                _drv_vars(_nd9.outputs[0], None, "v",
+                          [("v", mob, '["%s"]' % BLK_P[_nm9])])
         b1m = math('SUBTRACT', 1.0, bmn.outputs[0], -2350, -300)
         binv, bloc, bk = {}, {}, {}
         for i9, sd in enumerate(("L", "R")):
@@ -4786,8 +4825,15 @@ def _eye_mat(s, st, over=False, plate=False):
             ro = node('ShaderNodeMapping', -1600, yy, vector_type='POINT')
             ro.label = "%s: rotate" % lbl
             link(out, ro.inputs["Vector"])
-            _drv_vars(ro.inputs["Rotation"], 2, "-r*0.0174533",
-                      [("r", rig, '["%s"]' % _p_rot(xast, xaL))])
+            if mob is not None and X.get("emo_slot") is not None:
+                # 감정표현 슬롯: 끄는 중인 회전 (리그를 안 거침)
+                _drv_vars(ro.inputs["Rotation"], 2, "-(r+lr)*0.0174533",
+                          [("r", rig, '["%s"]' % _p_rot(xast, xaL)),
+                           ("lr", mob, '["%s%d_r"]'
+                            % (EMO_L, int(X.get("emo_slot"))))])
+            else:
+                _drv_vars(ro.inputs["Rotation"], 2, "-r*0.0174533",
+                          [("r", rig, '["%s"]' % _p_rot(xast, xaL))])
             out = ro.outputs[0]
             if xcell:   # 칸별 회전·크기 보정
                 xr = node('ShaderNodeMapping', -1525, yy - 60,
@@ -5357,6 +5403,9 @@ def _eye_mat(s, st, over=False, plate=False):
         bln = node('ShaderNodeValue', 1700, -700)
         bln.name = bln.label = "BLK_line"
         bln.outputs[0].default_value = 1.0 if lst.blink_line else 0.0
+        if mob is not None:
+            _drv_vars(bln.outputs[0], None, "v",
+                      [("v", mob, '["%s"]' % BLK_P["BLK_line"])])
         bsp = node('ShaderNodeSeparateXYZ', 1700, -800)
         link(base_uv, bsp.inputs[0])
         bd9 = math('ABSOLUTE', math('SUBTRACT', bsp.outputs[1],

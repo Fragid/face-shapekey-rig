@@ -31,7 +31,10 @@ BOT = 0.070         # 레일 아래 끝 ~ 틀 아랫변 ('닫힘'·이름 자리
 _GRID_COLOR = (0.62, 0.80, 1.00)
 _SEL_COLOR = (1.00, 0.86, 0.10)
 _SEL_WIRE = 2.5
-VER = 9             # 9: 위치 패드 하나에 손잡이 3개, 그 아래 크기 슬라이더 3줄
+VER = 10            # 10: 눈 감는 기준 높이 슬라이더 + 감정표현 회전 슬라이더
+BX = 2 * DX         # 기준 높이 슬라이더의 자리 (오른쪽 눈 레일의 오른쪽)
+XR0 = BX + PADX     # 깜빡임 칸의 오른쪽 끝
+BB_R = 0.15         # 기준 높이 슬라이더가 움직이는 범위 (만들 때 값 ±)
 RWS = 0.085         # 슬롯의 크기 슬라이더 길이
 HMAX = 0.30         # 레일(=감정표현 격자) 최대 높이
 GRID_WMAX = 0.30    # 감정표현 격자의 최대 폭
@@ -132,7 +135,7 @@ def emo_geo(s, wm=0.0):
             asp = (img.size[0] / cols) / (img.size[1] / rows)
     except Exception:
         pass
-    xg0 = DX + PADX + GAPX              # 격자 왼쪽 변
+    xg0 = XR0 + GAPX                    # 격자 왼쪽 변
     # 격자 (칸 비율은 시트 그대로). 패널은 입 패널보다 넓어져도 됨
     cw = GRID_WMAX / cols
     ch = cw / max(0.05, asp)
@@ -152,7 +155,7 @@ def emo_geo(s, wm=0.0):
             "H": round(hh, 5), "est": est.uid, "cols": cols,
             "rows": rows, "cw": round(cw, 5), "ch": round(ch, 5),
             "xg0": round(xg0, 5), "xr": round(xr, 5), "ep": round(ep, 5),
-            "sg": sgap, "st": sst, "n": EM.SLOTS, "lay": 3,
+            "sg": sgap, "st": sst, "n": EM.SLOTS, "lay": 4,
             "cells": list(gd["cells"]), "img": gd["image"],
             "x1": round(x1, 5)}
 
@@ -167,8 +170,18 @@ def sl_o(g, k):
     return (g["xr"], -2 * g["ep"] - g["sg"] - k * g["st"])
 
 
+SL_GAP = 0.03       # 크기 슬라이더와 회전 슬라이더 사이
+
+
 def sl_w(g):
-    return 2 * g["ep"]
+    """크기 · 회전 슬라이더 하나의 길이 (패드 폭을 둘로 나눔)."""
+    return (2 * g["ep"] - SL_GAP) / 2.0
+
+
+def ro_o(g, k):
+    """슬롯 k의 회전 슬라이더 왼쪽 끝 (크기 슬라이더 오른쪽)."""
+    x, y = sl_o(g, k)
+    return (x + sl_w(g) + SL_GAP, y)
 
 
 def ext_x(g, j):
@@ -186,16 +199,21 @@ def _lines_obj(coll, name, segs):
 
 
 def _slot_widget(coll, uid, g, k):
-    """슬롯 k의 크기 슬라이더 (원점 = 패드 가운데)."""
-    ep = g["ep"]
-    ys = sl_o(g, k)[1] - pad_c(g)[1]
-    sg9 = [((-ep, ys), (ep, ys))]
-    for t in (0.0, 0.25, 0.5, 0.75, 1.0):
-        h9 = 0.008 if t in (0.0, 1.0) else 0.004
-        x = -ep + 2 * ep * t
-        sg9.append(((x, ys - h9), (x, ys + h9)))
-    return _lines_obj(coll, "WGT_FP_eyp_%s_slot%d_%d_%d" % (
-        uid, k, int(round(ep * 1e4)), int(round(-ys * 1e4))), sg9)
+    """슬롯 k의 크기 슬라이더 + 회전 슬라이더 (원점 = 패드 가운데)."""
+    cx, cy = pad_c(g)
+    w = sl_w(g)
+    sg9 = []
+    for (ox, oy), ticks in ((sl_o(g, k), (0.0, 0.5, 1.0)),
+                            (ro_o(g, k), (0.0, 0.25, 0.5, 0.75, 1.0))):
+        x0, ys = ox - cx, oy - cy
+        sg9.append(((x0, ys), (x0 + w, ys)))
+        for t in ticks:
+            h9 = 0.008 if t in (0.0, 1.0) else \
+                0.007 if (t == 0.5 and len(ticks) == 5) else 0.004
+            sg9.append(((x0 + w * t, ys - h9), (x0 + w * t, ys + h9)))
+    return _lines_obj(coll, "WGT_FP_eyp_%s_slot%d_%d_%d_r" % (
+        uid, k, int(round(g["ep"] * 1e4)), int(round(-sl_o(g, k)[1] * 1e4))),
+        sg9)
 
 
 def _ext_widget(coll, uid, g, j):
@@ -239,7 +257,11 @@ def _frame_widget(coll, uid, g):
         line((x0, TOP), (x0, -H - BOT))
         line((x0, -H - BOT), (xb, -H - BOT))
     else:
-        rect(x0, -H - BOT, DX + PADX, TOP)
+        rect(x0, -H - BOT, XR0, TOP)
+    line((BX, 0.0), (BX, -H))           # 기준 높이 슬라이더
+    for i in range(5):
+        w = 0.012 if i in (0, 4) else 0.006
+        line((BX - w, -H * i / 4.0), (BX + w, -H * i / 4.0))
     for _sd, x, _nm in ORDER:
         line((x, 0.0), (x, -H))
         for i in range(11):
@@ -327,6 +349,11 @@ def build(context, s, st):
     if not BK.ready(s, st):
         remove(context, rig, st)
         return _tr("먼저 눈 깜빡임을 켜세요")
+    try:        # 기준 높이를 끊김 없이 끌려면 깜빡임 머티리얼이 새 방식이어야 함
+        if st.built and not EY.blink_live_ok(st):
+            EY.eye_build(s, st)
+    except Exception as e:
+        print("FSKR blink live upgrade:", e)
     base = _base(st)
     fname = base + "_frame"
     keep = None
@@ -368,6 +395,7 @@ def build(context, s, st):
     for sd, x, _nm in ORDER:
         new(hname(st, sd) + "_sel", fname, x)
         new(hname(st, sd), fname, x)
+    new(base + "_hB", fname, BX)            # 눈 감는 기준 높이
     if g:
         for k in range(g["n"]):
             new("%s_k%d" % (base, k), fname,        # 켜진 칸 테두리 (슬롯 색)
@@ -375,6 +403,7 @@ def build(context, s, st):
             sn9 = "%s_s%d" % (base, k)      # 슬롯 칸 (켜졌을 때만 보임)
             new(sn9, fname, *pad_c(g, k))
             new("%s_z%d" % (base, k), sn9, *sl_o(g, k))          # 크기
+            new("%s_r%d" % (base, k), sn9, *ro_o(g, k))          # 회전
             new("%s_p%d" % (base, k), sn9, *pad_c(g, k))         # 위치
         for j in range(g["n"] + 1):         # 틀의 오른쪽 부분 (켜진 수만큼)
             new("%s_e%d" % (base, j), fname)
@@ -418,6 +447,19 @@ def build(context, s, st):
                      "t<%s" % (TGL / 2), tv)
         rig.data.bones[hn].hide_select = arr
         _hide_bone(rig, hn + "_sel")
+    # 눈 감는 기준 높이 (초록 고리): 만들 때 값 ±BB_R 범위를 레일 길이에 폄
+    bb0 = float(st.blink_base)
+    bb = [round(max(0.0, bb0 - BB_R), 4), round(min(1.0, bb0 + BB_R), 4)]
+    hb = pbs[base + "_hB"]
+    _bone_setup(rig, hb, _ring_widget(coll), (0.02, 0.02, 1.0))
+    if hasattr(hb, "custom_shape_wire_width"):
+        hb.custom_shape_wire_width = _SEL_WIRE
+    hb.location = (0.0, -H * (bb[1] - bb0) / max(1e-6, bb[1] - bb[0]), 0.0)
+    _limit(hb, (0.0, 0.0), (-H, 0.0))
+    set_vcol(hb, _ON_COLOR)
+    if tv is not None:
+        _drv(rig, 'pose.bones["%s"].scale' % hb.name, "t<%s" % (TGL / 2), tv)
+    rig.data.bones[hb.name].hide_select = arr
     if g:
         cw, ch = g["cw"], g["ch"]
         fcol9 = keep[3] if keep else _GRID_COLOR
@@ -461,6 +503,7 @@ def build(context, s, st):
         for k in range(g["n"]):
             col9 = EM.SLOT_COLORS[k % len(EM.SLOT_COLORS)]
             for sfx, xr9, yr9 in (("_z%d" % k, (0.0, sl_w(g)), (0.0, 0.0)),
+                                  ("_r%d" % k, (0.0, sl_w(g)), (0.0, 0.0)),
                                   ("_p%d" % k, (-g["ep"], g["ep"]),
                                    (-g["ep"], g["ep"]))):
                 hb9 = pbs[base + sfx]
@@ -500,7 +543,7 @@ def build(context, s, st):
     if keep is not None:
         fb.location = keep[1]
         fb.scale = keep[2]
-    fb["fskr_eyp"] = json.dumps({"v": VER, "uid": st.uid, "H": H,
+    fb["fskr_eyp"] = json.dumps({"v": VER, "uid": st.uid, "H": H, "bb": bb,
                                  "emo": g})
     fb["fskr_spr_top"] = TOP
     rig.data.bones[fname].hide_select = not arr
@@ -517,7 +560,7 @@ def build(context, s, st):
     def at(local):
         return rmw @ (fmw @ Vector(local))
 
-    xmid = ((g["xb"] if g else DX + PADX) + (-DX - PADX)) / 2.0
+    xmid = ((g["xb"] if g else XR0) + (-DX - PADX)) / 2.0
     ob = _label(context, rig, _lbl(st), "", 0.018, fname,
                 at((xmid, TOP + 0.016, 0.0)),
                 src=[("눈 · 감정표현" if g else "눈 깜빡임", True)])
@@ -536,7 +579,11 @@ def build(context, s, st):
                     ("n", "%d" % (k + 1), False,
                      (xs9 - 0.022, ys9 - 0.006, 0.0), 0.013, True),
                     ("t", "위치", True, (px9, 0.02, 0.0), 0.0115, False),
-                    ("z", "크기", True, (px9, -g["H"] - 0.032, 0.0),
+                    ("z", "크기", True,
+                     (xs9 + sl_w(g) / 2.0, -g["H"] - 0.032, 0.0),
+                     0.0105, False),
+                    ("o", "회전", True,
+                     (ro_o(g, k)[0] + sl_w(g) / 2.0, -g["H"] - 0.032, 0.0),
                      0.0105, False)):
                 ob = _label(context, rig, "%s_%s%d" % (_lbl(st), nm9, k), "",
                             sz9, "%s_s%d" % (base, k), at(pos9),
@@ -604,6 +651,9 @@ def build(context, s, st):
         ob = _label(context, rig, "%s_e%d" % (_lbl(st), i), "", 0.012, fname,
                     at((0.0, yy, 0.0)), src=[(tx, True)])
         ob.data.align_x = 'CENTER'
+    ob = _label(context, rig, _lbl(st) + "_bb", "", 0.0105, fname,
+                at((BX, -H - 0.056, 0.0)), src=[("기준 높이", True)])
+    ob.data.align_x = 'CENTER'
     for i, (sd, x, nm) in enumerate(ORDER):
         if sd == "":
             continue
@@ -680,6 +730,21 @@ def _sync_one(scene, s, rig, st, from_frame):
                 rig.update_tag()
                 cur = raw
         last[sd] = (cur, raw)
+    hb = rig.pose.bones.get(_base(st) + "_hB")      # 눈 감는 기준 높이
+    bb = m.get("bb")
+    if hb is not None and bb and bb[1] > bb[0]:
+        cur = round(float(st.blink_base), 4)
+        raw = round(max(0.0, min(1.0, -hb.location[1] / H)), 4)
+        prev = last.get("bb")
+        if from_frame or prev is None or prev[0] != cur:
+            t = round(max(0.0, min(1.0, (bb[1] - cur) / (bb[1] - bb[0]))), 4)
+            if raw != t:
+                hb.location[1] = -t * H
+                raw = t
+        elif prev[1] != raw:                   # 사용자가 손잡이를 옮김
+            st.blink_base = bb[1] - raw * (bb[1] - bb[0])
+            cur = round(float(st.blink_base), 4)
+        last["bb"] = (cur, raw)
     try:
         _sync_emote(s, rig, st, m, from_frame)
     except Exception as e:
@@ -695,7 +760,7 @@ def _sync_emote(s, rig, st, m, from_frame):
     """감정표현 슬롯: 크기 · 위치 손잡이 ↔ 값."""
     from . import emote as EM
     g = m.get("emo")
-    if not g or g.get("lay") != 3:
+    if not g or g.get("lay") != 4:
         return
     est = EM.stack(s, g["est"])
     if est is None or not EM.grid(est):
@@ -723,6 +788,21 @@ def _sync_emote(s, rig, st, m, from_frame):
                 EM.set_size(rig, est, k, max(0.01, raw * EM.SIZE_MAX), key)
                 cur = round(EM.size(rig, est, k), 5)
             last[("z", k)] = (cur, raw)
+        hr = pbs.get("%s_r%d" % (base, k))
+        if hr is not None:                        # 회전: 가운데 = 0°
+            w9 = sl_w(g)
+            cur = round(EM.rot(rig, est, k), 3)
+            raw = round(max(0.0, min(1.0, hr.location[0] / w9)), 4)
+            prev = last.get(("r", k))
+            if from_frame or prev is None or prev[0] != cur:
+                t = round(max(0.0, min(1.0, cur / 360.0 + 0.5)), 4)
+                if raw != t:
+                    hr.location[0] = t * w9
+                    raw = t
+            elif prev[1] != raw:
+                EM.set_rot(rig, est, k, (raw - 0.5) * 360.0, key)
+                cur = round(EM.rot(rig, est, k), 3)
+            last[("r", k)] = (cur, raw)
         hp = pbs.get("%s_p%d" % (base, k))
         if hp is not None:
             ep = g["ep"]
@@ -805,11 +885,12 @@ def gz_elements(s, rig):
         m9 = _meta(rig, st) or {}
         H = float(m9.get("H") or globals()["H"])
         g9 = m9.get("emo")
-        if g9 and g9.get("lay") == 3:    # 감정표현 슬롯: 크기 · 위치 손잡이
+        if g9 and g9.get("lay") == 4:    # 감정표현 슬롯: 크기 · 위치 손잡이
             b9 = _base(st)
             for k in range(g9["n"]):
                 for kind, nm, (ox, y9) in (
                         ("esz", "%s_z%d" % (b9, k), sl_o(g9, k)),
+                        ("ero", "%s_r%d" % (b9, k), ro_o(g9, k)),
                         ("eps", "%s_p%d" % (b9, k), pad_c(g9, k))):
                     if nm in rig.pose.bones:
                         out.append({"uid": st.uid, "kind": kind, "h": nm,
@@ -818,6 +899,13 @@ def gz_elements(s, rig):
                                     "slot": k, "est": g9["est"], "slots": {},
                                     "props": {}, "prop": "", "snap": 0.0,
                                     "target": st.target})
+        bb9 = m9.get("bb")
+        if bb9 and _base(st) + "_hB" in rig.pose.bones:
+            out.append({"uid": st.uid, "kind": "bbase",
+                        "h": _base(st) + "_hB", "x0": BX,
+                        "f": _base(st) + "_frame", "vh": H, "pm": 1.0,
+                        "lo": bb9[0], "hi": bb9[1], "slots": {}, "props": {},
+                        "prop": "", "snap": 0.0, "target": st.target})
         for sd, x0, _nm in ORDER:
             hn = hname(st, sd)
             if hn in rig.pose.bones:
@@ -1124,6 +1212,7 @@ _T = (
     ("눈 · 감정표현", "Eyes · emotes", "目 · 感情表現"),
     ("표시", "Show", "表示"), ("크기", "Size", "サイズ"), ("위치", "Position", "位置"),
     ("끔", "Off", "オフ"), ("켬", "On", "オン"),
+    ("기준 높이", "Baseline", "基準の高さ"), ("회전", "Rotation", "回転"),
     ("누르면 켜짐 · 다시 누르면 꺼짐 · Shift+클릭 = 하나 더",
      "Click = on · click again = off · Shift+click = one more of the same",
      "クリックでオン · もう一度でオフ · Shift+クリック = 同じものをもう 1 つ"),

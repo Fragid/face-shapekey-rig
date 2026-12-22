@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.314
+
+### Added
+- Eye panel: blink baseline slider (fourth rail, green handle). Shows the green guide line while dragging. The scene setting is written once on release; while dragging only a canvas-object value changes.
+- Emote slots: rotation slider next to a half-length size slider (centre 0°, ends ∓180°, Ctrl = 15° steps), with the same lag-free live path. Shift+click duplicates copy rotation too.
+
+### Changed
+- Blink numbers (baseline, closed height, guide line) reach the shader through canvas-object properties instead of node constants.
+
 ## v1.0.313
 
 ### Changed
