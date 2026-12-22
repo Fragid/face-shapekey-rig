@@ -2724,14 +2724,14 @@ class FSKR_PT_f7_gaze(_SpritePanel, bpy.types.Panel):
             return
         if st.get("fx"):    # 감정표현 Plane이 골라져 있어도 눈은 얼굴 캔버스 것
             st = next((e for e in s.eyes if not e.get("fx")), st)
+        try:        # 눈썹 (양쪽 · 왼쪽 · 오른쪽 이동 · 회전): 맨 위에 (짧은 칸)
+            from . import brow as BR
+            BR.draw(lay, s, st)
+        except Exception as e:
+            lay.label(text=str(e), icon='ERROR')
         try:        # 눈 깜빡임 (기준 높이에서 세로로 감김)
             from . import blink as BK
             BK.draw(lay, s, st)
-        except Exception as e:
-            lay.label(text=str(e), icon='ERROR')
-        try:        # 눈썹 (왼쪽 · 오른쪽 따로 이동 · 회전)
-            from . import brow as BR
-            BR.draw(lay, s, st)
         except Exception as e:
             lay.label(text=str(e), icon='ERROR')
         try:        # 감정표현 (감정표현 Plane 위에, 여러 개 동시에)

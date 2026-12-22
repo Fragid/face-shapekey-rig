@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.325
+
+### Changed
+- Eyebrow controller redesigned to match the gaze controller: a box (both eyebrows) containing two rings (left / right), with a small rotation ring on a short rail above each. Values are now "both" (`Brow_X/Y/Rot`) plus per-side offsets.
+- The eyebrow box is now at the top of the eye tab.
+
 ## v1.0.324
 
 ### Added

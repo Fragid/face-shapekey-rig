@@ -4375,13 +4375,15 @@ BROW_AX = ("x", "y", "r")
 
 
 def brow_prop(s, st, side, ax):
-    """눈썹 리그 프로퍼티 이름. side 'L'/'R' (화면 기준), ax 'x'/'y'(UV)/'r'(도)."""
+    """눈썹 리그 프로퍼티 이름. side 'B' 양쪽 / 'L' / 'R' (화면 기준),
+    ax 'x'/'y'(UV)/'r'(도). 한쪽 눈썹의 실제 값 = 양쪽 + 그쪽."""
     first = True
     try:
         first = (s.eyes[0].uid == st.uid)
     except Exception:
         pass
-    return "Brow_%s_%s" % (side, {"x": "X", "y": "Y", "r": "Rot"}[ax]) + \
+    return "Brow_%s%s" % ("" if side == "B" else side + "_",
+                          {"x": "X", "y": "Y", "r": "Rot"}[ax]) + \
         ("" if first else "." + st.uid)
 
 
@@ -4425,9 +4427,12 @@ def brow_ready(s, st):
     rig = s.rig
     if rig is None or brow_prop(s, st, "L", "x") not in rig.keys():
         return False
+    if brow_prop(s, st, "B", "x") not in rig.keys():
+        return False
     m = bpy.data.materials.get(_MAT_PREFIX + st.uid)
-    return m is not None and m.node_tree is not None and \
-        m.node_tree.nodes.get("BRW_c_L") is not None
+    nd = m.node_tree.nodes.get("BRW_c_L") if m is not None and \
+        m.node_tree is not None else None
+    return nd is not None and nd.get("fskr_brw_v", 0) >= 2
 
 
 # ----- 속눈썹 회전 (왼쪽 · 오른쪽 눈 따로, 찍은 피벗 기준) -----
@@ -4937,8 +4942,7 @@ def _eye_mat(s, st, over=False, plate=False):
         blo = 'L' if bhi == 'R' else 'R'
         mob[LASH_HI] = 1 if bhi == 'R' else 0
         bw = {}
-        for i9, sd in enumerate(("L", "R")):
-            pr9 = {}
+        for sd in ("B", "L", "R"):
             for ax9 in BROW_AX:
                 bp9 = brow_prop(s, lst, sd, ax9)
                 if ax9 == "r":
@@ -4950,21 +4954,28 @@ def _eye_mat(s, st, over=False, plate=False):
                 lk9 = "%s_%s_%s" % (BROW_L, sd, ax9)
                 if lk9 not in mob.keys():
                     mob[lk9] = 0.0
-                pr9[ax9] = [("v", rig, '["%s"]' % bp9),
-                            ("l", mob, '["%s"]' % lk9)]
+        for i9, sd in enumerate(("L", "R")):
+            pr9 = {}
+            for ax9 in BROW_AX:     # 한쪽 값 + 양쪽 값 (+ 각각의 끄는 중인 차이)
+                pr9[ax9] = [
+                    ("v", rig, '["%s"]' % brow_prop(s, lst, sd, ax9)),
+                    ("l", mob, '["%s_%s_%s"]' % (BROW_L, sd, ax9)),
+                    ("b", rig, '["%s"]' % brow_prop(s, lst, "B", ax9)),
+                    ("k", mob, '["%s_B_%s"]' % (BROW_L, ax9))]
             sgr = (-1.0 if sd == 'L' else 1.0) * (1.0 if bhi == 'R' else -1.0)
             sgx = 1.0 if bhi == 'R' else -1.0
             pu9, pv9 = brow_center(s, lst, sd)
             for nm9, ex9, prs9, dv9 in (
-                    ("c", "cos(radians(%r*(v+l)))" % sgr, pr9["r"], 1.0),
-                    ("s", "sin(radians(%r*(v+l)))" % sgr, pr9["r"], 0.0),
-                    ("x", "%r*(v+l)" % sgx, pr9["x"], 0.0),
-                    ("y", "v+l", pr9["y"], 0.0),
+                    ("c", "cos(radians(%r*(v+l+b+k)))" % sgr, pr9["r"], 1.0),
+                    ("s", "sin(radians(%r*(v+l+b+k)))" % sgr, pr9["r"], 0.0),
+                    ("x", "%r*(v+l+b+k)" % sgx, pr9["x"], 0.0),
+                    ("y", "v+l+b+k", pr9["y"], 0.0),
                     ("u", None, None, float(pu9)),
                     ("p", None, None, float(pv9))):
                 nd9 = node('ShaderNodeValue', -2500 - 60 * len(bw),
                            -1700 - 200 * i9)
                 nd9.name = nd9.label = "BRW_%s_%s" % (nm9, sd)
+                nd9["fskr_brw_v"] = 2       # 2: 양쪽 값이 더해짐
                 nd9.outputs[0].default_value = dv9
                 if ex9 is not None:
                     _drv_vars(nd9.outputs[0], None, ex9, prs9)

@@ -125,7 +125,7 @@ def elements(s, rig):
 
 
 def frame_matrix(rig, el):
-    if el["kind"] == "gaze":
+    if el["kind"] in ("gaze", "bpos", "brot"):
         # 손잡이 자신의 이동을 뺀 자리 (부모 포즈 × 레스트 상대 위치)
         pb = rig.pose.bones[el["h"]]
         par = pb.parent
@@ -245,41 +245,12 @@ def blink_follow(s, rig, el, uv):
 
 
 def brow_targets(s, st9, el, uv):
-    """눈썹 손잡이를 uv 자리에 놓았을 때 {(쪽, 축): 값}.
-    '양쪽'은 지금의 좌우 차이를 그대로 둔 채 둘을 같은 만큼 움직인다."""
-    from . import blink as _b9          # noqa: F401
-    from . import brow as BR
+    """눈썹 손잡이를 uv 자리에 놓았을 때 {(쪽, 축): 값}. 쪽: 'B' 양쪽 / 'L' / 'R'."""
     from . import eye as EY
     if el["kind"] == "bpos":
-        new = {"x": float(uv[0]) * EY.BROW_R, "y": float(uv[1]) * EY.BROW_R}
-    else:
-        new = {"r": float(uv[0]) * EY.BROW_MAX}
-    if el.get("side"):
-        return {(el["side"], ax): v for ax, v in new.items()}
-    d9 = _ELIVE.setdefault(el["h"], {})
-    if "b0" not in d9:
-        d9["b0"] = {(sd, ax): BR.value(s, st9, sd, ax)
-                    for sd in ("L", "R") for ax in EY.BROW_AX}
-    b0 = d9["b0"]
-    out = {}
-    for ax, v in new.items():
-        dd = v - (b0[("L", ax)] + b0[("R", ax)]) / 2.0
-        out[("L", ax)] = b0[("L", ax)] + dd
-        out[("R", ax)] = b0[("R", ax)] + dd
-    return out
-
-
-def brow_follow(s, rig, el):
-    """눈썹 손잡이와 같이 움직이는 손잡이: [(본 이름, 따라가는 비율)].
-    '양쪽'을 끌면 왼쪽 · 오른쪽이 그대로, 한쪽을 끌면 '양쪽'이 절반."""
-    from . import brow as BR
-    st9 = BR.stack_of(s, el["uid"])
-    if st9 is None:
-        return []
-    nm = BR.mname if el["kind"] == "bpos" else BR.rname
-    pairs = (("L", 1.0), ("R", 1.0)) if not el.get("side") else (("", 0.5),)
-    return [(nm(st9, sd), k) for sd, k in pairs
-            if nm(st9, sd) in rig.pose.bones]
+        return {(el["side"], "x"): float(uv[0]) * EY.BROW_R,
+                (el["side"], "y"): float(uv[1]) * EY.BROW_R}
+    return {(el["side"], "r"): float(uv[0]) * EY.BROW_MAX}
 
 
 def lrot_targets(s, st9, el, uv):
@@ -327,10 +298,10 @@ def uv_now(rig, el):
 def uv_local(el, uv):
     if el["kind"] in ("esz", "ero"):   # ox, oy = 틀 안에서 손잡이의 제자리
         return el["ox"] + uv[0] * el["vh"], el["oy"]
-    if el["kind"] == "bpos":
-        return el["ox"] + uv[0] * el["pm"], el["oy"] + uv[1] * el["pm"]
+    if el["kind"] == "bpos":           # (틀 = 손잡이의 제자리: frame_matrix)
+        return uv[0] * el["pm"], uv[1] * el["pm"]
     if el["kind"] == "brot":
-        return el["ox"], el["oy"] + uv[0] * el["vh"]
+        return 0.0, uv[0] * el["vh"]
     if el["kind"] == "bbase":
         return el.get("x0", 0.0), -uv[0] * el["vh"]
     if el["kind"] == "lrot":           # oy = 회전 레일의 위 끝
@@ -378,19 +349,18 @@ def uv_clamp(el, x, y, snap=False):
         t = max(0.0, min(1.0, (x - el["ox"]) / el["vh"]))
         return (round(t * 20.0) / 20.0 if snap else t), 0.0
     if el["kind"] == "bpos":
-        u = max(-1.0, min(1.0, (x - el["ox"]) / el["pm"]))
-        v = max(-1.0, min(1.0, (y - el["oy"]) / el["pm"]))
+        u = max(-1.0, min(1.0, x / el["pm"]))
+        v = max(-1.0, min(1.0, y / el["pm"]))
         if snap:
             u, v = round(u * 4.0) / 4.0, round(v * 4.0) / 4.0
-        elif abs(u) < 0.08 and abs(v) < 0.08 and not el.get("_fine") \
-                and el.get("side"):
+        elif abs(u) < 0.08 and abs(v) < 0.08 and not el.get("_fine"):
             u = v = 0.0                       # 가운데 근처는 살짝 붙음
         return u, v
     if el["kind"] == "brot":
-        u = max(-1.0, min(1.0, (y - el["oy"]) / el["vh"]))
+        u = max(-1.0, min(1.0, y / el["vh"]))
         if snap:
             u = round(u * 4.0) / 4.0          # Ctrl: 7.5° 단위
-        elif abs(u) < 0.07 and not el.get("_fine") and el.get("side"):
+        elif abs(u) < 0.07 and not el.get("_fine"):
             u = 0.0                           # 0° 근처는 살짝 붙음
         return u, 0.0
     if el["kind"] == "ero":            # 가운데 = 0°, 양 끝 = ∓180°
@@ -660,8 +630,7 @@ def live(s, rig, el, uv):
         st9 = BR.stack_of(s, el["uid"])
         if st9 is None:
             return False
-        drag_hide(rig, el, [el["h"]] + [n for n, _k in
-                                        brow_follow(s, rig, el)])
+        drag_hide(rig, el)      # 딸린 손잡이(고리 · 회전)까지 숨기고 따라 그림
         return BR.live(s, st9, brow_targets(s, st9, el, uv))
     if el["kind"] == "bbase":
         # 눈 감는 기준 높이: 끄는 동안에는 캔버스 오브젝트의 값(셰이더가 읽음)만
@@ -1104,7 +1073,7 @@ def ghost_items(rig, el, uv):
     W = rig.matrix_world
     d = handle_matrix(rig, el, uv).translation - (W @ pb.matrix).translation
     out = []
-    if el["kind"] == "gaze":            # 딸린 것(테두리 · 좌우 손잡이)까지 통째로
+    if el["kind"] in ("gaze", "bpos", "brot"):  # 딸린 것까지 통째로
         todo = [pb]
         while todo:
             b = todo.pop()
@@ -1112,13 +1081,6 @@ def ghost_items(rig, el, uv):
             out.append((b, d, b is pb))
         return out
     out.append((pb, d, True))
-    if el["kind"] in ("bpos", "brot"):
-        try:                            # 같이 움직이는 눈썹 손잡이
-            s9 = bpy.context.scene.fskr
-            for hn, k9 in brow_follow(s9, rig, el):
-                out.append((rig.pose.bones[hn], d * k9, False))
-        except Exception as e:
-            print("FSKR ghost brow:", e)
     if el["kind"] == "lrot":
         try:                            # 같이 움직이는 회전 손잡이
             s9 = bpy.context.scene.fskr
