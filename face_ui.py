@@ -3376,6 +3376,25 @@ class FSKR_PT_f9_mesh(_SpritePanel, bpy.types.Panel):
             return
         hd = lay.row()
         hd.label(text=_tr("고른 파츠: ") + L.name, icon='RESTRICT_SELECT_OFF')
+        # 고른 파츠의 지금 그림 (파츠 탭과 같은 썸네일. 여기서는 보기만 함)
+        try:
+            from . import atlas as AT
+            cst, cL = EY._cell_source(s, st, L)
+            if not EY._thumbs_ready(cst, cL):
+                EY._thumbs_request(cst, cL)
+            cols9 = max(1, int(cL.cols))
+            ci = int(EY.part_cell_now(s.rig, cst, cL)) if s.rig else 0
+            rc = (ci // cols9, ci % cols9)
+            ic = AT._PREV_ICONS.get(EY._thumb_uid(cst, cL), {}).get(rc)
+            tb = lay.box().column(align=True)
+            if ic:
+                tb.template_icon(icon_value=ic, scale=7.0)
+            tl = tb.row()
+            tl.alignment = 'CENTER'
+            tl.active = False
+            tl.label(text=_tr("그림") + " %d-%d" % rc)
+        except Exception as e:
+            print("FSKR mesh tab thumbnail:", e)
         PP.draw_mesh_box(lay, s, st, L)
 
 

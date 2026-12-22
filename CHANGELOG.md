@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.340
+
+- Mesh tab: shows the selected part's current cell thumbnail and cell number (view only).
+
 ## v1.0.339
 
 - New "메시" (Mesh) tab in sprite mode: a part list (mesh parts marked) and the mesh part box (convert, pins, mesh edit, weights, IK, depth, mirror control). The parts tab keeps only a button that opens the Mesh tab.
