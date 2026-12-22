@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.324
+
+### Added
+- Eyebrow controller in front of the face (above the gaze controller): move and rotate each eyebrow separately or both together. New module `brow.py`, rig props `Brow_L_X/Y/Rot` and `Brow_R_X/Y/Rot`, per-side transform in the face material, N-panel box in the eye tab.
+
 ## v1.0.323
 
 ### Changed

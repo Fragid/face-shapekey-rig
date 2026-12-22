@@ -2729,6 +2729,11 @@ class FSKR_PT_f7_gaze(_SpritePanel, bpy.types.Panel):
             BK.draw(lay, s, st)
         except Exception as e:
             lay.label(text=str(e), icon='ERROR')
+        try:        # 눈썹 (왼쪽 · 오른쪽 따로 이동 · 회전)
+            from . import brow as BR
+            BR.draw(lay, s, st)
+        except Exception as e:
+            lay.label(text=str(e), icon='ERROR')
         try:        # 감정표현 (감정표현 Plane 위에, 여러 개 동시에)
             from . import emote as EM
             EM.draw(lay, s)
@@ -5888,5 +5893,7 @@ face_classes = face_classes + (FSKR_OT_canvas_target_head,
 face_classes = face_classes + (FSKR_OT_gaze_auto,)
 from . import blink as _BK                    # noqa: E402
 from . import emote as _EM                    # noqa: E402
+from . import brow as _BR                     # noqa: E402
 from . import emote_plate as _EP              # noqa: E402
-face_classes = face_classes + _BK.classes + _EM.classes + _EP.classes
+face_classes = face_classes + _BK.classes + _EM.classes + _EP.classes + \
+    _BR.classes

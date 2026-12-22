@@ -940,6 +940,11 @@ def _sync(scene, from_frame=False):
             _sync_one(scene, s, rig, st, from_frame)
         except Exception as e:
             print("FSKR eye vp sync:", e)
+        try:        # 눈썹 컨트롤러 (얼굴 앞)
+            from . import brow as BR
+            BR.sync_one(s, rig, st, from_frame)
+        except Exception as e:
+            print("FSKR brow sync:", e)
 
 
 def _sync_safe(scene, from_frame):
@@ -974,6 +979,11 @@ def _on_frame(scene, depsgraph=None):
 def _on_load(*_a):
     _LAST.clear()
     _COL_DONE.clear()
+    try:
+        from . import brow as BR
+        BR._LAST.clear()
+    except Exception:
+        pass
 
 
 # ------------------------------------------------------------------

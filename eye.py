@@ -2288,6 +2288,10 @@ class FSKR_EyeLayer(bpy.types.PropertyGroup):
         update=_rebuild_cb,
         description="눈을 감을 때 이 파츠는 세로로 눌리지 않고, 모양 그대로 기준선 "
                     "쪽으로 움직이기만 합니다 (속눈썹). 자식 파츠도 같이 움직입니다")
+    brow: bpy.props.BoolProperty(
+        name="눈썹", default=False, update=_rebuild_cb,
+        description="눈썹 컨트롤러(왼쪽 · 오른쪽 따로 이동 · 회전)로 움직이는 "
+                    "파츠입니다. 자식 파츠도 같이 움직입니다")
     look: bpy.props.BoolProperty(
         name="시선 따라 이동", default=False, update=_rebuild_cb,
         description="시선 패드를 움직이면 이 레이어가 따라 움직입니다 "
@@ -4363,6 +4367,69 @@ def blink_mats(st):
     return out
 
 
+# ----- 눈썹 (왼쪽 · 오른쪽 따로 이동 · 회전) -----
+BROW_R = 0.06                   # 패드 끝의 이동량 (캔버스 UV)
+BROW_MAX = 30.0                 # 회전 레일 끝의 각도 (도)
+BROW_L = "fskr_lbw"             # 끄는 중인 차이 (+ _L_x / _L_y / _L_r ...), 캔버스 오브젝트
+BROW_AX = ("x", "y", "r")
+
+
+def brow_prop(s, st, side, ax):
+    """눈썹 리그 프로퍼티 이름. side 'L'/'R' (화면 기준), ax 'x'/'y'(UV)/'r'(도)."""
+    first = True
+    try:
+        first = (s.eyes[0].uid == st.uid)
+    except Exception:
+        pass
+    return "Brow_%s_%s" % (side, {"x": "X", "y": "Y", "r": "Rot"}[ax]) + \
+        ("" if first else "." + st.uid)
+
+
+def brow_eff(lst, L):
+    """이 파츠가 눈썹으로 움직이는가 (자기 또는 부모가 눈썹이면)."""
+    if getattr(L, "brow", False):
+        return True
+    try:
+        return any(getattr(A, "brow", False) for A in layer_ancestors(lst, L))
+    except Exception:
+        return False
+
+
+def brow_layers(st):
+    return [L for L in st.layers if getattr(L, "brow", False)
+            and getattr(L, "kind", 'PART') != 'MOUTH']
+
+
+def brow_center(s, st, side):
+    """그쪽 눈썹 그림의 가운데 (캔버스 UV): 회전의 중심."""
+    u, v = 0.5, 0.6
+    try:
+        ls = brow_layers(st)
+        if ls:
+            A = ls[0]
+            bb = cell_bbox(s, st, A)
+            u0, u1, v0, v1 = bb if bb else (0.0, 1.0, 0.0, 1.0)
+            W = layer_world_aff(s, st, A)
+            u, v = aff_apply(W, (u0 + u1) / 2.0, (v0 + v1) / 2.0)
+            u, v = float(u), float(v)
+    except Exception:
+        pass
+    hi = lash_side_hi(st)
+    if (u > 0.5) != (side == hi):       # 반대쪽 눈썹: 좌우 거울
+        u = 1.0 - u
+    return u, v
+
+
+def brow_ready(s, st):
+    """눈썹 이동 · 회전이 셰이더에 들어가 있는가."""
+    rig = s.rig
+    if rig is None or brow_prop(s, st, "L", "x") not in rig.keys():
+        return False
+    m = bpy.data.materials.get(_MAT_PREFIX + st.uid)
+    return m is not None and m.node_tree is not None and \
+        m.node_tree.nodes.get("BRW_c_L") is not None
+
+
 # ----- 속눈썹 회전 (왼쪽 · 오른쪽 눈 따로, 찍은 피벗 기준) -----
 LASH_MAX = 45.0                 # 슬라이더 끝의 각도 (도)
 LASH_L = "fskr_llr"             # 끄는 중인 회전 차이 (+ _L / _R), 캔버스 오브젝트
@@ -4846,6 +4913,99 @@ def _eye_mat(s, st, over=False, plate=False):
             link(vy, cb9.inputs[1])
             return cb9.outputs[0]
 
+    # ---- 눈썹: 왼쪽 · 오른쪽 따로 이동 + 그림 가운데를 중심으로 회전 ----
+    #   값은 리그 프로퍼티 Brow_L_X / _Y / _Rot (+ _R). 끄는 중인 차이는 캔버스 값.
+    #   X · Y 는 화면 기준(오른쪽 · 위가 +)의 캔버스 UV, 회전은 + = 눈썹 바깥 끝이 올라감.
+    brw_xf = None
+    if mob is not None and any(getattr(L9, "brow", False)
+                               for L9 in lst.layers):
+        bhi = 'R'               # u 가 큰 쪽이 화면 오른쪽인가
+        basp = 1.0              # 캔버스의 가로/세로
+        try:
+            qa = canvas_uv_point(rig, mob, 0.25, 0.5)
+            qb = canvas_uv_point(rig, mob, 0.75, 0.5)
+            qc = canvas_uv_point(rig, mob, 0.5, 0.25)
+            qd = canvas_uv_point(rig, mob, 0.5, 0.75)
+            if qa is not None and qb is not None and qb.x < qa.x:
+                bhi = 'L'
+            if None not in (qa, qb, qc, qd) and (qd - qc).length > 1e-9:
+                basp = (qb - qa).length / (qd - qc).length
+        except Exception:
+            pass
+        if mall:
+            bhi = 'L' if bhi == 'R' else 'R'
+        blo = 'L' if bhi == 'R' else 'R'
+        mob[LASH_HI] = 1 if bhi == 'R' else 0
+        bw = {}
+        for i9, sd in enumerate(("L", "R")):
+            pr9 = {}
+            for ax9 in BROW_AX:
+                bp9 = brow_prop(s, lst, sd, ax9)
+                if ax9 == "r":
+                    _ensure_float(rig, bp9, 0.0, -180.0, 180.0,
+                                  soft=(-BROW_MAX, BROW_MAX))
+                else:
+                    _ensure_float(rig, bp9, 0.0, -1.0, 1.0,
+                                  soft=(-BROW_R, BROW_R))
+                lk9 = "%s_%s_%s" % (BROW_L, sd, ax9)
+                if lk9 not in mob.keys():
+                    mob[lk9] = 0.0
+                pr9[ax9] = [("v", rig, '["%s"]' % bp9),
+                            ("l", mob, '["%s"]' % lk9)]
+            sgr = (-1.0 if sd == 'L' else 1.0) * (1.0 if bhi == 'R' else -1.0)
+            sgx = 1.0 if bhi == 'R' else -1.0
+            pu9, pv9 = brow_center(s, lst, sd)
+            for nm9, ex9, prs9, dv9 in (
+                    ("c", "cos(radians(%r*(v+l)))" % sgr, pr9["r"], 1.0),
+                    ("s", "sin(radians(%r*(v+l)))" % sgr, pr9["r"], 0.0),
+                    ("x", "%r*(v+l)" % sgx, pr9["x"], 0.0),
+                    ("y", "v+l", pr9["y"], 0.0),
+                    ("u", None, None, float(pu9)),
+                    ("p", None, None, float(pv9))):
+                nd9 = node('ShaderNodeValue', -2500 - 60 * len(bw),
+                           -1700 - 200 * i9)
+                nd9.name = nd9.label = "BRW_%s_%s" % (nm9, sd)
+                nd9.outputs[0].default_value = dv9
+                if ex9 is not None:
+                    _drv_vars(nd9.outputs[0], None, ex9, prs9)
+                bw[nm9 + sd] = nd9.outputs[0]
+        bdf = {q: math('SUBTRACT', bw[q + bhi], bw[q + blo],
+                       -2250, -1700 - 60 * j9)
+               for j9, q in enumerate(("c", "s", "x", "y", "u", "p"))}
+
+        def brw_xf(uv, x9, y9):
+            """찾아볼 자리를 (이동 → 회전)의 반대로 → 그림이 옮겨지고 돌아감."""
+            sp9 = node('ShaderNodeSeparateXYZ', x9, y9)
+            link(uv, sp9.inputs[0])
+            sel = math('GREATER_THAN', sp9.outputs[0], 0.5, x9 + 30, y9 - 60)
+
+            def pick(q, k):
+                return math('ADD', math('MULTIPLY', sel, bdf[q],
+                                        x9 + 60, y9 - 60 - 30 * k),
+                            bw[q + blo], x9 + 90, y9 - 60 - 30 * k)
+            c9, s9, mx9, my9, pu, pv = (pick(q, k) for k, q in enumerate(
+                ("c", "s", "x", "y", "u", "p")))
+            dx = math('MULTIPLY',
+                      math('SUBTRACT',
+                           math('SUBTRACT', sp9.outputs[0], mx9,
+                                x9 + 110, y9 - 60), pu, x9 + 120, y9 - 60),
+                      basp, x9 + 150, y9 - 60)
+            dy = math('SUBTRACT',
+                      math('SUBTRACT', sp9.outputs[1], my9, x9 + 110, y9 - 100),
+                      pv, x9 + 120, y9 - 100)
+            sx9 = math('ADD', math('MULTIPLY', dx, c9, x9 + 180, y9 - 60),
+                       math('MULTIPLY', dy, s9, x9 + 180, y9 - 90),
+                       x9 + 210, y9 - 60)
+            sy9 = math('SUBTRACT',
+                       math('MULTIPLY', dy, c9, x9 + 180, y9 - 120),
+                       math('MULTIPLY', dx, s9, x9 + 180, y9 - 150),
+                       x9 + 210, y9 - 120)
+            cb9 = node('ShaderNodeCombineXYZ', x9 + 270, y9 - 60)
+            link(math('ADD', math('DIVIDE', sx9, basp, x9 + 240, y9 - 60),
+                      pu, x9 + 255, y9 - 60), cb9.inputs[0])
+            link(math('ADD', sy9, pv, x9 + 240, y9 - 120), cb9.inputs[1])
+            return cb9.outputs[0]
+
     # 숨긴 파츠도 셰이더에 넣고 '보이기' 값(키 가능)으로 끈다
     # 메시로 꺼낸 파츠는 캔버스에서 그리지 않음 (메시 오브젝트가 그림)
     layers = [L for L in lst.layers if _layer_image(s, L) is not None
@@ -5131,6 +5291,8 @@ def _eye_mat(s, st, over=False, plate=False):
                     luv = blk_rot(luv, -1960, y + 220)
             else:
                 luv = blk_uv(luv, -2150, y + 220)
+        if brw_xf is not None and brow_eff(lst, L):
+            luv = brw_xf(luv, -1960, y + 340)
         srcs = [luv]
         if sym_built(L):  # 대칭: 데칼 가운데 기준 반대쪽에 하나 더 (그림도 반전)
             sm = node('ShaderNodeMapping', -1900, y - 260,

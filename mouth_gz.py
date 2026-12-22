@@ -117,6 +117,8 @@ def elements(s, rig):
     try:        # 눈 깜빡임 슬라이더
         from . import eye_vp as EV
         out.extend(EV.gz_elements(s, rig))
+        from . import brow as BR
+        out.extend(BR.gz_elements(s, rig))  # 눈썹 (얼굴 앞)
     except Exception as e:
         print("FSKR eye vp elements:", e)
     return out
@@ -242,6 +244,44 @@ def blink_follow(s, rig, el, uv):
     return out
 
 
+def brow_targets(s, st9, el, uv):
+    """눈썹 손잡이를 uv 자리에 놓았을 때 {(쪽, 축): 값}.
+    '양쪽'은 지금의 좌우 차이를 그대로 둔 채 둘을 같은 만큼 움직인다."""
+    from . import blink as _b9          # noqa: F401
+    from . import brow as BR
+    from . import eye as EY
+    if el["kind"] == "bpos":
+        new = {"x": float(uv[0]) * EY.BROW_R, "y": float(uv[1]) * EY.BROW_R}
+    else:
+        new = {"r": float(uv[0]) * EY.BROW_MAX}
+    if el.get("side"):
+        return {(el["side"], ax): v for ax, v in new.items()}
+    d9 = _ELIVE.setdefault(el["h"], {})
+    if "b0" not in d9:
+        d9["b0"] = {(sd, ax): BR.value(s, st9, sd, ax)
+                    for sd in ("L", "R") for ax in EY.BROW_AX}
+    b0 = d9["b0"]
+    out = {}
+    for ax, v in new.items():
+        dd = v - (b0[("L", ax)] + b0[("R", ax)]) / 2.0
+        out[("L", ax)] = b0[("L", ax)] + dd
+        out[("R", ax)] = b0[("R", ax)] + dd
+    return out
+
+
+def brow_follow(s, rig, el):
+    """눈썹 손잡이와 같이 움직이는 손잡이: [(본 이름, 따라가는 비율)].
+    '양쪽'을 끌면 왼쪽 · 오른쪽이 그대로, 한쪽을 끌면 '양쪽'이 절반."""
+    from . import brow as BR
+    st9 = BR.stack_of(s, el["uid"])
+    if st9 is None:
+        return []
+    nm = BR.mname if el["kind"] == "bpos" else BR.rname
+    pairs = (("L", 1.0), ("R", 1.0)) if not el.get("side") else (("", 0.5),)
+    return [(nm(st9, sd), k) for sd, k in pairs
+            if nm(st9, sd) in rig.pose.bones]
+
+
 def lrot_targets(s, st9, el, uv):
     """회전 손잡이를 uv 자리에 놓았을 때 {'L': 도, 'R': 도} (바뀌는 쪽만).
     '양쪽'은 지금의 좌우 차이를 그대로 둔 채 둘을 같은 만큼 돌린다."""
@@ -261,6 +301,11 @@ def uv_now(rig, el):
     b = rig.pose.bones[el["h"]]
     if el["kind"] in ("esz", "ero"):
         return (max(0.0, min(1.0, b.location[0] / el["vh"])), 0.0)
+    if el["kind"] == "bpos":           # 눈썹 이동 패드 (-1 ~ 1)
+        return (max(-1.0, min(1.0, b.location[0] / el["pm"])),
+                max(-1.0, min(1.0, b.location[1] / el["pm"])))
+    if el["kind"] == "brot":           # 눈썹 회전 레일 (아래 -1 ~ 위 1)
+        return (max(-1.0, min(1.0, b.location[1] / el["vh"])), 0.0)
     if el["kind"] in ("bbase", "lrot"):    # 위 = 0, 아래 = 1
         return (max(0.0, min(1.0, -b.location[1] / el["vh"])), 0.0)
     if el["kind"] == "eps":
@@ -282,6 +327,10 @@ def uv_now(rig, el):
 def uv_local(el, uv):
     if el["kind"] in ("esz", "ero"):   # ox, oy = 틀 안에서 손잡이의 제자리
         return el["ox"] + uv[0] * el["vh"], el["oy"]
+    if el["kind"] == "bpos":
+        return el["ox"] + uv[0] * el["pm"], el["oy"] + uv[1] * el["pm"]
+    if el["kind"] == "brot":
+        return el["ox"], el["oy"] + uv[0] * el["vh"]
     if el["kind"] == "bbase":
         return el.get("x0", 0.0), -uv[0] * el["vh"]
     if el["kind"] == "lrot":           # oy = 회전 레일의 위 끝
@@ -328,6 +377,22 @@ def uv_clamp(el, x, y, snap=False):
     if el["kind"] == "esz":
         t = max(0.0, min(1.0, (x - el["ox"]) / el["vh"]))
         return (round(t * 20.0) / 20.0 if snap else t), 0.0
+    if el["kind"] == "bpos":
+        u = max(-1.0, min(1.0, (x - el["ox"]) / el["pm"]))
+        v = max(-1.0, min(1.0, (y - el["oy"]) / el["pm"]))
+        if snap:
+            u, v = round(u * 4.0) / 4.0, round(v * 4.0) / 4.0
+        elif abs(u) < 0.08 and abs(v) < 0.08 and not el.get("_fine") \
+                and el.get("side"):
+            u = v = 0.0                       # 가운데 근처는 살짝 붙음
+        return u, v
+    if el["kind"] == "brot":
+        u = max(-1.0, min(1.0, (y - el["oy"]) / el["vh"]))
+        if snap:
+            u = round(u * 4.0) / 4.0          # Ctrl: 7.5° 단위
+        elif abs(u) < 0.07 and not el.get("_fine") and el.get("side"):
+            u = 0.0                           # 0° 근처는 살짝 붙음
+        return u, 0.0
     if el["kind"] == "ero":            # 가운데 = 0°, 양 끝 = ∓180°
         t = max(0.0, min(1.0, (x - el["ox"]) / el["vh"]))
         if snap:
@@ -406,6 +471,13 @@ def values(el, uv):
     if el["kind"] == "esz":
         from . import emote as EM
         return {"size": float(uv[0]) * EM.SIZE_MAX}
+    if el["kind"] == "bpos":
+        from . import eye as EY
+        return {"x": float(uv[0]) * EY.BROW_R + 1e-9,
+                "y": float(uv[1]) * EY.BROW_R + 1e-9}
+    if el["kind"] == "brot":
+        from . import eye as EY
+        return {"rot": float(uv[0]) * EY.BROW_MAX + 1e-9}
     if el["kind"] == "ero":
         return {"rot": (float(uv[0]) - 0.5) * 360.0 + 1e-9}
     if el["kind"] == "bbase":
@@ -583,6 +655,14 @@ def live(s, rig, el, uv):
     from . import mouth as MO
     if el["kind"] == "gaze":
         return _gaze_live(s, rig, el, uv)
+    if el["kind"] in ("bpos", "brot"):
+        from . import brow as BR
+        st9 = BR.stack_of(s, el["uid"])
+        if st9 is None:
+            return False
+        drag_hide(rig, el, [el["h"]] + [n for n, _k in
+                                        brow_follow(s, rig, el)])
+        return BR.live(s, st9, brow_targets(s, st9, el, uv))
     if el["kind"] == "bbase":
         # 눈 감는 기준 높이: 끄는 동안에는 캔버스 오브젝트의 값(셰이더가 읽음)만
         # 바꾼다. 씬 설정(blink_base)은 손을 뗄 때 한 번만 적는다 — 씬 값을 고치면
@@ -797,8 +877,15 @@ def _pos_commit(s, rig, it, el, uv):
 def cancel(s, el):
     from . import atlas as AT
     from . import mouth as MO
-    if el["kind"] in ("bbase", "blink", "lrot"):
+    if el["kind"] in ("bbase", "blink", "lrot", "bpos", "brot"):
         drag_show(s.rig)
+    if el["kind"] in ("bpos", "brot"):
+        from . import brow as BR
+        _ELIVE.pop(el["h"], None)
+        st9 = BR.stack_of(s, el["uid"])
+        if st9 is not None:
+            BR.live_clear(st9)
+        return
     if el["kind"] == "bbase":
         from . import blink as BK
         from . import eye as EY
@@ -857,8 +944,20 @@ def commit(s, rig, el, uv):
     from . import mouth as MO
     if el["kind"] == "gaze":
         return _gaze_commit(s, rig, el, uv)
-    if el["kind"] in ("bbase", "blink", "lrot"):
+    if el["kind"] in ("bbase", "blink", "lrot", "bpos", "brot"):
         drag_show(rig)
+    if el["kind"] in ("bpos", "brot"):
+        from . import brow as BR
+        from . import eye_vp as EV
+        st9 = BR.stack_of(s, el["uid"])
+        if st9 is None:
+            return False
+        tg9 = brow_targets(s, st9, el, uv)
+        _ELIVE.pop(el["h"], None)
+        ok = BR.commit(s, st9, tg9, key=EV._autokey())
+        BR._LAST.pop(st9.uid, None)     # 손잡이 여섯의 자리를 값에서 다시 맞춤
+        BR.sync_one(s, rig, st9, True)
+        return ok
     if el["kind"] == "lrot":
         from . import blink as BK
         from . import eye_vp as EV
@@ -994,7 +1093,7 @@ def commit(s, rig, el, uv):
 _OVERRIDE = {}      # 손잡이 본 이름 -> 끄는 중인 위치 (uv): 고리를 여기 그림
 
 
-GHOST_KINDS = ("gaze", "blink", "lrot", "bbase")
+GHOST_KINDS = ("gaze", "blink", "lrot", "bbase", "bpos", "brot")
 
 
 def ghost_items(rig, el, uv):
@@ -1013,6 +1112,13 @@ def ghost_items(rig, el, uv):
             out.append((b, d, b is pb))
         return out
     out.append((pb, d, True))
+    if el["kind"] in ("bpos", "brot"):
+        try:                            # 같이 움직이는 눈썹 손잡이
+            s9 = bpy.context.scene.fskr
+            for hn, k9 in brow_follow(s9, rig, el):
+                out.append((rig.pose.bones[hn], d * k9, False))
+        except Exception as e:
+            print("FSKR ghost brow:", e)
     if el["kind"] == "lrot":
         try:                            # 같이 움직이는 회전 손잡이
             s9 = bpy.context.scene.fskr
@@ -1186,7 +1292,7 @@ def _draw_ring(rig_name, el, opself):
 def grab_element(s, rig, bone_name):
     """이 본이 입 패드/슬라이더 손잡이면 그 정보."""
     if not bone_name or not bone_name.startswith(("FP_spr_", "FP_eye_",
-                                                  "FP_eyp_")):
+                                                  "FP_eyp_", "FP_brw_")):
         return None
     return next((e for e in elements(s, rig) if e["h"] == bone_name), None)
 
@@ -1260,7 +1366,7 @@ class FSKR_OT_handle_key(bpy.types.Operator):
             els = []
             for pb in rig.pose.bones:
                 if _sel_get(pb) and pb.name.startswith(
-                        ("FP_spr_", "FP_eye_", "FP_eyp_")):
+                        ("FP_spr_", "FP_eye_", "FP_eyp_", "FP_brw_")):
                     el = grab_element(s, rig, pb.name)
                     if el is not None:
                         els.append(el)
