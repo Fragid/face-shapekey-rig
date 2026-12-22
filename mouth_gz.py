@@ -1259,6 +1259,213 @@ def grab_element(s, rig, bone_name):
     return next((e for e in elements(s, rig) if e["h"] == bone_name), None)
 
 
+# ------------------------------------------------------------------
+# 회전 (눈썹): 손잡이를 고르고 R, 또는 고리 위의 둥근 화살표를 끌기
+# ------------------------------------------------------------------
+
+ROT_LIMIT = 90.0
+
+
+def rot_sign(el):
+    """화면에서 반시계로 돌릴 때 값이 +인가. 값은 '+ = 바깥 끝이 올라감'이라
+    화면 왼쪽 눈썹은 반대 (시계 방향이 +)."""
+    return -1.0 if el.get("side") == "L" else 1.0
+
+
+def rot_now(s, el):
+    from . import brow as BR
+    st9 = BR.stack_of(s, el["uid"])
+    return BR.value(s, st9, el["side"], "r") if st9 is not None else 0.0
+
+
+def rot_live(s, rig, el, deg):
+    from . import brow as BR
+    st9 = BR.stack_of(s, el["uid"])
+    return st9 is not None and BR.live(s, st9, {(el["side"], "r"): deg})
+
+
+def rot_cancel(s, el):
+    from . import brow as BR
+    st9 = BR.stack_of(s, el["uid"])
+    if st9 is not None:
+        BR.live_clear(st9)
+
+
+def rot_commit(s, rig, el, deg):
+    from . import brow as BR
+    from . import eye_vp as EV
+    st9 = BR.stack_of(s, el["uid"])
+    return st9 is not None and BR.commit(s, st9, {(el["side"], "r"): deg},
+                                         key=EV._autokey())
+
+
+class RotDrag:
+    """마우스가 손잡이 둘레를 돈 만큼 값을 돌린다 (블렌더의 R 과 같은 느낌)."""
+
+    def __init__(self, s, rig, el, p):
+        self.el = el
+        self.c = uv_local(el, uv_now(rig, el))      # 손잡이 가운데 (틀 좌표)
+        self.v0 = rot_now(s, el)
+        self.acc = 0.0
+        self.last = self._ang(p)
+        self.deg = self.v0
+
+    def _ang(self, p):
+        from math import atan2
+        return atan2(p[1] - self.c[1], p[0] - self.c[0])
+
+    def update(self, p, fine=False, snap=False):
+        from math import degrees
+        a = self._ang(p)
+        d = a - self.last
+        while d > pi:
+            d -= 2 * pi
+        while d < -pi:
+            d += 2 * pi
+        self.last = a
+        self.acc += degrees(d) * (0.1 if fine else 1.0)
+        v = self.v0 + rot_sign(self.el) * self.acc
+        if snap:
+            v = round(v / 5.0) * 5.0                # Ctrl: 5° 단위
+        self.deg = max(-ROT_LIMIT, min(ROT_LIMIT, v))
+        return self.deg
+
+
+_ROT_LINE = {}      # 손잡이 본 이름 -> (가운데, 마우스 자리) 월드: 끄는 동안 선
+
+
+def _draw_rot_line():
+    try:
+        if not _ROT_LINE:
+            return
+        import gpu
+        from gpu_extras.batch import batch_for_shader
+        pts = []
+        for a, b in _ROT_LINE.values():
+            pts += [a, b]
+        sh = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
+        gpu.state.blend_set('ALPHA')
+        gpu.state.depth_test_set('NONE')
+        sh.bind()
+        vp = gpu.state.viewport_get()
+        sh.uniform_float("viewportSize", (vp[2], vp[3]))
+        for w, col in ((4.0, (0.0, 0.0, 0.0, 0.6)), (1.5, (1.0, 1.0, 1.0, 1.0))):
+            bt = batch_for_shader(sh, 'LINES', {"pos": pts})
+            sh.uniform_float("lineWidth", w)
+            sh.uniform_float("color", col)
+            bt.draw(sh)
+        gpu.state.blend_set('NONE')
+    except Exception as e:
+        print("FSKR rotate line:", e)
+
+
+class FSKR_OT_handle_rotate(bpy.types.Operator):
+    bl_idname = "fskr.handle_rotate"
+    bl_label = "손잡이 회전"
+    bl_description = ("눈썹 손잡이를 고르고 R: 마우스를 손잡이 둘레로 돌리면 눈썹이 "
+                      "돕니다. 클릭/Enter = 확정, 우클릭/Esc = 취소, Ctrl = 5° "
+                      "단위, Shift = 미세 조정")
+    bl_options = {'REGISTER', 'UNDO', 'BLOCKING'}
+
+    @classmethod
+    def poll(cls, context):
+        try:
+            return (context.scene.fskr.rig is not None
+                    and context.area is not None
+                    and context.area.type == 'VIEW_3D')
+        except Exception:
+            return False
+
+    def _ray(self, context, event):
+        from bpy_extras import view3d_utils as V
+        co = (event.mouse_x - self.region.x, event.mouse_y - self.region.y)
+        return (V.region_2d_to_origin_3d(self.region, self.rv3d, co),
+                V.region_2d_to_vector_3d(self.region, self.rv3d, co))
+
+    def _end(self, context):
+        _ROT_LINE.pop(self.el["h"], None)
+        if getattr(self, "_dh", None) is not None:
+            try:
+                bpy.types.SpaceView3D.draw_handler_remove(self._dh, 'WINDOW')
+            except Exception:
+                pass
+            self._dh = None
+        try:
+            context.area.header_text_set(None)
+            context.area.tag_redraw()
+        except Exception:
+            pass
+
+    def invoke(self, context, event):
+        try:
+            s = context.scene.fskr
+            rig = s.rig
+            if context.mode != 'POSE' or getattr(s, "arrange", False):
+                return {'PASS_THROUGH'}
+            ab = context.active_pose_bone
+            if ab is None or ab.id_data is not rig or not _sel_get(ab):
+                return {'PASS_THROUGH'}
+            el = grab_element(s, rig, ab.name)
+            if el is None or not el.get("rot"):
+                return {'PASS_THROUGH'}         # 돌릴 수 없는 손잡이: 보통의 R
+            area = context.area
+            self.region = next((r for r in area.regions
+                                if r.type == 'WINDOW'), None)
+            self.rv3d = area.spaces.active.region_3d
+            if self.region is None or self.rv3d is None:
+                return {'PASS_THROUGH'}
+            self.el = el
+            o, d = self._ray(context, event)
+            p = local_from_ray(rig, el, o, d)
+            if p is None:
+                return {'PASS_THROUGH'}
+            self.rd = RotDrag(s, rig, el, p)
+            self._dh = bpy.types.SpaceView3D.draw_handler_add(
+                _draw_rot_line, (), 'WINDOW', 'POST_VIEW')
+            context.window_manager.modal_handler_add(self)
+            return {'RUNNING_MODAL'}
+        except Exception as e:
+            print("FSKR handle rotate:", e)
+            return {'PASS_THROUGH'}
+
+    def modal(self, context, event):
+        s = context.scene.fskr
+        rig = s.rig
+        try:
+            if event.type in {'RIGHTMOUSE', 'ESC'}:
+                rot_cancel(s, self.el)
+                self._end(context)
+                return {'CANCELLED'}
+            if event.type in {'LEFTMOUSE', 'RET', 'NUMPAD_ENTER'} and \
+                    event.value == 'PRESS':
+                self._end(context)
+                rot_commit(s, rig, self.el, self.rd.deg)
+                return {'FINISHED'}
+            if event.type in {'MOUSEMOVE', 'LEFT_CTRL', 'RIGHT_CTRL'}:
+                o, d = self._ray(context, event)
+                p = local_from_ray(rig, self.el, o, d)
+                if p is not None:
+                    deg = self.rd.update(p, bool(event.shift),
+                                         bool(event.ctrl))
+                    rot_live(s, rig, self.el, deg)
+                    F = frame_matrix(rig, self.el)
+                    _ROT_LINE[self.el["h"]] = (
+                        F @ Vector((self.rd.c[0], self.rd.c[1], 0.0)),
+                        F @ Vector((p[0], p[1], 0.0)))
+                    context.area.header_text_set("%s  %.1f°" % (
+                        _tr_k("회전"), deg))
+                    context.area.tag_redraw()
+        except Exception as e:
+            print("FSKR handle rotate modal:", e)
+            try:
+                rot_cancel(s, self.el)
+                self._end(context)
+            except Exception:
+                pass
+            return {'CANCELLED'}
+        return {'RUNNING_MODAL'}
+
+
 def key_element(s, rig, el):
     """손잡이가 가리키는 값에 지금 프레임 키를 넣는다. → 넣었는지."""
     if el["kind"] == "bbase":
@@ -1302,6 +1509,15 @@ def key_element(s, rig, el):
                 pass
     finally:
         ts.use_keyframe_insert_auto = a0
+    if el.get("rot"):                   # 돌릴 수 있는 손잡이: 회전 값도 같이
+        try:
+            from . import brow as BR
+            st9 = BR.stack_of(s, el["uid"])
+            p9 = BR.prop(s, st9, el["side"], "r")
+            if p9 in rig.keys():
+                rig.keyframe_insert('["%s"]' % p9)
+        except Exception as e:
+            print("FSKR key rotation:", e)
     return ok
 
 
@@ -1650,6 +1866,137 @@ class FSKR_GT_handle_arrow(_HandleMixin, bpy.types.Gizmo):
         return M
 
 
+def _arc_tris(hit=False):
+    """고리 위쪽의 둥근 양방향 화살표 (단위 = 고리 반지름 _R). hit = 넓은 판."""
+    from math import radians
+    r0, r1 = (_R * 1.30, _R * 1.95) if hit else (_R * 1.48, _R * 1.66)
+    a0, a1 = (radians(40), radians(140)) if hit else (radians(58), radians(122))
+    n = 14
+    out = []
+    for i in range(n):
+        b0 = a0 + (a1 - a0) * i / n
+        b1 = a0 + (a1 - a0) * (i + 1) / n
+        p0 = (r0 * cos(b0), r0 * sin(b0), 0.0)
+        p1 = (r1 * cos(b0), r1 * sin(b0), 0.0)
+        q0 = (r0 * cos(b1), r0 * sin(b1), 0.0)
+        q1 = (r1 * cos(b1), r1 * sin(b1), 0.0)
+        out += [p0, p1, q1, p0, q1, q0]
+    if not hit:                         # 양 끝의 화살촉 (호를 따라 바깥쪽으로)
+        rm = (r0 + r1) / 2.0
+        hw, hl = _R * 0.26, radians(15)
+        for a, sg in ((a0, -1.0), (a1, 1.0)):
+            tip = (rm * cos(a + sg * hl), rm * sin(a + sg * hl), 0.0)
+            out += [((rm - hw) * cos(a), (rm - hw) * sin(a), 0.0),
+                    ((rm + hw) * cos(a), (rm + hw) * sin(a), 0.0), tip]
+    return out
+
+
+class FSKR_GT_handle_arc(bpy.types.Gizmo):
+    """고리 위의 둥근 화살표: 끌면 그 손잡이의 값이 돈다 (눈썹 회전).
+    지금 각도만큼 기울어져 있어서 얼마나 돌았는지도 보인다."""
+    bl_idname = "FSKR_GT_handle_arc"
+
+    __slots__ = ("el", "shape_arc", "shape_hit", "drag", "moved", "m0",
+                 "rd", "axis")
+
+    def setup(self):
+        self.shape_arc = self.new_custom_shape('TRIS', _arc_tris())
+        self.shape_hit = self.new_custom_shape('TRIS', _arc_tris(True))
+        self.el = None
+        self.drag = False
+        self.moved = False
+        self.m0 = (0, 0)
+        self.rd = None
+        self.axis = -2
+
+    def draw(self, context):
+        self.draw_custom_shape(self.shape_arc)
+
+    def draw_select(self, context, select_id):
+        self.draw_custom_shape(self.shape_hit, select_id=select_id)
+
+    def basis(self, rig, el, uv, deg):
+        from math import radians
+        return handle_matrix(rig, el, uv) @ Matrix.Rotation(
+            radians(rot_sign(el) * deg), 4, 'Z')
+
+    def _point(self, context, event, rig):
+        from bpy_extras import view3d_utils as V
+        co = (event.mouse_region_x, event.mouse_region_y)
+        reg, rv = context.region, context.region_data
+        return local_from_ray(rig, self.el,
+                              V.region_2d_to_origin_3d(reg, rv, co),
+                              V.region_2d_to_vector_3d(reg, rv, co))
+
+    def invoke(self, context, event):
+        try:
+            s = context.scene.fskr
+            rig = s.rig
+            if self.el is None or rig is None:
+                return {'CANCELLED'}
+            p = self._point(context, event, rig)
+            if p is None:
+                return {'CANCELLED'}
+            self.rd = RotDrag(s, rig, self.el, p)
+            self.drag = True
+            self.moved = False
+            self.m0 = (event.mouse_x, event.mouse_y)
+        except Exception as e:
+            print("FSKR arc invoke:", e)
+            return {'CANCELLED'}
+        return {'RUNNING_MODAL'}
+
+    def modal(self, context, event, tweak):
+        try:
+            s = context.scene.fskr
+            rig = s.rig
+            if not self.moved:
+                if abs(event.mouse_x - self.m0[0]) + \
+                        abs(event.mouse_y - self.m0[1]) < 4:
+                    return {'RUNNING_MODAL'}
+                self.moved = True
+            p = self._point(context, event, rig)
+            if p is not None:
+                deg = self.rd.update(p, 'PRECISE' in tweak, 'SNAP' in tweak)
+                rot_live(s, rig, self.el, deg)
+                self.matrix_basis = self.basis(rig, self.el,
+                                               uv_now(rig, self.el), deg)
+                try:
+                    context.area.header_text_set("%s  %.1f°" % (
+                        _tr_k("회전"), deg))
+                except Exception:
+                    pass
+                context.area.tag_redraw()
+        except Exception as e:
+            print("FSKR arc modal:", e)
+        return {'RUNNING_MODAL'}
+
+    def exit(self, context, cancel_):
+        self.drag = False
+        try:
+            context.area.header_text_set(None)
+        except Exception:
+            pass
+        try:
+            s = context.scene.fskr
+            rig = s.rig
+            if rig is None or self.el is None:
+                return
+            if cancel_:
+                rot_cancel(s, self.el)
+                return
+            if not self.moved:
+                select_handle(rig, self.el["h"])     # 클릭 = 손잡이 선택
+                return
+            rot_commit(s, rig, self.el, self.rd.deg)
+            try:
+                bpy.ops.ed.undo_push(message="Rotate")
+            except Exception:
+                pass
+        except Exception as e:
+            print("FSKR arc exit:", e)
+
+
 _ARROW_COL = ((1.0, 0.27, 0.32), (0.30, 0.58, 1.0))     # 가로 = 빨강, 세로 = 파랑
 
 
@@ -1689,6 +2036,18 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
             gz.color_highlight = (1.0, 1.0, 1.0)
             gz.alpha_highlight = 1.0
             gz.use_draw_scale = False     # 화면 크기 고정이 아니라 패널과 같은 크기
+            gz.use_draw_modal = True
+            gz.scale_basis = 1.0
+        for el in els:                  # 돌릴 수 있는 손잡이: 둥근 화살표
+            if not el.get("rot"):
+                continue
+            gz = self.gizmos.new(FSKR_GT_handle_arc.bl_idname)
+            gz.el = el
+            gz.color = (1.0, 0.82, 0.12)
+            gz.alpha = 0.95
+            gz.color_highlight = (1.0, 1.0, 1.0)
+            gz.alpha_highlight = 1.0
+            gz.use_draw_scale = False
             gz.use_draw_modal = True
             gz.scale_basis = 1.0
         for ax in (0, 1):               # 고른 손잡이의 이동 화살표 (가로 · 세로)
@@ -1740,8 +2099,42 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
                 gz.matrix_basis = gz._basis(
                     rig, ael, ov if ov is not None else uv_now(rig, ael))
                 gz.hide = False
+            for gz in self.gizmos:      # 둥근 화살표 (회전)
+                if gz.axis != -2:
+                    continue
+                el = by.get(gz.el["h"]) if gz.el else None
+                if el is None:
+                    gz.hide = True
+                    continue
+                if gz.drag:
+                    continue
+                gz.el = el
+                hb = rig.pose.bones[el["h"]]
+                ov = _OVERRIDE.get(el["h"])
+                small = (rig.matrix_world @ hb.matrix).to_scale().x < 1e-5
+                gz.hide = arr or small or (ov is None and el["h"] in hid9)
+                if gz.hide:
+                    continue
+                try:
+                    if hb.color.palette == 'CUSTOM':
+                        gz.color = tuple(hb.color.custom.normal)
+                except Exception:
+                    pass
+                gz.scale_basis = float(el.get("gs", 1.0))
+                deg9 = rot_now(s, el)
+                try:        # 끄는 중인 차이(R 로 돌리는 중)도 반영
+                    from . import brow as BR
+                    from . import eye as EY
+                    st9 = BR.stack_of(s, el["uid"])
+                    ob9 = EY._canvas_ob(st9) if st9 is not None else None
+                    if ob9 is not None:
+                        deg9 += float(ob9.get(BR._lk(el["side"], "r"), 0.0))
+                except Exception:
+                    pass
+                gz.matrix_basis = gz.basis(
+                    rig, el, ov if ov is not None else uv_now(rig, el), deg9)
             for gz in self.gizmos:
-                if gz.axis >= 0:
+                if gz.axis != -1:
                     continue
                 el = by.get(gz.el["h"]) if gz.el else None
                 if el is None:
@@ -1837,8 +2230,9 @@ def register():
                 _guide_draw, (), 'WINDOW', 'POST_VIEW')
     except Exception as e:
         print("FSKR guide overlay register:", e)
-    for cls in (FSKR_OT_mouth_grab, FSKR_OT_handle_key,
-                FSKR_GT_mouth_handle, FSKR_GT_handle_arrow, FSKR_GGT_mouth):
+    for cls in (FSKR_OT_mouth_grab, FSKR_OT_handle_key, FSKR_OT_handle_rotate,
+                FSKR_GT_mouth_handle, FSKR_GT_handle_arrow,
+                FSKR_GT_handle_arc, FSKR_GGT_mouth):
         try:
             bpy.utils.register_class(cls)
             _REG.append(cls)

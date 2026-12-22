@@ -9639,6 +9639,15 @@ def _fskr_refresh_drivers():
                 _fskr_apply_locks(s9.rig, bool(s9.arrange))
     except Exception:
         pass
+    try:        # 예전에 만든 시선 컨트롤러: 네모 테두리 → 둥근 테두리 (한 번)
+        from . import eye as _EY9
+        for sc9 in bpy.data.scenes:
+            s9 = getattr(sc9, "fskr", None)
+            if s9 is not None and s9.rig is not None:
+                for st9 in s9.eyes:
+                    _EY9.gaze_capsule(bpy.context, s9.rig, st9)
+    except Exception as e:
+        print("FSKR gaze shape:", e)
     try:
         for ob9 in bpy.data.objects:
             if ob9.type == 'ARMATURE':

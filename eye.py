@@ -6035,6 +6035,50 @@ def _tgt_widgets(context):
     return w_rect, ring, cor
 
 
+def _capsule_widget(coll, w, h):
+    """양 끝이 반원인 길쭉한 테두리 (가로 w, 세로 h, 실제 치수). 시선 · 눈썹
+    컨트롤러의 바깥 테두리: 안의 고리와 같은 중심의 반원이라 모서리가 딱 맞는다."""
+    from math import cos, sin, pi
+    w, h = float(w), float(h)
+    name = "WGT_FP_caps_%d_%d" % (round(w * 1e5), round(h * 1e5))
+    ob = bpy.data.objects.get(name)
+    if ob is not None:
+        return ob
+    r = h / 2.0
+    cx = max(0.0, w / 2.0 - r)
+    n = 16
+    v = []
+    for i in range(n + 1):              # 오른쪽 반원 (아래 → 위)
+        a = -pi / 2 + pi * i / n
+        v.append((cx + r * cos(a), r * sin(a), 0.0))
+    for i in range(n + 1):              # 왼쪽 반원 (위 → 아래)
+        a = pi / 2 + pi * i / n
+        v.append((-cx + r * cos(a), r * sin(a), 0.0))
+    e = [(i, (i + 1) % len(v)) for i in range(len(v))]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(v, e, [])
+    ob = bpy.data.objects.new(name, me)
+    coll.objects.link(ob)
+    return ob
+
+
+def gaze_capsule(context, rig, st):
+    """예전에 만든 시선 컨트롤러의 네모 테두리를 둥근 테두리로 (한 번). → 바꿨는지."""
+    try:
+        hb = rig.pose.bones.get(_pad_name(st)) if rig else None
+        if hb is None or hb.custom_shape is None or \
+                hb.custom_shape.name != "WGT_FP_frame":
+            return False
+        from .core import _widget_coll
+        sc = tuple(hb.custom_shape_scale_xyz)
+        hb.custom_shape = _capsule_widget(_widget_coll(context), sc[0], sc[1])
+        hb.custom_shape_scale_xyz = (1.0, 1.0, 1.0)
+        return True
+    except Exception as e:
+        print("FSKR gaze capsule:", e)
+        return False
+
+
 def _pad_build(context, s, st):
     """시선 타깃 생성: 얼굴 앞에 전체 타깃 하나 + 양쪽 눈 타깃 둘 (ARP처럼).
 
@@ -6138,9 +6182,11 @@ def _pad_build(context, s, st):
     fb.lock_scale = (False, False, False)
     fb["fskr_tgt"] = 1
     fb["fskr_tgt_k"] = K
-    hb.custom_shape = w_rect
+    from .core import _widget_coll as _wc9
+    hb.custom_shape = _capsule_widget(_wc9(context), (2 * half + 4 * r_w) / K,
+                                      3.2 * r_w / K)     # 양 끝이 둥근 테두리
     hb.use_custom_shape_bone_size = False
-    hb.custom_shape_scale_xyz = ((2 * half + 4 * r_w) / K, 3.2 * r_w / K, 1.0)
+    hb.custom_shape_scale_xyz = (1.0, 1.0, 1.0)
     for cb in (cl, cr):
         cb.custom_shape = w_ring
         cb.use_custom_shape_bone_size = False

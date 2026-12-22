@@ -11,9 +11,9 @@
 * 뷰포트에서 끄는 동안에는 캔버스 오브젝트의 fskr_lbw_* 값만 바꾸고(리그 전체가
   다시 계산되지 않게), 손을 떼면 리그 프로퍼티에 적는다.
 * 컨트롤러는 시선 컨트롤러와 같은 모양으로 얼굴 앞, 눈썹 자리에 놓인다:
-    네모(가운데 고리) = 양쪽 이동 → 안의 고리 둘(왼쪽 · 오른쪽)도 같이 움직임
+    둥근 테두리(가운데 고리) = 양쪽 이동 → 안의 고리 둘(왼쪽 · 오른쪽)도 같이 움직임
     고리 둘 = 한쪽 눈썹만 이동
-    각 고리 위의 작은 고리(짧은 세로 레일) = 회전
+    회전 = 고리를 고르고 R, 또는 고리 위의 둥근 화살표를 끌기 (mouth_gz)
 """
 
 import json
@@ -24,7 +24,7 @@ from mathutils import Vector
 from . import eye as EY
 from .core import TGL, _EN, _JA, _ZH, _ensure_root, _redraw_ui, _to_object_mode, _tr
 
-VER = 2             # 2: 시선 컨트롤러와 같은 모양 (네모 + 고리 둘), 양쪽 값이 따로
+VER = 3             # 3: 회전 레일을 없앰 (R · 둥근 화살표로 돌림), 둥근 테두리
 SIDES = ("B", "L", "R")
 COLOR = {"L": (0.35, 0.68, 1.00), "B": (1.00, 0.86, 0.10),
          "R": (1.00, 0.36, 0.36)}
@@ -197,20 +197,6 @@ def remove(context, rig, st):
     _LAST.pop(st.uid, None)
 
 
-def _rail_widget(coll):
-    """회전 레일: 단위 길이의 세로선 + 위 · 가운데 · 아래 눈금."""
-    from .atlas_vp import _mesh_obj
-    v, e = [], []
-
-    def line(a, b):
-        v.extend([(a[0], a[1], 0.0), (b[0], b[1], 0.0)])
-        e.append((len(v) - 2, len(v) - 1))
-    line((0.0, -0.5), (0.0, 0.5))
-    for y, w in ((-0.5, 0.16), (0.0, 0.26), (0.5, 0.16)):
-        line((-w, y), (w, y))
-    return _mesh_obj(coll, "WGT_FP_brw_rail", v, e)
-
-
 def geometry(s, st):
     """컨트롤러의 자리와 치수 (레스트 공간, 실제 길이). 캔버스가 없으면 None."""
     rig = s.rig
@@ -250,14 +236,12 @@ def geometry(s, st):
     half = max(half or 0.0, 3.2 * u)    # 고리 셋이 겹치지 않게
     return {"u": u, "half": half,
             "rm": 1.2 * u,              # 이동 범위 (한쪽)
-            "hr": 0.9 * u,              # 회전 레일의 절반 길이
-            "ry": 3.1 * u,              # 고리 가운데 ~ 회전 레일 가운데
             "pos": [cx, y, z]}
 
 
 def build(context, s, st):
     """눈썹 컨트롤러를 얼굴 앞에 (다시) 만든다. 모양은 시선 컨트롤러와 같다."""
-    from .atlas_vp import _bone_setup, _drv, _limit, _ring_widget, _widget_coll
+    from .atlas_vp import _bone_setup, _drv, _limit, _widget_coll
     from .layer_vp import set_vcol
     rig = s.rig
     if rig is None:
@@ -315,10 +299,6 @@ def build(context, s, st):
     new(mname(st, "B"), cen["B"], fname)
     new(mname(st, "L"), cen["L"], mname(st, "B"))
     new(mname(st, "R"), cen["R"], mname(st, "B"))
-    for sd in SIDES:                    # 회전: 각 고리 위의 짧은 레일 + 작은 고리
-        rc = cen[sd] + Vector((0, 0, g["ry"]))
-        new(gname(st, sd), rc, mname(st, sd))
-        new(rname(st, sd), rc, mname(st, sd))
     bpy.ops.object.mode_set(mode='OBJECT')
     try:
         rig.data.use_mirror_x = mir0
@@ -338,27 +318,20 @@ def build(context, s, st):
     rw = 2 * half + 4 * u               # 네모: 고리 둘을 감쌈 (시선과 같은 비율)
     for sd in SIDES:
         mb = pbs[mname(st, sd)]
-        if sd == "B":
-            _bone_setup(rig, mb, w_rect, (rw, 3.2 * u, 1.0))
+        if sd == "B":       # 양 끝이 둥근 테두리 (고리와 같은 중심의 반원)
+            _bone_setup(rig, mb, EY._capsule_widget(coll, rw, 3.2 * u),
+                        (1.0, 1.0, 1.0))
         else:
             _bone_setup(rig, mb, w_ring, (2 * u, 2 * u, 1.0))
         _limit(mb, (-g["rm"], g["rm"]), (-g["rm"], g["rm"]))
-        gb = pbs[gname(st, sd)]
-        _bone_setup(rig, gb, _rail_widget(coll), (2 * u, 2 * g["hr"], 1.0))
-        rb = pbs[rname(st, sd)]
-        _bone_setup(rig, rb, _ring_widget(coll), (1.0 * u, 1.0 * u, 1.0))
-        _limit(rb, (0.0, 0.0), (-g["hr"], g["hr"]))
-        for hb9, wd9 in ((mb, 2.0), (rb, 2.5), (gb, 1.5)):
-            if hasattr(hb9, "custom_shape_wire_width"):
-                hb9.custom_shape_wire_width = wd9
-            hb9.location = (0.0, 0.0, 0.0)
-            set_vcol(hb9, COLOR[sd])
-            if tv is not None:
-                _drv(rig, 'pose.bones["%s"].scale' % hb9.name,
-                     "t<%s" % (TGL / 2), tv)
+        if hasattr(mb, "custom_shape_wire_width"):
+            mb.custom_shape_wire_width = 2.0
+        mb.location = (0.0, 0.0, 0.0)
+        set_vcol(mb, COLOR[sd])
+        if tv is not None:
+            _drv(rig, 'pose.bones["%s"].scale' % mb.name,
+                 "t<%s" % (TGL / 2), tv)
         rig.data.bones[mb.name].hide_select = arr
-        rig.data.bones[rb.name].hide_select = arr
-        rig.data.bones[gb.name].hide_select = True
     fb["fskr_brw"] = json.dumps({"v": VER, "uid": st.uid, "g": g})
     fb["fskr_tgt"] = 1                  # 얼굴 앞 컨트롤러 (패널 정렬에 안 들어감)
     rig.data.bones[fname].hide_select = True
@@ -385,11 +358,10 @@ def build(context, s, st):
 # ---- 손잡이 ↔ 값 ----
 
 def pos_of(g, vals):
-    """값 (x, y, rot) → 손잡이 자리: (이동 손잡이의 (x, y), 회전 손잡이의 y)."""
+    """값 (x, y, rot) → 이동 손잡이의 자리 (x, y)."""
     k = g["rm"] / EY.BROW_R
     cl = lambda a, m: max(-m, min(m, a))        # noqa: E731
-    return ((cl(vals[0] * k, g["rm"]), cl(vals[1] * k, g["rm"])),
-            cl(vals[2] / EY.BROW_MAX * g["hr"], g["hr"]))
+    return cl(vals[0] * k, g["rm"]), cl(vals[1] * k, g["rm"])
 
 
 def sync_one(s, rig, st, from_frame=False):
@@ -400,17 +372,14 @@ def sync_one(s, rig, st, from_frame=False):
     g = m["g"]
     last = _LAST.setdefault(st.uid, {})
     for sd in SIDES:
-        vals = tuple(round(v, 5) for v in values(s, st, sd))
+        vals = tuple(round(v, 5) for v in values(s, st, sd))[:2]
         if not from_frame and last.get(sd) == vals:
             continue
-        (mx, my), ry = pos_of(g, vals)
+        mx, my = pos_of(g, vals)
         mb = rig.pose.bones.get(mname(st, sd))
-        rb = rig.pose.bones.get(rname(st, sd))
         if mb is not None and (abs(mb.location[0] - mx) > 1e-6 or
                                abs(mb.location[1] - my) > 1e-6):
             mb.location[0], mb.location[1] = mx, my
-        if rb is not None and abs(rb.location[1] - ry) > 1e-6:
-            rb.location[1] = ry
         last[sd] = vals
 
 
@@ -423,14 +392,13 @@ def gz_elements(s, rig):
         g = m["g"]
         f = _base(st) + "_frame"
         for sd in SIDES:
-            for kind, hn, gs in (
-                    ("bpos", mname(st, sd), 1.0 * g["u"] / 0.019),
-                    ("brot", rname(st, sd), 0.5 * g["u"] / 0.019)):
-                if hn in rig.pose.bones:
-                    out.append({"uid": st.uid, "kind": kind, "h": hn, "f": f,
-                                "pm": g["rm"], "vh": g["hr"], "side": sd,
-                                "gs": gs, "slots": {}, "props": {},
-                                "prop": "", "snap": 0.0, "target": st.target})
+            hn = mname(st, sd)
+            if hn in rig.pose.bones:    # "rot": R · 둥근 화살표로 돌릴 수 있음
+                out.append({"uid": st.uid, "kind": "bpos", "h": hn, "f": f,
+                            "pm": g["rm"], "vh": g["rm"], "side": sd,
+                            "rot": True, "gs": 1.0 * g["u"] / 0.019,
+                            "slots": {}, "props": {}, "prop": "",
+                            "snap": 0.0, "target": st.target})
     return out
 
 
@@ -561,8 +529,8 @@ def draw(lay, s, st):
         g = col.column(align=True)
         g.active = False
         g.scale_y = 0.8
-        g.label(text=_tr("컨트롤러: 네모 = 양쪽 이동, 고리 = 한쪽 이동"))
-        g.label(text=_tr("그 위의 작은 고리 = 회전 (노랑 양쪽 · 파랑 왼쪽 · 빨강 오른쪽)"))
+        g.label(text=_tr("컨트롤러: 테두리(노랑) = 양쪽, 고리 = 한쪽 (파랑 왼쪽 · 빨강 오른쪽)"))
+        g.label(text=_tr("끌기 · G = 이동,  R 또는 고리 위의 둥근 화살표 = 회전"))
     col.separator(factor=0.5)
     col.label(text=_tr("눈썹 파츠 (자식은 부모를 따라감)"))
     fl = col.grid_flow(columns=2, even_columns=True, align=True)
@@ -605,12 +573,12 @@ _T = (
     ("얼굴 앞, 눈썹 자리에 생깁니다 (시선 컨트롤러와 같은 모양)",
      "Appears in front of the face at the eyebrows (same look as the gaze controller)",
      "顔の前、眉の位置に作られます（視線コントローラーと同じ形）"),
-    ("컨트롤러: 네모 = 양쪽 이동, 고리 = 한쪽 이동",
-     "Controller: box = move both, ring = move one side",
-     "コントローラー: 四角 = 両方移動、輪 = 片方移動"),
-    ("그 위의 작은 고리 = 회전 (노랑 양쪽 · 파랑 왼쪽 · 빨강 오른쪽)",
-     "Small ring above = rotate (yellow both · blue left · red right)",
-     "その上の小さい輪 = 回転（黄 両方 · 青 左 · 赤 右）"),
+    ("컨트롤러: 테두리(노랑) = 양쪽, 고리 = 한쪽 (파랑 왼쪽 · 빨강 오른쪽)",
+     "Controller: outline (yellow) = both, rings = one side (blue left · red right)",
+     "コントローラー: 枠(黄) = 両方、輪 = 片方（青 左 · 赤 右）"),
+    ("끌기 · G = 이동,  R 또는 고리 위의 둥근 화살표 = 회전",
+     "Drag · G = move,  R or the curved arrow above a ring = rotate",
+     "ドラッグ · G = 移動、R または輪の上の曲がった矢印 = 回転"),
     ("좌우", "X", "左右"), ("상하", "Y", "上下"),
     ("컨트롤러: 큰 고리 = 이동, 작은 고리 = 회전",
      "Controller: big ring = move, small ring = rotate",

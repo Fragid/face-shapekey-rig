@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.326
+
+### Changed
+- Eyebrow rotation: the rotation rails are gone. Select an eyebrow ring and press R (orbit the mouse around it), or drag the curved double arrow above the ring. The arrow is tilted by the current angle.
+- Gaze and eyebrow controller outlines are capsules (semicircular ends concentric with the rings) instead of rectangles; existing gaze controllers are converted when the addon loads.
+
 ## v1.0.325
 
 ### Changed

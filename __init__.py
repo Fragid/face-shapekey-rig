@@ -246,6 +246,12 @@ def register():
             addon_keymaps.append((km, kmi))
         except Exception as e:
             print("FSKR mouth grab keymap:", e)
+        # 눈썹 손잡이를 고르고 R = 회전 (돌릴 수 없는 손잡이 · 다른 본은 보통의 R)
+        try:
+            kmi = km.keymap_items.new("fskr.handle_rotate", 'R', 'PRESS')
+            addon_keymaps.append((km, kmi))
+        except Exception as e:
+            print("FSKR handle rotate keymap:", e)
         # 컨트롤러 손잡이를 고르고 I = 그 값에 키 (손잡이가 아니면 보통의 I로 통과)
         try:
             kmi = km.keymap_items.new("fskr.handle_key", 'I', 'PRESS')
