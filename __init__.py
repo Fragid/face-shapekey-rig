@@ -124,7 +124,6 @@ from .preset_vp import pvp_classes, pvp_register, pvp_unregister
 from . import eye_vp as _eye_vp
 from .layer_vp import lvp_classes, lvp_register, lvp_unregister
 from .ime import ime_classes, ime_register, ime_unregister
-from . import mouthflat as _mouthflat
 from .puppet import puppet_classes, puppet_register, puppet_unregister
 from .mouth import mouth_classes, mouth_register, mouth_unregister
 from .panels import (
@@ -172,7 +171,7 @@ classes = (FSKR_CollectionItem, FSKR_PresetItem, FSKR_ChainItem,
            FSKR_OT_lipsync_edit, FSKR_OT_lipsync_sound_del,
            FSKR_OT_lipsync_apply, FSKR_OT_lipsync_seek,
            FSKR_OT_mocap_map_add, FSKR_OT_mocap_map_del,
-           ) + atlas_classes + vp_classes + eye_classes + face_classes + pvp_classes + _eye_vp.classes + _mouthflat.classes + lvp_classes + ime_classes + puppet_classes + mouth_classes + (
+           ) + atlas_classes + vp_classes + eye_classes + face_classes + pvp_classes + _eye_vp.classes + lvp_classes + ime_classes + puppet_classes + mouth_classes + (
            FSKR_Prefs,
            FSKR_PT_mode,
            FSKR_PT_setup, FSKR_PT_list, FSKR_PT_atlas, FSKR_PT_presets,

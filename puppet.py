@@ -519,6 +519,24 @@ def gn_extend(ng):
     return ng
 
 
+def drop_mouth_flat():
+    """1.0.351 의 '입 주변 캔버스 펴기' 모디파이어 · 노드 그룹을 지운다 (기능을
+    뺐으므로 남아 있으면 끌 방법이 없다). → 지운 모디파이어 수"""
+    n = 0
+    for ob in bpy.data.objects:
+        if ob.type != 'MESH':
+            continue
+        m = ob.modifiers.get("FSKR_MouthFlat")
+        if m is not None:
+            ob.modifiers.remove(m)
+            ob.update_tag()
+            n += 1
+    ng = bpy.data.node_groups.get("FSKR_MouthFlat")
+    if ng is not None and ng.users == 0:
+        bpy.data.node_groups.remove(ng)
+    return n
+
+
 def gn_extend_all():
     """(파일을 열 때) 이미 있는 '얼굴에 붙이기' 노드 그룹에도 적용. → 고친 수"""
     n = 0
@@ -2536,6 +2554,10 @@ def brow_link_all(context, s):
                 apply_shapes(arm9)
         except Exception as e:
             print("FSKR pin colours:", e)
+    try:        # 1.0.351 에만 있던 '입 주변 캔버스 펴기'를 켜 둔 파일: 걷어 냄
+        drop_mouth_flat()
+    except Exception as e:
+        print("FSKR mouth flat cleanup:", e)
     try:        # 캔버스 밖으로 나간 부분이 잘리지 않게 (노드 그룹 한 번 고침)
         gn_extend_all()
     except Exception as e:

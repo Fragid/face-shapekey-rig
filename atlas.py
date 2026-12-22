@@ -4192,11 +4192,6 @@ class FSKR_PT_atlas(bpy.types.Panel):
             return
         for it in s.atlases:
             self._draw_item(context, layout, s, rig, it)
-        try:        # 입 주변 캔버스 펴기 (턱에서 입이 끊겨 보일 때)
-            from . import mouthflat as MF
-            MF.draw(layout, s)
-        except Exception as e:
-            print("FSKR mouth flat panel:", e)
         # 오디오 립싱크 (드라이버 방식의 iFacialMocap 패널과 같은 분석기)
         lb = layout.box()
         lb.label(text=_tr("오디오 립싱크"), icon='SPEAKER')
