@@ -15,6 +15,7 @@ import bpy
 from . import eye as EY
 from .core import _EN, _JA, _ZH, _redraw_ui, _tr
 
+MAT_VER = 2         # 2: 끄는 중인 크기·위치를 Plane 오브젝트 값으로 (리그를 안 거침)
 SLOTS = 3           # 동시에 띄울 수 있는 감정표현 수
 SLOT_COLORS = ((1.00, 0.82, 0.12), (0.25, 0.85, 1.00), (1.00, 0.45, 0.75))
 SIZE_MAX = 0.6      # 크기 슬라이더 오른쪽 끝 (캔버스 폭 대비)
@@ -325,7 +326,8 @@ def sheet_state(est, sh):
         return 0, False
     diff = (g["cols"] != int(sh.cols) or g["rows"] != int(sh.rows)
             or est.get("emo_image", "") != sh.image
-            or any(L is None for L in slots(est)) or bool(old_layers(est)))
+            or any(L is None for L in slots(est)) or bool(old_layers(est))
+            or int(est.get("emo_mat", 0)) != MAT_VER)
     return len(g["cells"]), diff
 
 
@@ -565,6 +567,9 @@ def register_sheet(s, est, sh):
     est["emo_cells"] = cs
     if "emo_pick" in est.keys():
         del est["emo_pick"]
+    if int(est.get("emo_mat", 0)) != MAT_VER:
+        est["emo_mat"] = MAT_VER
+        changed = True
     if changed:
         EY.eye_build(s, est)
     rig.update_tag()

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.311
+
+### Changed
+- Emote slots are laid out side by side: a large position pad (as tall as the grid) with its size slider directly below, same width. The eye panel is now wider than the mouth panel.
+- Dragging an emote slot's size or position no longer writes rig values while dragging. The live value goes to custom properties on the plane object that the shader reads; the rig value (and key) is written once on release. Headless on the test file: 575 ms → 4 ms per step.
+
 ## v1.0.310
 
 ### Changed

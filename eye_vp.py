@@ -31,10 +31,10 @@ BOT = 0.070         # 레일 아래 끝 ~ 틀 아랫변 ('닫힘'·이름 자리
 _GRID_COLOR = (0.62, 0.80, 1.00)
 _SEL_COLOR = (1.00, 0.86, 0.10)
 _SEL_WIRE = 2.5
-VER = 6             # 6: 감정표현 슬롯 3개 (칸을 눌러 켜고 끔, 슬롯마다 크기·위치)
+VER = 7             # 7: 슬롯마다 큰 위치 패드 + 바로 아래 크기 슬라이더 (가로로 나란히)
 RWS = 0.085         # 슬롯의 크기 슬라이더 길이
-HMAX = 0.40         # 레일(=감정표현 격자) 최대 높이
-GRID_WMAX = 0.36    # 감정표현 격자의 최대 폭
+HMAX = 0.30         # 레일(=감정표현 격자) 최대 높이
+GRID_WMAX = 0.30    # 감정표현 격자의 최대 폭
 GAPX = 0.03         # 깜빡임 칸과 감정표현 격자 사이
 RW = 0.11           # 감정표현 오른쪽 열의 슬라이더 길이
 TGW = 0.05          # 표시(끔/켬) 슬라이더 길이
@@ -133,36 +133,39 @@ def emo_geo(s, wm=0.0):
     except Exception:
         pass
     xg0 = DX + PADX + GAPX              # 격자 왼쪽 변
-    # 오른쪽 열: 슬롯마다 [위치 패드] [크기 슬라이더]
-    ep0, gap_r, gap_m, mar = 0.035, 0.045, 0.022, 0.025
-    right = gap_r + 2 * ep0 + gap_m + RWS + mar
-    gw = GRID_WMAX          # 격자는 남는 폭을 다 씀 (입 패널 폭에 맞춤)
-    if wm:
-        gw = max(0.2, wm - (xg0 + right + DX + PADX))
-    cw = gw / cols
-    ch = cw / max(0.05, asp)            # 칸 비율은 시트 그대로
+    # 격자 (칸 비율은 시트 그대로). 패널은 입 패널보다 넓어져도 됨
+    cw = GRID_WMAX / cols
+    ch = cw / max(0.05, asp)
     if rows * ch > HMAX:                # 너무 높으면 통째로 줄임
         k = HMAX / (rows * ch)
         cw, ch = cw * k, ch * k
     hh = max(H, rows * ch)              # 깜빡임 레일 길이 = 격자 높이
-    blk = hh / EM.SLOTS                 # 슬롯 한 줄의 높이
-    ep = min(ep0, blk * 0.40)           # 위치 패드 반지름
-    xr = xg0 + cols * cw + gap_r        # 위치 패드 왼쪽 변
-    x1 = xr + 2 * ep + gap_m + RWS + mar
-    if wm and 0.0 <= wm - (x1 + DX + PADX) < 0.5:  # 입 패널과 오른쪽 변 맞춤
-        x1 = wm - DX - PADX
-        xr = x1 - mar - RWS - gap_m - 2 * ep
-    return {"wm": wm, "H": round(hh, 5), "est": est.uid, "cols": cols,
+    # 오른쪽: 슬롯마다 한 칸씩 가로로 나란히 — 큰 위치 패드, 바로 아래 크기 슬라이더
+    gap_r, gap_c, mar, sgap = 0.05, 0.035, 0.03, 0.04
+    # 패드 위 = 격자 위, 슬라이더 = 격자 아래에 맞도록 패드 크기를 정함
+    ep = max(0.05, min(0.13, (hh - sgap) / 2.0))     # 위치 패드 반지름
+    xr = xg0 + cols * cw + gap_r        # 첫 패드의 왼쪽 변
+    x1 = xr + EM.SLOTS * 2 * ep + (EM.SLOTS - 1) * gap_c + mar
+    return {"wm": 0.0, "H": round(hh, 5), "est": est.uid, "cols": cols,
             "rows": rows, "cw": round(cw, 5), "ch": round(ch, 5),
             "xg0": round(xg0, 5), "xr": round(xr, 5), "ep": round(ep, 5),
-            "xs": round(xr + 2 * ep + gap_m, 5), "blk": round(blk, 5),
-            "n": EM.SLOTS, "cells": list(gd["cells"]), "img": gd["image"],
+            "gc": gap_c, "sg": sgap, "n": EM.SLOTS, "lay": 2,
+            "cells": list(gd["cells"]), "img": gd["image"],
             "x1": round(x1, 5)}
 
 
-def slot_y(g, k):
-    """슬롯 k 줄의 가운데 높이 (틀 좌표)."""
-    return -(k + 0.5) * g["blk"]
+def pad_c(g, k):
+    """슬롯 k의 위치 패드 가운데 (틀 좌표)."""
+    return (g["xr"] + g["ep"] + k * (2 * g["ep"] + g["gc"]), -g["ep"])
+
+
+def sl_o(g, k):
+    """슬롯 k의 크기 슬라이더 왼쪽 끝 (패드 바로 아래, 패드와 같은 폭)."""
+    return (g["xr"] + k * (2 * g["ep"] + g["gc"]), -2 * g["ep"] - g["sg"])
+
+
+def sl_w(g):
+    return 2 * g["ep"]
 
 
 def _frame_widget(coll, uid, g):
@@ -205,15 +208,15 @@ def _frame_widget(coll, uid, g):
                 line((cx - cw * m, cy - ch * m), (cx + cw * m, cy + ch * m))
                 line((cx - cw * m, cy + ch * m), (cx + cw * m, cy - ch * m))
         for k in range(g["n"]):
-            y = slot_y(g, k)
-            px, ep = g["xr"] + g["ep"], g["ep"]
-            rect(px - ep, y - ep, px + ep, y + ep)
-            line((px - 0.006, y), (px + 0.006, y))
-            line((px, y - 0.006), (px, y + 0.006))
-            xs = g["xs"]
-            line((xs, y), (xs + RWS, y))
-            for t in (0.0, 0.5, 1.0):
-                line((xs + RWS * t, y - 0.008), (xs + RWS * t, y + 0.008))
+            (px, py), ep = pad_c(g, k), g["ep"]
+            rect(px - ep, py - ep, px + ep, py + ep)
+            line((px - 0.008, py), (px + 0.008, py))
+            line((px, py - 0.008), (px, py + 0.008))
+            (xs, ys), w = sl_o(g, k), sl_w(g)
+            line((xs, ys), (xs + w, ys))
+            for t in (0.0, 0.25, 0.5, 0.75, 1.0):
+                h9 = 0.009 if t in (0.0, 1.0) else 0.005
+                line((xs + w * t, ys - h9), (xs + w * t, ys + h9))
     sig = "%d" % (abs(hash(json.dumps(g, sort_keys=True))) % 10**8) if g \
         else "0"
     return _mesh_obj(coll, "WGT_FP_eyp_%s_v%d_%s" % (uid, VER, sig), v, e)
@@ -323,11 +326,10 @@ def build(context, s, st):
         new(hname(st, sd), fname, x)
     if g:
         for k in range(g["n"]):
-            y9 = slot_y(g, k)
             new("%s_k%d" % (base, k), fname,        # 켜진 칸 테두리 (슬롯 색)
                 g["xg0"] + g["cw"] / 2.0, -g["ch"] / 2.0)
-            new("%s_z%d" % (base, k), fname, g["xs"], y9)        # 크기
-            new("%s_p%d" % (base, k), fname, g["xr"] + g["ep"], y9)  # 위치
+            new("%s_z%d" % (base, k), fname, *sl_o(g, k))        # 크기
+            new("%s_p%d" % (base, k), fname, *pad_c(g, k))       # 위치
     bpy.ops.object.mode_set(mode='OBJECT')
     try:
         rig.data.use_mirror_x = mir0
@@ -372,11 +374,11 @@ def build(context, s, st):
         cw, ch = g["cw"], g["ch"]
         for k in range(g["n"]):
             col9 = EM.SLOT_COLORS[k % len(EM.SLOT_COLORS)]
-            for sfx, xr9, yr9 in (("_z%d" % k, (0.0, RWS), (0.0, 0.0)),
+            for sfx, xr9, yr9 in (("_z%d" % k, (0.0, sl_w(g)), (0.0, 0.0)),
                                   ("_p%d" % k, (-g["ep"], g["ep"]),
                                    (-g["ep"], g["ep"]))):
                 hb9 = pbs[base + sfx]
-                _bone_setup(rig, hb9, _ring_widget(coll), (0.02, 0.02, 1.0))
+                _bone_setup(rig, hb9, _ring_widget(coll), (0.024, 0.024, 1.0))
                 if hasattr(hb9, "custom_shape_wire_width"):
                     hb9.custom_shape_wire_width = _SEL_WIRE
                 hb9.location = (0.0, 0.0, 0.0)
@@ -441,20 +443,19 @@ def build(context, s, st):
                     at((g["xg0"] + Wg / 2.0, 0.022, 0.0)),
                     src=[("감정표현", True)])
         ob.data.align_x = 'CENTER'
-        for tx9, x9 in (("위치", g["xr"] + g["ep"]),
-                        ("크기", g["xs"] + RWS / 2.0)):
-            ob = _label(context, rig, "%s_r%s" % (_lbl(st), tx9), "", 0.0115,
-                        fname, at((x9, 0.022, 0.0)), src=[(tx9, True)])
-            ob.data.align_x = 'CENTER'
         for k in range(g["n"]):
-            ob = _label(context, rig, "%s_n%d" % (_lbl(st), k), "", 0.012,
-                        fname, at((g["xr"] - 0.02, slot_y(g, k) - 0.005, 0.0)),
-                        src=[("%d" % (k + 1), False)])
-            ob.data.align_x = 'CENTER'
-            try:
-                ob.color = tuple(EM.SLOT_COLORS[k]) + (1.0,)
-            except Exception:
-                pass
+            px9, _py9 = pad_c(g, k)
+            xs9, ys9 = sl_o(g, k)
+            for nm9, tx9, tr9, pos9, sz9 in (
+                    ("n", "%d" % (k + 1), False, (px9, 0.02, 0.0), 0.014),
+                    ("z", "크기", True, (px9, ys9 - 0.03, 0.0), 0.0105)):
+                ob = _label(context, rig, "%s_%s%d" % (_lbl(st), nm9, k), "",
+                            sz9, fname, at(pos9), src=[(tx9, tr9)])
+                ob.data.align_x = 'CENTER'
+                try:
+                    ob.color = tuple(EM.SLOT_COLORS[k]) + (1.0,)
+                except Exception:
+                    pass
         ob = _label(context, rig, _lbl(st) + "_gh", "", 0.0095, fname,
                     at((g["xg0"] + Wg / 2.0, -Hg - 0.03, 0.0)),
                     src=[("칸을 누르면 켜짐 · 다시 누르면 꺼짐 · 3개까지", True)])
@@ -596,7 +597,7 @@ def _sync_emote(s, rig, st, m, from_frame):
     """감정표현 슬롯: 크기 · 위치 손잡이 ↔ 값."""
     from . import emote as EM
     g = m.get("emo")
-    if not g or "n" not in g:
+    if not g or g.get("lay") != 2:
         return
     est = EM.stack(s, g["est"])
     if est is None or not EM.grid(est):
@@ -612,6 +613,7 @@ def _sync_emote(s, rig, st, m, from_frame):
         hs = pbs.get("%s_z%d" % (base, k))
         if hs is not None:
             cur = round(EM.size(rig, est, k), 5)
+            RWS = sl_w(g)
             raw = round(max(0.0, min(1.0, hs.location[0] / RWS)), 4)
             prev = last.get(("z", k))
             if from_frame or prev is None or prev[0] != cur:
@@ -705,18 +707,17 @@ def gz_elements(s, rig):
         m9 = _meta(rig, st) or {}
         H = float(m9.get("H") or globals()["H"])
         g9 = m9.get("emo")
-        if g9 and "n" in g9:    # 감정표현 슬롯: 크기 · 위치 손잡이
+        if g9 and g9.get("lay") == 2:    # 감정표현 슬롯: 크기 · 위치 손잡이
             b9 = _base(st)
             for k in range(g9["n"]):
-                y9 = slot_y(g9, k)
-                for kind, nm, ox in (("esz", "%s_z%d" % (b9, k), g9["xs"]),
-                                     ("eps", "%s_p%d" % (b9, k),
-                                      g9["xr"] + g9["ep"])):
+                for kind, nm, (ox, y9) in (
+                        ("esz", "%s_z%d" % (b9, k), sl_o(g9, k)),
+                        ("eps", "%s_p%d" % (b9, k), pad_c(g9, k))):
                     if nm in rig.pose.bones:
                         out.append({"uid": st.uid, "kind": kind, "h": nm,
                                     "f": b9 + "_frame", "ox": ox, "oy": y9,
-                                    "vh": RWS, "pm": g9["ep"], "slot": k,
-                                    "est": g9["est"], "slots": {},
+                                    "vh": sl_w(g9), "pm": g9["ep"],
+                                    "slot": k, "est": g9["est"], "slots": {},
                                     "props": {}, "prop": "", "snap": 0.0,
                                     "target": st.target})
         for sd, x0, _nm in ORDER:

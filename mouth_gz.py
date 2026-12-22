@@ -146,6 +146,23 @@ def _emo(s, el):
     return EM, est, k
 
 
+def _emo_live_clear(s, el):
+    """끄는 중에 Plane 오브젝트에 넣어 둔 임시 값을 되돌림."""
+    from . import eye as EY
+    EM, est, k9 = _emo(s, el)
+    ob = EY._canvas_ob(est) if est is not None else None
+    if ob is None:
+        return
+    ek = "%s%d" % (EY.EMO_L, k9)
+    ch = False
+    for sf, dv in (("_x", 0.0), ("_y", 0.0), ("_s", 1.0)):
+        if abs(float(ob.get(ek + sf, dv)) - dv) > 1e-9:
+            ob[ek + sf] = dv
+            ch = True
+    if ch:
+        ob.update_tag()
+
+
 def _emo_apply(s, rig, el, uv, key=False):
     EM, est, k = _emo(s, el)
     if est is None:
@@ -386,22 +403,32 @@ def live(s, rig, el, uv):
     if el["kind"] == "gaze":
         return _gaze_live(s, rig, el, uv)
     if el["kind"] in ("esz", "eps"):
-        # 감정표현 크기·위치는 리그 값이라 적을 때마다 캐릭터가 다시 계산된다.
-        # 끄는 동안에는 1초에 몇 번만 적어 미리보기가 따라오게 한다.
-        import time
+        # 감정표현 슬롯의 크기·위치: 끄는 동안에는 리그 값을 건드리지 않고 Plane
+        # 오브젝트의 값(셰이더가 읽음)만 바꾼다 → 캐릭터를 다시 계산하지 않음
         from . import eye as EY
         EM, est, k9 = _emo(s, el)
         if est is None:
             return False
+        ob = EY._canvas_ob(est)
+        if ob is None:
+            return False
         d9 = _ELIVE.setdefault(el["h"], {})
         if "v0" not in d9:
-            d9["v0"] = (EM.size(rig, est, k9), EM.pos(rig, est, k9),
-                        float(rig.get(EY._p_sy(est, EM.slots(est)[k9]),
-                                      0.15)), k9)
-        now = time.time()
-        if now - d9.get("t", 0.0) >= 0.12:
-            _emo_apply(s, rig, el, uv)
-            d9["t"] = time.time()
+            d9["v0"] = (EM.size(rig, est, k9), EM.pos(rig, est, k9))
+        sz0, ps0 = d9["v0"]
+        ek = "%s%d" % (EY.EMO_L, k9)
+        if el["kind"] == "esz":
+            v = max(0.01, float(uv[0]) * EM.SIZE_MAX) / max(1e-6, sz0)
+            if abs(float(ob.get(ek + "_s", 1.0)) - v) > 1e-7:
+                ob[ek + "_s"] = v
+                ob.update_tag()
+        else:
+            lx = float(uv[0]) * EM.POS_R - ps0[0]
+            ly = float(uv[1]) * EM.POS_R - ps0[1]
+            if abs(float(ob.get(ek + "_x", 0.0)) - lx) > 1e-8 or \
+                    abs(float(ob.get(ek + "_y", 0.0)) - ly) > 1e-8:
+                ob[ek + "_x"], ob[ek + "_y"] = lx, ly
+                ob.update_tag()
         return True
     if el["kind"] == "blink":
         from . import blink as BK
@@ -545,18 +572,8 @@ def cancel(s, el):
     from . import atlas as AT
     from . import mouth as MO
     if el["kind"] in ("esz", "eps"):
-        from . import eye as EY
-        d9 = _ELIVE.pop(el["h"], None)
-        rig = s.rig
-        if d9 and "v0" in d9 and rig is not None:
-            EM, est, _c = _emo(s, el)
-            sz0, ps0, sy0, k9 = d9["v0"]
-            L9 = EM.slots(est)[k9] if est is not None else None
-            if L9 is not None:
-                rig[EY._p_sx(est, L9)] = sz0
-                rig[EY._p_sy(est, L9)] = sy0
-                rig[EY._p_px(est, L9)], rig[EY._p_py(est, L9)] = ps0
-                rig.update_tag()
+        _ELIVE.pop(el["h"], None)
+        _emo_live_clear(s, el)
         return
     if el["kind"] == "blink":
         from . import blink as BK
@@ -600,6 +617,7 @@ def commit(s, rig, el, uv):
     if el["kind"] in ("esz", "eps"):
         from . import eye_vp as EV
         _ELIVE.pop(el["h"], None)
+        _emo_live_clear(s, el)      # 임시 값은 지우고, 리그 값은 여기서 한 번만
         ok = _emo_apply(s, rig, el, uv, key=EV._autokey())
         try:        # 손잡이 자리는 값에서 다시 맞춤
             EV._LAST.pop(el["uid"], None)

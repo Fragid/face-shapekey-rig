@@ -254,6 +254,7 @@ def _part_edit_cb(self, context):
 
 GAZE_LX, GAZE_LY = "fskr_lgx", "fskr_lgy"   # 끄는 중인 시선 (캔버스 오브젝트)
 BLINK_L = "fskr_lbk"                         # 끄는 중인 깜빡임 (+ _L / _R)
+EMO_L = "fskr_el"   # 감정표현 슬롯을 끄는 중인 값: fskr_el<k>_x / _y (더함) · _s (곱함)
 MOUTH_LX, MOUTH_LY = "fskr_lmx", "fskr_lmy"  # 끄는 중인 입 위치 (캔버스 오브젝트)
 
 
@@ -4485,6 +4486,12 @@ def _eye_mat(s, st, over=False, plate=False):
             if _k9 not in mob.keys():
                 mob[_k9] = 0.0
         mob["fskr_lm_ver"] = 1
+        for _L9 in lst.layers:      # 감정표현 슬롯: 끄는 중인 위치·크기
+            if _L9.get("emo_slot") is not None:
+                _k9 = int(_L9.get("emo_slot"))
+                for _sf, _dv in (("_x", 0.0), ("_y", 0.0), ("_s", 1.0)):
+                    if "%s%d%s" % (EMO_L, _k9, _sf) not in mob.keys():
+                        mob["%s%d%s" % (EMO_L, _k9, _sf)] = _dv
 
     # ---- 눈 깜빡임: 기준선(캔버스 세로 위치) 쪽으로 세로로 눌러 감김 ----
     #   데칼 UV를  v' = base + (v - base) / k  로 바꿔 넣으면 그림이 기준선으로
@@ -4671,6 +4678,13 @@ def _eye_mat(s, st, over=False, plate=False):
                 ey = "-(py+my)-(%.6g)" % xmv
                 px_.append(("mx", mob, '["%s"]' % MOUTH_LX))
                 py_.append(("my", mob, '["%s"]' % MOUTH_LY))
+            elif mob is not None and X.get("emo_slot") is not None:
+                # 감정표현 슬롯을 끄는 중: 리그 값 대신 Plane 오브젝트 값만 바뀜
+                ex = "-(px+mx)-(%.6g)" % xmu
+                ey = "-(py+my)-(%.6g)" % xmv
+                _ek = "%s%d" % (EMO_L, int(X.get("emo_slot")))
+                px_.append(("mx", mob, '["%s_x"]' % _ek))
+                py_.append(("my", mob, '["%s_y"]' % _ek))
             gmx = gmy = (X.look_mul if X.look else 0.0)
             if (gmx or gmy) and gpad in rig.pose.bones:
                 rr, rl = st.range_x, (st.range_x if st.link_x
@@ -4800,14 +4814,21 @@ def _eye_mat(s, st, over=False, plate=False):
                 _drv_vars(sc.inputs["Location"], 0,
                           "%.6g+f*(%.6g)" % (xcu, fk), [fvar])
             spx = ("sx", rig, '["%s"]' % _p_sx(xast, xaL))
-            _drv_vars(sc.inputs["Scale"], 0, "1/max(sx,0.001)", [spx])
+            lsv, lsm = [], ""
+            if mob is not None and X.get("emo_slot") is not None:
+                # 감정표현 슬롯: 끄는 중인 배율 (리그를 안 거침)
+                lsv = [("ls", mob, '["%s%d_s"]'
+                        % (EMO_L, int(X.get("emo_slot"))))]
+                lsm = "*ls"
+            _drv_vars(sc.inputs["Scale"], 0, "1/max(sx%s,0.001)" % lsm,
+                      [spx] + lsv)
             if X.scale_lock:   # 고정: 세로 = 가로 × 켤 때의 비율
                 _drv_vars(sc.inputs["Scale"], 1,
-                          "1/max(sx*%.8g,0.001)" % float(X.aspect or 1.0),
-                          [spx])
+                          "1/max(sx*%.8g%s,0.001)"
+                          % (float(X.aspect or 1.0), lsm), [spx] + lsv)
             else:
-                _drv_vars(sc.inputs["Scale"], 1, "1/max(sy,0.001)",
-                          [("sy", rig, '["%s"]' % _p_sy(xast, xaL))])
+                _drv_vars(sc.inputs["Scale"], 1, "1/max(sy%s,0.001)" % lsm,
+                          [("sy", rig, '["%s"]' % _p_sy(xast, xaL))] + lsv)
             return sc.outputs[0]
 
         def bind_node(X, v_in, ci, yy):
