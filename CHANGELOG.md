@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.321
+
+### Fixed
+- The emote plane material was rebuilt on every file load and every time the addon was enabled (since 1.0.304), which made the plane in front of the face show white until its shader was ready again. It is no longer rebuilt.
+
+### Added
+- The blink baseline height is drawn on the face as a green line whenever the baseline handle is selected (also while moving it with Blender's own transform gizmo). Selecting an eyelash rotation handle shows its pivot.
+
+### Changed
+- Eye tab part lists renamed to mention rotation.
+
 ## v1.0.320
 
 ### Added

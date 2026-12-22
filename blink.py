@@ -514,7 +514,7 @@ def draw(lay, s, st):
     g.scale_y = 0.85
     g.label(text=_tr("눈 아이콘 = 기준선(초록) 보기. 맞춘 뒤 끄세요"))
     col.separator(factor=0.6)
-    col.label(text=_tr("깜빡임에 넣을 파츠 (자식은 부모를 따라감)"))
+    col.label(text=_tr("깜빡임 · 회전에 영향이 갈 파츠 (자식은 부모를 따라감)"))
     fl = col.grid_flow(columns=2, even_columns=True, align=True)
     for L in st.layers:
         if L.kind == 'MOUTH':
@@ -526,11 +526,12 @@ def draw(lay, s, st):
         rw.prop(L, "blink", text=L.name + (" ↳" if inh else ""), toggle=True)
     # 속눈썹: 눌리지 않고 내려오기만
     col.separator(factor=0.6)
-    col.label(text=_tr("눌리지 않고 내려오기만 하는 파츠 (속눈썹)"))
+    col.label(text=_tr("속눈썹: 눌리지 않고 내려오기만 · 회전하는 파츠"))
     g = col.column(align=True)
     g.active = False
     g.scale_y = 0.85
     g.label(text=_tr("나머지는 세로로 눌리고, 이 파츠는 모양 그대로 따라 내려옵니다"))
+    g.label(text=_tr("회전 슬라이더로 도는 것도 여기서 고른 파츠입니다"))
     inb = [L for L in st.layers if L.kind != 'MOUTH' and EY.blink_eff(st, L)]
     if not any(L.blink_move for L in inb) and lashes(st):
         w = col.row(align=True)
@@ -624,6 +625,15 @@ _T = (
      "目のパーツが見つかりません。下で選んでください"),
     ("깜빡임에 포함", "Blinks", "まばたきに含める"),
     ("기준선 보기", "Show baseline", "基準線を表示"),
+    ("깜빡임 · 회전에 영향이 갈 파츠 (자식은 부모를 따라감)",
+     "Parts affected by blink / rotation (children follow their parent)",
+     "まばたき・回転の影響を受けるパーツ（子は親に従う）"),
+    ("속눈썹: 눌리지 않고 내려오기만 · 회전하는 파츠",
+     "Eyelashes: move without squashing · rotate",
+     "まつげ: つぶれずに動く · 回転するパーツ"),
+    ("회전 슬라이더로 도는 것도 여기서 고른 파츠입니다",
+     "The rotation sliders also turn the parts picked here",
+     "回転スライダーで回るのもここで選んだパーツです"),
     ("속눈썹 회전", "Eyelash rotation", "まつげの回転"),
     ("피벗 선택", "Pick pivot", "ピボットを選ぶ"),
     ("피벗 좌우 대칭", "Mirror pivots left/right", "ピボットを左右対称に"),

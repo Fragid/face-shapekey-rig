@@ -1205,6 +1205,13 @@ def _pads_tick():
                 has = _pad_name(st) in rig.data.bones
                 if _src_stack(s, st) is not st and has:
                     _pad_remove(c2, rig, st)
+                elif st.get("fx"):
+                    # 감정표현 Plane에는 시선 타깃이 없다. (1.0.304~1.0.320에서는
+                    # 여기서 '타깃이 없네'로 보고 파일을 열 때 · 애드온을 켤 때마다
+                    # Plane 머티리얼을 다시 만들어, 셰이더가 다시 준비될 때까지
+                    # 얼굴 앞 Plane이 하얗게 보였다)
+                    if has:
+                        _pad_remove(c2, rig, st)
                 elif not st.follow and (not has or _pad_is_old(rig, st)):
                     _pad_build(c2, s, st)
                     try:        # 드라이버를 새 타깃에 맞춰 다시 만듦
@@ -9599,6 +9606,49 @@ def canvas_uv_world(context, st, uv):
     except Exception as e:
         print("FSKR canvas uv world:", e)
         return None
+
+
+def canvas_v_line(context, st, v, u0=0.0, u1=1.0):
+    """캔버스에서 높이 v 인 가로선의 월드 선분들 [p0, p1, p0, p1, ...].
+    변형된 캔버스의 삼각형마다 v 가 지나는 곳을 잘라서 잇는다 (휘어도 정확)."""
+    out = []
+    try:
+        cv = bpy.data.objects.get(st.target)
+        if cv is None:
+            return out
+        ce = cv.evaluated_get(context.evaluated_depsgraph_get())
+        me = ce.data
+        uvl = me.uv_layers.get(st.uv_map) if st.uv_map else None
+        if uvl is None:
+            uvl = me.uv_layers.active
+        if uvl is None:
+            return out
+        me.calc_loop_triangles()
+        W = ce.matrix_world
+        uvd, vts = uvl.data, me.vertices
+        for t in me.loop_triangles:
+            uv = [uvd[i].uv for i in t.loops]
+            lo = min(q[1] for q in uv)
+            hi = max(q[1] for q in uv)
+            if v < lo or v > hi or hi - lo < 1e-12:
+                continue
+            co = [vts[i].co for i in t.vertices]
+            hit = []
+            for a, b in ((0, 1), (1, 2), (2, 0)):
+                da, db = uv[a][1] - v, uv[b][1] - v
+                if (da > 0) == (db > 0) or abs(da - db) < 1e-12:
+                    continue
+                k = da / (da - db)
+                hit.append((uv[a][0] + (uv[b][0] - uv[a][0]) * k,
+                            co[a].lerp(co[b], k)))
+            if len(hit) == 2:
+                (ua, pa), (ub, pb) = hit
+                if max(ua, ub) < u0 or min(ua, ub) > u1:
+                    continue
+                out += [W @ pa, W @ pb]
+    except Exception as e:
+        print("FSKR canvas v line:", e)
+    return out
 
 
 def canvas_ray_uv(context, st, origin, direction):

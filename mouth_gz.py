@@ -1057,31 +1057,14 @@ def _px_world(p, px):
 
 
 def base_line(s, rig, el, uv):
-    """기준 높이를 끄는 동안 얼굴 위에 그릴 가로선 (월드 점들). 처음 한 번만
-    캔버스에서 위 끝 · 아래 끝 높이의 선을 구해 두고 그 사이를 보간한다."""
+    """기준 높이 손잡이가 가리키는 높이를 얼굴 위에 그릴 가로선 (월드 선분들)."""
     from . import blink as BK
     from . import eye as EY
-    d9 = _ELIVE.setdefault(el["h"], {})
-    if "line" not in d9:
-        st9 = BK.stack_of(s, el["uid"])
-        rows = []
-        if st9 is not None:
-            n = 16
-            for i in range(n + 1):
-                u = 0.06 + 0.88 * i / n
-                a = EY.canvas_uv_world(bpy.context, st9, (u, el["hi"]))
-                b = EY.canvas_uv_world(bpy.context, st9, (u, el["lo"]))
-                rows.append((a, b))
-        d9["line"] = rows
-    t = max(0.0, min(1.0, float(uv[0])))
-    pts = []
-    prev = None
-    for a, b in d9["line"]:
-        cur = a.lerp(b, t) if a is not None and b is not None else None
-        if cur is not None and prev is not None:
-            pts += [prev, cur]
-        prev = cur
-    return pts
+    st9 = BK.stack_of(s, el["uid"])
+    if st9 is None:
+        return []
+    v = el["hi"] - max(0.0, min(1.0, float(uv[0]))) * (el["hi"] - el["lo"])
+    return EY.canvas_v_line(bpy.context, st9, v, 0.04, 0.96)
 
 
 def extra_lines(rig, el, uv):
@@ -1588,10 +1571,68 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
             print("FSKR mouth gizmo:", e)
 
 
+# ------------------------------------------------------------------
+# 고른 손잡이의 안내선 (끌지 않아도): 기준 높이 선 · 속눈썹 회전의 피벗
+# ------------------------------------------------------------------
+
+def _guide_draw():
+    """기준 높이 손잡이를 골라 두면 그 높이가, 속눈썹 회전 손잡이를 골라 두면
+    그쪽 피벗이 얼굴 위에 보인다. 블렌더 이동 화살표로 옮길 때도 따라온다.
+    (G · 고리로 끄는 동안에는 끌기 쪽에서 그리므로 여기서는 건너뜀)"""
+    try:
+        ctx = bpy.context
+        if ctx.mode != 'POSE':
+            return
+        s = ctx.scene.fskr
+        rig = s.rig
+        if rig is None or getattr(s, "arrange", False):
+            return
+        hid = set(_HID.get(rig.name) or ())
+        ls = []
+        for pb in rig.pose.bones:
+            n = pb.name
+            if not n.startswith("FP_eyp_") or not _sel_get(pb):
+                continue
+            if n in _OVERRIDE or n in hid:
+                continue
+            if not (n.endswith("_hB") or n.endswith("_rL")
+                    or n.endswith("_rR")):
+                continue
+            el = grab_element(s, rig, n)
+            if el is None or el["kind"] not in ("bbase", "lrot"):
+                continue
+            ls += extra_lines(rig, el, uv_now(rig, el))
+        if not ls:
+            return
+        import gpu
+        from gpu_extras.batch import batch_for_shader
+        sh = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
+        gpu.state.blend_set('ALPHA')
+        gpu.state.depth_test_set('NONE')
+        sh.bind()
+        vp = gpu.state.viewport_get()
+        sh.uniform_float("viewportSize", (vp[2], vp[3]))
+        for pts, col, w in ls:
+            bt = batch_for_shader(sh, 'LINES', {"pos": pts})
+            sh.uniform_float("lineWidth", w)
+            sh.uniform_float("color", col)
+            bt.draw(sh)
+        gpu.state.blend_set('NONE')
+    except Exception as e:
+        print("FSKR guide overlay:", e)
+
+
+_GUIDE = [None]
 _REG = []
 
 
 def register():
+    try:
+        if _GUIDE[0] is None and not bpy.app.background:
+            _GUIDE[0] = bpy.types.SpaceView3D.draw_handler_add(
+                _guide_draw, (), 'WINDOW', 'POST_VIEW')
+    except Exception as e:
+        print("FSKR guide overlay register:", e)
     for cls in (FSKR_OT_mouth_grab, FSKR_OT_handle_key,
                 FSKR_GT_mouth_handle, FSKR_GGT_mouth):
         try:
@@ -1602,6 +1643,12 @@ def register():
 
 
 def unregister():
+    try:
+        if _GUIDE[0] is not None:
+            bpy.types.SpaceView3D.draw_handler_remove(_GUIDE[0], 'WINDOW')
+    except Exception:
+        pass
+    _GUIDE[0] = None
     while _REG:
         cls = _REG.pop()
         try:
