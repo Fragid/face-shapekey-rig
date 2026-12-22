@@ -874,8 +874,12 @@ def apply_shapes(arm):
                 except Exception:
                     pass
                 b.show_wire = True
-                pb.color.palette = pal
-                b.color.palette = pal
+                col = PIN_COL[flag][0]
+                for c9 in (pb.color, b.color):
+                    c9.palette = 'CUSTOM'
+                    c9.custom.normal = col
+                    c9.custom.select = (1.0, 1.0, 1.0)    # 고르면 흰색
+                    c9.custom.active = (1.0, 1.0, 1.0)
             except Exception as e:
                 print("FSKR bone shape:", e)
             break
@@ -2072,12 +2076,12 @@ def join_subscribe():
 
 
 _EN.update({"포즈 모드에 핀 같이 보이기": "Show pins in the rig's Pose Mode"})
-_EN.update({"핀이 포즈 모드에 안 들어와 있습니다: '뼈 움직이기'를 누르세요":
-            "Pins are not in Pose Mode: press 'Move Bones'"})
-_JA.update({"핀이 포즈 모드에 안 들어와 있습니다: '뼈 움직이기'를 누르세요":
-            "ピンがポーズモードに入っていません: 「ボーンを動かす」を押してください"})
-_ZH.update({"핀이 포즈 모드에 안 들어와 있습니다: '뼈 움직이기'를 누르세요":
-            "图钉未进入姿态模式: 请按“移动骨骼”"})
+_EN.update({"핀은 포즈 모드에서 바로 끌어 움직입니다 (Shift = 미세하게)":
+            "Drag pins directly in Pose Mode (Shift = fine)"})
+_JA.update({"핀은 포즈 모드에서 바로 끌어 움직입니다 (Shift = 미세하게)":
+            "ピンはポーズモードで直接ドラッグして動かします（Shift = 微調整）"})
+_ZH.update({"핀은 포즈 모드에서 바로 끌어 움직입니다 (Shift = 미세하게)":
+            "在姿态模式中直接拖动图钉（Shift = 微调）"})
 _JA.update({"포즈 모드에 핀 같이 보이기": "リグのポーズモードにピンも表示"})
 _ZH.update({"포즈 모드에 핀 같이 보이기": "在绑定的姿态模式中同时显示图钉"})
 
@@ -2290,6 +2294,13 @@ def brow_link(context, s, st):
 def brow_link_all(context, s):
     """(파일을 열 때 · 애드온을 켤 때) 아직 안 이어진 메시 눈썹을 잇는다.
     포즈 모드였다면 끝나고 되돌린다."""
+    for arm9 in pose_arms(s):           # 예전 색(테마) → 고르면 흰색이 되는 색
+        try:
+            if any(_pin_kind(pb.bone) and pb.color.palette != 'CUSTOM'
+                   for pb in arm9.pose.bones):
+                apply_shapes(arm9)
+        except Exception as e:
+            print("FSKR pin colours:", e)
     todo = [st for st in s.eyes if brow_link_needed(s, st)]
     if not todo:
         for st in s.eyes:               # 뼈는 그대로, 드라이버만 맞춤 (가벼움)
@@ -2338,6 +2349,290 @@ def brow_link_request():
             bpy.app.timers.register(_brow_tick, first_interval=0.6)
     except Exception:
         pass
+
+
+# ------------------------------------------------------------------
+# 핀을 뷰포트에서 바로 끌기 (기즈모)
+# ------------------------------------------------------------------
+# 핀은 별도 아마추어의 뼈라, 블렌더 기본 조작으로는 "그 아마추어가 포즈 모드인지",
+# "고른 뒤 G 를 눌렀는지"에 달려 있었다 (예전의 '뼈 움직이기' 버튼). 다른
+# 컨트롤러처럼 핀 위에 기즈모를 올려서, 누르고 끌면 바로 움직이게 한다.
+# 끄는 동안 핀 뼈의 위치만 바꾸므로 캐릭터 리그는 다시 계산되지 않는다.
+
+PIN_COL = {"fskr_pin": ((1.0, 0.82, 0.12), "Pin"),
+           "fskr_root": ((0.35, 0.68, 1.0), "Root"),
+           "fskr_ik": ((1.0, 0.36, 0.36), "IK")}
+
+
+def _pin_kind(b):
+    for k in ("fskr_pin", "fskr_root", "fskr_ik"):
+        if b.get(k):
+            return k
+    return None
+
+
+def _pin_locked(arm, pb):
+    """대칭 조종 중인 복사본 뼈 (원본을 따라가므로 직접 못 움직임)."""
+    try:
+        if not pb.bone.get("fskr_mirror_of"):
+            return False
+        c = pb.constraints.get("FSKR mirror loc")
+        return c is not None and not c.mute and c.influence >= 0.5
+    except Exception:
+        return False
+
+
+def pin_items(s):
+    """끌 수 있는 뼈들: [(아마추어, 뼈 이름, 종류)]."""
+    out = []
+    try:
+        for arm in pose_arms(s):
+            if not arm.visible_get():
+                continue
+            for pb in arm.pose.bones:
+                k = _pin_kind(pb.bone)
+                if k is None or _pin_locked(arm, pb):
+                    continue
+                out.append((arm, pb.name, k))
+    except Exception as e:
+        print("FSKR pin items:", e)
+    return out
+
+
+def pin_frame(pb):
+    """이 뼈의 위치 값이 들어가는 틀 (아마추어 공간): pb.matrix = 틀 × matrix_basis."""
+    return pb.matrix @ pb.matrix_basis.inverted()
+
+
+def pin_move(pb, frame3_inv, loc0, delta_arm):
+    """끌기 시작 때의 위치 loc0 에서 아마추어 공간으로 delta_arm 만큼."""
+    d = frame3_inv @ Vector((delta_arm[0], delta_arm[1], 0.0))
+    pb.location = (loc0[0] + d.x, loc0[1] + d.y, loc0[2] + d.z)
+
+
+def pin_select(s, arm, name, extend=False):
+    """핀 하나를 고른다 (다른 뼈 선택은 풂). 아마추어가 포즈 모드면 활성으로."""
+    def sel_set(pb, v):
+        if hasattr(pb, "select"):
+            pb.select = v
+        else:
+            pb.bone.select = v
+    try:
+        if not extend:
+            obs = [arm] + ([s.rig] if s.rig is not None else []) + pose_arms(s)
+            for o in obs:
+                for pb in o.pose.bones:
+                    sel_set(pb, False)
+        pb = arm.pose.bones.get(name)
+        if pb is None:
+            return
+        sel_set(pb, True)
+        arm.data.bones.active = pb.bone
+        if arm.mode == 'POSE':
+            bpy.context.view_layer.objects.active = arm
+    except Exception as e:
+        print("FSKR pin select:", e)
+
+
+def pin_key(arm, pb):
+    """자동 키가 켜져 있으면 위치 키."""
+    try:
+        if bpy.context.scene.tool_settings.use_keyframe_insert_auto:
+            pb.keyframe_insert("location", group=pb.name)
+            return True
+    except Exception as e:
+        print("FSKR pin key:", e)
+    return False
+
+
+def _pin_disc(r0, r1, n=24):
+    import math as m
+    out = []
+    for i in range(n):
+        a0, a1 = 2 * m.pi * i / n, 2 * m.pi * (i + 1) / n
+        p0 = (r1 * m.cos(a0), r1 * m.sin(a0), 0.0)
+        p1 = (r1 * m.cos(a1), r1 * m.sin(a1), 0.0)
+        if r0 <= 0.0:
+            out += [(0.0, 0.0, 0.0), p0, p1]
+        else:
+            q0 = (r0 * m.cos(a0), r0 * m.sin(a0), 0.0)
+            q1 = (r0 * m.cos(a1), r0 * m.sin(a1), 0.0)
+            out += [q0, p0, p1, q0, p1, q1]
+    return out
+
+
+def pin_gizmo_matrix(arm, pb, rv3d=None):
+    """핀 모양과 같은 자리 · 크기. 시점 쪽으로 당겨 놓아서, 겹쳐 있는 다른
+    컨트롤러(눈썹 고리 등)보다 핀이 먼저 잡힌다 (화면에서의 자리 · 크기는 같음)."""
+    m = arm.matrix_world @ pb.matrix
+    sc = pb.custom_shape_scale_xyz
+    m = m @ Matrix.Diagonal((sc[0], sc[1], sc[2], 1.0))
+    if rv3d is None:
+        return m
+    try:
+        vi = rv3d.view_matrix.inverted()
+        if rv3d.is_perspective:
+            cam = vi.translation
+            k = 0.5
+            T = Matrix.Translation(cam) @ Matrix.Scale(k, 4) @ \
+                Matrix.Translation(-cam)
+            return T @ m
+        fwd = vi.to_3x3() @ Vector((0.0, 0.0, -1.0))
+        return Matrix.Translation(-fwd * (0.45 * rv3d.view_distance)) @ m
+    except Exception:
+        return m
+
+
+class FSKR_GT_pin(bpy.types.Gizmo):
+    """메시 파츠의 핀 · 뿌리 · IK 컨트롤러: 누르고 끌면 바로 움직인다."""
+    bl_idname = "FSKR_GT_pin"
+
+    __slots__ = ("arm_name", "bone", "kind", "shape_ring", "shape_hit", "drag",
+                 "moved", "m0", "loc0", "finv", "p_last", "acc")
+
+    def setup(self):
+        self.shape_ring = self.new_custom_shape('TRIS', _pin_disc(0.62, 0.95))
+        self.shape_hit = self.new_custom_shape('TRIS', _pin_disc(0.0, 1.25))
+        self.arm_name = ""
+        self.bone = ""
+        self.kind = "fskr_pin"
+        self.drag = False
+        self.moved = False
+        self.m0 = (0, 0)
+        self.loc0 = (0.0, 0.0, 0.0)
+        self.finv = None
+        self.p_last = None
+        self.acc = [0.0, 0.0]
+
+    def _pb(self):
+        arm = bpy.data.objects.get(self.arm_name)
+        if arm is None:
+            return None, None
+        return arm, arm.pose.bones.get(self.bone)
+
+    def draw(self, context):
+        self.draw_custom_shape(self.shape_ring)
+
+    def draw_select(self, context, select_id):
+        self.draw_custom_shape(self.shape_hit, select_id=select_id)
+
+    def invoke(self, context, event):
+        try:
+            arm, pb = self._pb()
+            if pb is None:
+                return {'CANCELLED'}
+            self.loc0 = tuple(pb.location)
+            self.finv = pin_frame(pb).to_3x3().inverted()
+            self.p_last = _plane_hit(context, arm, (event.mouse_region_x,
+                                                    event.mouse_region_y))
+            self.acc = [0.0, 0.0]
+            self.drag = True
+            self.moved = False
+            self.m0 = (event.mouse_x, event.mouse_y)
+        except Exception as e:
+            print("FSKR pin gizmo invoke:", e)
+            return {'CANCELLED'}
+        return {'RUNNING_MODAL'}
+
+    def modal(self, context, event, tweak):
+        try:
+            arm, pb = self._pb()
+            if pb is None:
+                return {'CANCELLED'}
+            if not self.moved:
+                if abs(event.mouse_x - self.m0[0]) + \
+                        abs(event.mouse_y - self.m0[1]) < 4:
+                    return {'RUNNING_MODAL'}    # 살짝 누르기만 = 선택
+                self.moved = True
+            p = _plane_hit(context, arm, (event.mouse_region_x,
+                                          event.mouse_region_y))
+            if p is not None and self.p_last is not None:
+                k = 0.1 if 'PRECISE' in tweak else 1.0      # Shift = 미세 조정
+                self.acc[0] += (p[0] - self.p_last[0]) * k
+                self.acc[1] += (p[1] - self.p_last[1]) * k
+                pin_move(pb, self.finv, self.loc0, self.acc)
+            if p is not None:
+                self.p_last = p
+            context.area.tag_redraw()
+        except Exception as e:
+            print("FSKR pin gizmo modal:", e)
+        return {'RUNNING_MODAL'}
+
+    def exit(self, context, cancel_):
+        self.drag = False
+        try:
+            arm, pb = self._pb()
+            if pb is None:
+                return
+            s = context.scene.fskr
+            if cancel_:
+                pb.location = self.loc0
+                return
+            pin_select(s, arm, pb.name)
+            if not self.moved:
+                return
+            pin_key(arm, pb)
+            try:
+                bpy.ops.ed.undo_push(message="Move pin")
+            except Exception:
+                pass
+        except Exception as e:
+            print("FSKR pin gizmo exit:", e)
+
+
+class FSKR_GGT_pins(bpy.types.GizmoGroup):
+    bl_idname = "FSKR_GGT_pins"
+    bl_label = "Face Rig: mesh part pins"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'WINDOW'
+    bl_options = {'3D', 'PERSISTENT', 'SHOW_MODAL_ALL'}
+
+    @classmethod
+    def poll(cls, context):
+        try:
+            s = context.scene.fskr
+            if s.rig is None or context.mode != 'POSE' or \
+                    getattr(s, "arrange", False):
+                return False
+            return bool(pose_arms(s))
+        except Exception:
+            return False
+
+    def setup(self, context):
+        self.sig = None
+
+    def _rebuild(self, items):
+        self.gizmos.clear()
+        for arm, name, kind in items:
+            gz = self.gizmos.new(FSKR_GT_pin.bl_idname)
+            gz.arm_name, gz.bone, gz.kind = arm.name, name, kind
+            gz.color = PIN_COL[kind][0]
+            gz.alpha = 0.0                  # 평소에는 뼈 모양만 보임
+            gz.color_highlight = (1.0, 1.0, 1.0)
+            gz.alpha_highlight = 1.0        # 마우스를 올리면 흰 고리
+            gz.use_draw_scale = False
+            gz.use_draw_modal = True
+            gz.scale_basis = 1.0
+        self.sig = tuple((a.name, n) for a, n, _k in items)
+
+    def draw_prepare(self, context):
+        try:
+            s = context.scene.fskr
+            items = pin_items(s)
+            sig = tuple((a.name, n) for a, n, _k in items)
+            busy = any(getattr(g, "drag", False) for g in self.gizmos)
+            if sig != self.sig and not busy:
+                self._rebuild(items)
+            rv3d = context.region_data
+            for gz in self.gizmos:
+                arm, pb = gz._pb()
+                if pb is None:
+                    gz.hide = True
+                    continue
+                gz.hide = False
+                gz.matrix_basis = pin_gizmo_matrix(arm, pb, rv3d)
+        except Exception as e:
+            print("FSKR pin gizmos:", e)
 
 
 def puppet_register():
@@ -2858,22 +3153,16 @@ def draw_mesh_box(layout, s, st, L):
                 sub.prop(s.rig, '["%s"]' % pm, text="")
     r = b.row()
     r.prop(s, "pins_in_pose", text=_tr("포즈 모드에 핀 같이 보이기"))
-    try:        # 리그는 포즈 모드인데 핀이 빠져 있으면 알려 줌 (클릭이 안 되는 상태)
-        arm9 = puppet_arm(st)
-        if arm9 is not None and s.rig.mode == 'POSE' and arm9.mode != 'POSE':
-            w = b.row()
-            w.alert = True
-            w.label(text=_tr("핀이 포즈 모드에 안 들어와 있습니다: "
-                             "'뼈 움직이기'를 누르세요"), icon='ERROR')
-    except Exception:
-        pass
+    h9 = b.row()
+    h9.active = False
+    h9.label(text=_tr("핀은 포즈 모드에서 바로 끌어 움직입니다 (Shift = 미세하게)"),
+             icon='INFO')
     r = b.row()
     r.scale_y = 1.4
     op = r.operator("fskr.mesh_pin", icon='BONE_DATA', text=_tr("핀 찍기"))
     op.uid, op.lid = st.uid, L.lid
     r = b.row(align=True)
-    for mode, ic, tx in (('POSE', 'POSE_HLT', "뼈 움직이기"),
-                         ('EDIT', 'EDITMODE_HLT', "메시 편집"),
+    for mode, ic, tx in (('EDIT', 'EDITMODE_HLT', "메시 편집"),
                          ('WEIGHT', 'WPAINT_HLT', "웨이트 칠하기")):
         op = r.operator("fskr.mesh_mode", icon=ic, text=_tr(tx))
         op.uid, op.lid, op.mode = st.uid, L.lid, mode
@@ -2896,7 +3185,7 @@ def draw_mesh_box(layout, s, st, L):
     op.uid, op.lid = st.uid, L.lid
 
 
-puppet_classes = (FSKR_OT_mesh_make, FSKR_OT_mesh_remove,
+puppet_classes = (FSKR_GT_pin, FSKR_GGT_pins, FSKR_OT_mesh_make, FSKR_OT_mesh_remove,
                   FSKR_OT_mesh_weights, FSKR_OT_mesh_mode, FSKR_OT_mesh_pin,
                   FSKR_OT_mesh_ik, FSKR_OT_mesh_edit_guard,
                   FSKR_OT_mesh_weight_smooth, FSKR_OT_mesh_mirror_pose,

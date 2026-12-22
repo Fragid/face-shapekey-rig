@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.335
+
+- Mesh part pins, roots and IK targets get their own viewport gizmos: press and drag moves the bone directly (Shift = fine, click = select, auto-key inserts a location key). Only the pin bone changes while dragging, so the character rig is not re-evaluated.
+- Removed the "뼈 움직이기" button.
+- Pin / root / IK bones use custom colours with a white selected colour (theme colours made selected pins look unselected; root was dark navy).
+
 ## v1.0.334
 
 - Pins not selectable in Pose Mode: the "join pin armatures" request kept its own "timer pending" flag; Blender drops non-persistent timers on file load, which left the flag set and blocked every later request. Now asks `bpy.app.timers.is_registered`, and a failed join is retried after 2 s instead of never.
