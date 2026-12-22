@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.320
+
+### Added
+- Eyelash rotation per eye (rig props `LashRot_L` / `LashRot_R`), rotating the eyelash parts around a pivot picked in the viewport ("피벗 선택 (왼쪽/오른쪽)" in the eye tab), with an optional left/right mirror for the pivots.
+- Expression presets as a clickable name list in the viewport, placed to the right of the mouth panel; created automatically when a preset is saved.
+- While dragging the blink baseline handle, the height is drawn on the face as a thick green line; while dragging a rotation handle, its pivot is shown.
+
+### Changed
+- Eye panel: one blink rail with three handles (both / left eye / right eye); the former left/right rails are now eyelash rotation. Eye panel handles follow the drag on screen.
+
 ## v1.0.319
 
 ### Changed

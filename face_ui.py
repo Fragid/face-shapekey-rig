@@ -1865,6 +1865,14 @@ class FSKR_OT_preset_save_face(bpy.types.Operator):
                 err = open_for(pr, "name", _tr("프리셋 이름"))
                 if err:
                     self.report({'WARNING'}, err)
+        try:        # 뷰포트의 표정 목록 (입 패널 오른쪽): 없으면 만들고, 있으면 갱신
+            from . import preset_vp as PV
+            if PV.pre_exists(rig, st):
+                PV.schedule(st.uid)
+            else:
+                PV.ensure(context, s, st)
+        except Exception as e:
+            print("FSKR preset vp ensure:", e)
         _redraw_ui(context)
         return {'FINISHED'}
 

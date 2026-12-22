@@ -72,7 +72,7 @@ _ROW_MAX = 4         # 파츠 격자 한 줄에 놓을 개수
 
 _LAST = {}
 _BUSY = [False]
-LAYOUT_V = 3         # 기본 배치 규칙이 바뀌면 올림 → 예전 배치 자동 재정렬
+LAYOUT_V = 4         # 기본 배치 규칙이 바뀌면 올림 → 예전 배치 자동 재정렬
 _AUTO = {"pending": set(), "tried": {}, "one": set()}
 
 
@@ -930,15 +930,19 @@ def layout(context, s, st, _chain=True):
         _shift(c[2], x_left - x0, z - z0)
         context.view_layer.update()
         z += (z1 - z0) + _GAP
-    for c in pre:
-        x0, x1, z0, z1 = _bounds(c[2])
-        _shift(c[2], x_left - x0, z - z0)
-        context.view_layer.update()
-        z += (z1 - z0) + _GAP
+    if not mouth:       # 입 패널이 없을 때만 표정 목록을 아래에 쌓음
+        for c in pre:
+            x0, x1, z0, z1 = _bounds(c[2])
+            _shift(c[2], x_left - x0, z - z0)
+            context.view_layer.update()
+            z += (z1 - z0) + _GAP
     rows = [grids[i:i + _ROW_MAX] for i in range(0, len(grids), _ROW_MAX)]
     # 입(시퀀스 목록 + 말하기)은 맨 위 한 줄
     # 얼굴처럼 위에서부터: 눈 패널 → 입 패널 → 파츠 격자 (왼쪽 변을 맞춤)
-    rows = [[c] for c in blink] + [[c] for c in mouth] + rows
+    mrows = [[c] for c in mouth]
+    if mrows:           # 표정 목록은 입 패널 오른쪽 (윗변을 맞춤)
+        mrows[-1] = mrows[-1] + pre
+    rows = [[c] for c in blink] + mrows + rows
     for row in reversed(rows):
         bs = [_bounds(c[2]) for c in row]
         hmax = max(b[3] - b[2] for b in bs)
@@ -1025,6 +1029,27 @@ def _auto_tick():
         print("FSKR layer vp rebuild:", e)
     _redraw_ui(bpy.context)
     return None
+
+
+def place_preset(context, s, st):
+    """자동 정렬이 꺼져 있을 때: 새로 만든 표정 목록만 입 패널 오른쪽에 놓는다
+    (윗변을 맞춤). 입 패널이 없으면 그대로 둔다."""
+    try:
+        ctl = controllers(s, st)
+        pre = [c for c in ctl if c[0] == "preset"]
+        mouth = [c for c in ctl if c[0] == "mouth"]
+        if not pre or not mouth:
+            return False
+        _norm_tops(ctl)
+        context.view_layer.update()
+        mb = _bounds(mouth[-1][2])
+        pb = _bounds(pre[0][2])
+        _shift(pre[0][2], (mb[1] + _GAP) - pb[0], mb[3] - pb[3])
+        context.view_layer.update()
+        return True
+    except Exception as e:
+        print("FSKR preset place:", e)
+        return False
 
 
 def auto_layout(context):

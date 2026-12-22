@@ -31,8 +31,13 @@ BOT = 0.070         # 레일 아래 끝 ~ 틀 아랫변 ('닫힘'·이름 자리
 _GRID_COLOR = (0.62, 0.80, 1.00)
 _SEL_COLOR = (1.00, 0.86, 0.10)
 _SEL_WIRE = 2.5
-VER = 10            # 10: 눈 감는 기준 높이 슬라이더 + 감정표현 회전 슬라이더
-BX = 2 * DX         # 기준 높이 슬라이더의 자리 (오른쪽 눈 레일의 오른쪽)
+VER = 11            # 11: 감기 레일 하나(양쪽 · 왼눈 · 오른눈) + 속눈썹 회전 레일 2개
+SX = 0.036          # 왼눈 · 오른눈 손잡이: 가운데 레일에서 옆으로 이만큼
+SGS = 0.6           # 왼눈 · 오른눈 손잡이의 고리 크기 (가운데 손잡이 대비)
+RX = 0.095          # 속눈썹 회전 레일의 자리 (가운데 레일의 좌우)
+BX = RX + 0.085     # 기준 높이 슬라이더의 자리 (오른쪽 회전 레일의 오른쪽)
+XL0 = -RX - PADX    # 깜빡임 칸의 왼쪽 끝
+_ROT_COLOR = (0.80, 0.62, 1.00)     # 속눈썹 회전 손잡이
 XR0 = BX + PADX     # 깜빡임 칸의 오른쪽 끝
 BB_R = 0.15         # 기준 높이 슬라이더가 움직이는 범위 (만들 때 값 ±)
 RWS = 0.085         # 슬롯의 크기 슬라이더 길이
@@ -45,7 +50,13 @@ EPAD = 0.04         # 위치 패드 반지름
 _ON_COLOR = (0.35, 1.00, 0.45)
 
 # 화면에서 보는 순서 (왼쪽 → 오른쪽)
-ORDER = (("L", -DX, "왼쪽 눈"), ("", 0.0, "양쪽"), ("R", DX, "오른쪽 눈"))
+ORDER = (("L", -SX, "왼눈"), ("", 0.0, "양쪽"), ("R", SX, "오른눈"))
+ROTS = (("L", -RX, "왼쪽 회전"), ("R", RX, "오른쪽 회전"))
+
+
+def rname(st, side):
+    """속눈썹 회전 손잡이 본 이름."""
+    return _base(st) + "_r" + side
 
 _LAST = {}
 _BUSY = [False]
@@ -250,7 +261,7 @@ def _frame_widget(coll, uid, g):
         line((x1, y1), (x0, y1))
         line((x0, y1), (x0, y0))
     H = g["H"] if g else globals()["H"]      # 이 패널의 레일 길이
-    x0 = -DX - PADX
+    x0 = XL0
     if g:       # 오른쪽은 열어 둠: 켜진 슬롯 수만큼 따로 그려짐 (_ext_widget)
         xb = g["xb"]
         line((xb, TOP), (x0, TOP))
@@ -262,11 +273,16 @@ def _frame_widget(coll, uid, g):
     for i in range(5):
         w = 0.012 if i in (0, 4) else 0.006
         line((BX - w, -H * i / 4.0), (BX + w, -H * i / 4.0))
-    for _sd, x, _nm in ORDER:
+    line((0.0, 0.0), (0.0, -H))         # 눈 감기 레일 (손잡이 셋이 같이 씀)
+    for i in range(11):
+        w = 0.016 if i in (0, 10) else 0.012 if i == 5 else 0.006
+        y = -H * i / 10.0
+        line((-w, y), (w, y))
+    for _sd, x, _nm in ROTS:            # 속눈썹 회전 레일: 가운데 = 0°
         line((x, 0.0), (x, -H))
-        for i in range(11):
-            w = 0.016 if i in (0, 10) else 0.012 if i == 5 else 0.006
-            y = -H * i / 10.0
+        for i in range(9):
+            w = 0.016 if i == 4 else 0.010 if i in (0, 8) else 0.005
+            y = -H * i / 8.0
             line((x - w, y), (x + w, y))
     if g:
         cw, ch, xg = g["cw"], g["ch"], g["xg0"]
@@ -350,8 +366,9 @@ def build(context, s, st):
         remove(context, rig, st)
         return _tr("먼저 눈 깜빡임을 켜세요")
     try:        # 기준 높이를 끊김 없이 끌려면 깜빡임 머티리얼이 새 방식이어야 함
-        if st.built and not EY.blink_live_ok(st):
-            EY.eye_build(s, st)
+        if st.built and (not EY.blink_live_ok(st) or (
+                EY.lash_layers(st) and not EY.lash_ready(s, st))):
+            EY.eye_build(s, st)     # (속눈썹 회전도 머티리얼에 들어 있어야 함)
     except Exception as e:
         print("FSKR blink live upgrade:", e)
     base = _base(st)
@@ -396,6 +413,8 @@ def build(context, s, st):
         new(hname(st, sd) + "_sel", fname, x)
         new(hname(st, sd), fname, x)
     new(base + "_hB", fname, BX)            # 눈 감는 기준 높이
+    for sd, x, _nm in ROTS:                 # 속눈썹 회전 (왼쪽 · 오른쪽)
+        new(rname(st, sd), fname, x)
     if g:
         for k in range(g["n"]):
             new("%s_k%d" % (base, k), fname,        # 켜진 칸 테두리 (슬롯 색)
@@ -431,7 +450,11 @@ def build(context, s, st):
         hn = hname(st, sd)
         hb, sb = pbs[hn], pbs[hn + "_sel"]
         _bone_setup(rig, sb, _none_widget(coll), (1.0, 1.0, 1.0))
-        _bone_setup(rig, hb, _sel_widget(coll), (0.056, 0.02, 1.0))
+        if sd == "":        # 가운데 = 양쪽 (네모), 그 좌우에 작은 고리 = 한쪽 눈
+            _bone_setup(rig, hb, _sel_widget(coll), (0.046, 0.02, 1.0))
+        else:
+            _bone_setup(rig, hb, _ring_widget(coll),
+                        (2 * SGS * 0.019, 2 * SGS * 0.019, 1.0))
         if hasattr(hb, "custom_shape_wire_width"):
             hb.custom_shape_wire_width = _SEL_WIRE
         hb.custom_shape_transform = sb
@@ -460,6 +483,19 @@ def build(context, s, st):
     if tv is not None:
         _drv(rig, 'pose.bones["%s"].scale' % hb.name, "t<%s" % (TGL / 2), tv)
     rig.data.bones[hb.name].hide_select = arr
+    # 속눈썹 회전 (보라 고리): 레일 가운데 = 0°, 위 = +, 아래 = −
+    for sd, _x, _nm in ROTS:
+        hb = pbs[rname(st, sd)]
+        _bone_setup(rig, hb, _ring_widget(coll), (0.024, 0.024, 1.0))
+        if hasattr(hb, "custom_shape_wire_width"):
+            hb.custom_shape_wire_width = _SEL_WIRE
+        hb.location = (0.0, -H / 2.0, 0.0)
+        _limit(hb, (0.0, 0.0), (-H, 0.0))
+        set_vcol(hb, _ROT_COLOR)
+        if tv is not None:
+            _drv(rig, 'pose.bones["%s"].scale' % hb.name,
+                 "t<%s" % (TGL / 2), tv)
+        rig.data.bones[hb.name].hide_select = arr
     if g:
         cw, ch = g["cw"], g["ch"]
         fcol9 = keep[3] if keep else _GRID_COLOR
@@ -560,7 +596,7 @@ def build(context, s, st):
     def at(local):
         return rmw @ (fmw @ Vector(local))
 
-    xmid = ((g["xb"] if g else XR0) + (-DX - PADX)) / 2.0
+    xmid = ((g["xb"] if g else XR0) + XL0) / 2.0
     ob = _label(context, rig, _lbl(st), "", 0.018, fname,
                 at((xmid, TOP + 0.016, 0.0)),
                 src=[("눈 · 감정표현" if g else "눈 깜빡임", True)])
@@ -654,15 +690,18 @@ def build(context, s, st):
     ob = _label(context, rig, _lbl(st) + "_bb", "", 0.0105, fname,
                 at((BX, -H - 0.056, 0.0)), src=[("기준 높이", True)])
     ob.data.align_x = 'CENTER'
-    for i, (sd, x, nm) in enumerate(ORDER):
-        if sd == "":
-            continue
+    for i, (sd, x, nm) in enumerate(ORDER):     # 왼눈 · 양쪽 · 오른눈
         ob = _label(context, rig, "%s_s%d" % (_lbl(st), i), "", 0.0105, fname,
                     at((x, -H - 0.056, 0.0)), src=[(nm, True)])
         ob.data.align_x = 'CENTER'
-    ob = _label(context, rig, "%s_s1" % _lbl(st), "", 0.0105, fname,
-                at((0.0, -H - 0.056, 0.0)), src=[("양쪽", True)])
-    ob.data.align_x = 'CENTER'
+    for i, (sd, x, nm) in enumerate(ROTS):      # 속눈썹 회전 레일
+        ob = _label(context, rig, "%s_rn%d" % (_lbl(st), i), "", 0.0105,
+                    fname, at((x, -H - 0.056, 0.0)), src=[(nm, True)])
+        ob.data.align_x = 'CENTER'
+        for j, (tx, yy) in enumerate((("+", 0.022), ("-", -H - 0.034))):
+            ob = _label(context, rig, "%s_rs%d%d" % (_lbl(st), i, j), "",
+                        0.012, fname, at((x, yy, 0.0)), src=[(tx, False)])
+            ob.data.align_x = 'CENTER'
     if g:
         for nm9, ex9, vv9 in late9:
             if ex9 is None:
@@ -701,6 +740,11 @@ def note(st, side, t):
     _LAST.setdefault(st.uid, {})[side] = (t, t)
 
 
+def EY_LASH_MAX():
+    from . import eye as EY
+    return float(EY.LASH_MAX)
+
+
 def _sync_one(scene, s, rig, st, from_frame):
     m = _meta(rig, st)
     if not m:
@@ -711,7 +755,9 @@ def _sync_one(scene, s, rig, st, from_frame):
         hb = rig.pose.bones.get(hname(st, sd))
         if hb is None:
             continue
-        cur = round(BK.value(s, st, sd), 4)
+        # 왼눈 · 오른눈 손잡이는 '실제로 감긴 정도' = max(양쪽, 그쪽) 자리에 있다
+        both = round(BK.value(s, st, ""), 4)
+        cur = round(max(both, BK.value(s, st, sd)) if sd else both, 4)
         raw = round(max(0.0, min(1.0, -hb.location[1] / H)), 4)
         prev = last.get(sd)
         if from_frame or prev is None or prev[0] != cur:
@@ -721,7 +767,12 @@ def _sync_one(scene, s, rig, st, from_frame):
         elif prev[1] != raw:                   # 사용자가 손잡이를 옮김
             p = BK.prop(s, st, sd)
             if p in rig.keys():
-                rig[p] = float(raw)
+                if sd and raw <= both + 0.005:  # 양쪽 자리까지 올림 = 따라가기
+                    raw = both
+                    hb.location[1] = -raw * H
+                    rig[p] = 0.0
+                else:
+                    rig[p] = float(raw)
                 if _autokey():
                     try:
                         rig.keyframe_insert('["%s"]' % p)
@@ -730,6 +781,29 @@ def _sync_one(scene, s, rig, st, from_frame):
                 rig.update_tag()
                 cur = raw
         last[sd] = (cur, raw)
+    for sd, _x, _nm in ROTS:                        # 속눈썹 회전
+        hb = rig.pose.bones.get(rname(st, sd))
+        p = BK.rot_prop(s, st, sd)
+        if hb is None or p not in rig.keys():
+            continue
+        cur = round(float(rig[p]), 3)
+        raw = round(max(0.0, min(1.0, -hb.location[1] / H)), 4)
+        prev = last.get("r" + sd)
+        if from_frame or prev is None or prev[0] != cur:
+            t = round(max(0.0, min(1.0, 0.5 - cur / (2.0 * EY_LASH_MAX()))), 4)
+            if raw != t:
+                hb.location[1] = -t * H
+                raw = t
+        elif prev[1] != raw:                   # 사용자가 손잡이를 옮김
+            rig[p] = (0.5 - raw) * 2.0 * EY_LASH_MAX()
+            if _autokey():
+                try:
+                    rig.keyframe_insert('["%s"]' % p)
+                except Exception:
+                    pass
+            rig.update_tag()
+            cur = round(float(rig[p]), 3)
+        last["r" + sd] = (cur, raw)
     hb = rig.pose.bones.get(_base(st) + "_hB")      # 눈 감는 기준 높이
     bb = m.get("bb")
     if hb is not None and bb and bb[1] > bb[0]:
@@ -906,12 +980,20 @@ def gz_elements(s, rig):
                         "f": _base(st) + "_frame", "vh": H, "pm": 1.0,
                         "lo": bb9[0], "hi": bb9[1], "slots": {}, "props": {},
                         "prop": "", "snap": 0.0, "target": st.target})
+        for sd, x0, _nm in ROTS:        # 속눈썹 회전
+            hn = rname(st, sd)
+            if hn in rig.pose.bones:
+                out.append({"uid": st.uid, "kind": "lrot", "h": hn, "x0": x0,
+                            "f": _base(st) + "_frame", "side": sd, "vh": H,
+                            "pm": 1.0, "slots": {}, "props": {}, "prop": "",
+                            "snap": 0.0, "target": st.target})
         for sd, x0, _nm in ORDER:
             hn = hname(st, sd)
             if hn in rig.pose.bones:
                 out.append({"uid": st.uid, "kind": "blink", "h": hn, "x0": x0,
                             "f": _base(st) + "_frame", "side": sd, "vh": H,
                             "pm": 1.0, "slots": {}, "props": {}, "prop": "",
+                            "gs": SGS if sd else 1.0,
                             "snap": 0.0, "target": st.target})
     return out
 
@@ -1117,8 +1199,9 @@ class FSKR_GGT_emote(bpy.types.GizmoGroup):
 class FSKR_OT_eye_vp(bpy.types.Operator):
     bl_idname = "fskr.eye_vp"
     bl_label = "눈 뷰포트 컨트롤러"
-    bl_description = ("뷰포트에 눈 깜빡임 슬라이더(왼쪽 눈 · 양쪽 · 오른쪽 눈)를 "
-                      "만듭니다. 손잡이를 고르고 G 로 움직입니다")
+    bl_description = ("뷰포트에 눈 깜빡임 슬라이더(양쪽 · 왼눈 · 오른눈)와 속눈썹 "
+                      "회전 · 기준 높이 슬라이더를 만듭니다. 손잡이를 고르고 G 로 "
+                      "움직입니다")
     bl_options = {'REGISTER', 'UNDO'}
     uid: bpy.props.StringProperty()
     off: bpy.props.BoolProperty(default=False, options={'SKIP_SAVE'})
@@ -1142,6 +1225,12 @@ class FSKR_OT_eye_vp(bpy.types.Operator):
         if m0.get("H") != m1.get("H") or \
                 (m0.get("emo") or {}).get("x1") != (m1.get("emo") or {}).get("x1"):
             fresh = True   # 크기가 달라졌으면 자리도 다시 잡음
+        try:        # 저장해 둔 표정 프리셋이 있으면 뷰포트 목록도 같이 (입 패널 오른쪽)
+            from . import preset_vp as PV
+            if PV.ensure(context, s, st):
+                fresh = True
+        except Exception as e:
+            print("FSKR eye vp presets:", e)
         if fresh:          # 새로 만들었으면 다른 컨트롤러와 겹치지 않게 자리 잡기
             try:
                 from .layer_vp import layout
@@ -1208,6 +1297,8 @@ _T = (
     ("눈 뷰포트 컨트롤러", "Eye viewport controller", "目のビューポートコントローラー"),
     ("먼저 눈 깜빡임을 켜세요", "Enable blink first", "先にまばたきを有効にしてください"),
     ("왼쪽 눈", "Left eye", "左目"), ("오른쪽 눈", "Right eye", "右目"),
+    ("왼눈", "L eye", "左目"), ("오른눈", "R eye", "右目"),
+    ("왼쪽 회전", "Left rot.", "左 回転"), ("오른쪽 회전", "Right rot.", "右 回転"),
     ("양쪽", "Both", "両目"),
     ("눈 · 감정표현", "Eyes · emotes", "目 · 感情表現"),
     ("표시", "Show", "表示"), ("크기", "Size", "サイズ"), ("위치", "Position", "位置"),

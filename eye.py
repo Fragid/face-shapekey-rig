@@ -2620,6 +2620,37 @@ def _blink_cb(self, context):
     _redraw_ui(context)
 
 
+def lash_pivot_set(st, side, uv):
+    """피벗을 찍음. 좌우 대칭이 켜져 있으면 반대쪽도 거울 자리에."""
+    setattr(st, "lash_piv_" + side, (float(uv[0]), float(uv[1])))
+    if st.lash_piv_sym:
+        setattr(st, "lash_piv_" + ("R" if side == "L" else "L"),
+                (1.0 - float(uv[0]), float(uv[1])))
+
+
+def _lash_sym_cb(self, context):
+    """대칭을 켬: 찍어 둔 쪽(왼쪽 먼저)을 기준으로 반대쪽을 맞춘다."""
+    try:
+        if self.lash_piv_sym:
+            for a, b in (("L", "R"), ("R", "L")):
+                pv = getattr(self, "lash_piv_" + a)
+                if pv[0] >= 0.0 and pv[1] >= 0.0:
+                    setattr(self, "lash_piv_" + b, (1.0 - pv[0], pv[1]))
+                    break
+        lash_values(context.scene.fskr, self)
+    except Exception as e:
+        print("FSKR lash pivot sym:", e)
+    _redraw_ui(context)
+
+
+def _lash_cb(self, context):
+    try:
+        lash_values(context.scene.fskr, self)
+    except Exception as e:
+        print("FSKR lash pivot:", e)
+    _redraw_ui(context)
+
+
 def _eside_cb(self, context):
     try:
         from . import emote_plate as EP
@@ -2664,6 +2695,15 @@ class FSKR_EyeStack(bpy.types.PropertyGroup):
         name="기준선 보기", default=False, update=_blink_cb,
         description="기준 높이를 얼굴 위에 초록 선으로 보여 줍니다 (맞춘 뒤 "
                     "끄세요. 렌더에도 나옵니다)")
+    # 속눈썹 회전의 피벗 (캔버스 UV). (-1, -1) = 아직 안 찍음 → 속눈썹 가운데
+    lash_piv_L: bpy.props.FloatVectorProperty(
+        name="왼쪽 피벗", size=2, default=(-1.0, -1.0), update=_lash_cb)
+    lash_piv_R: bpy.props.FloatVectorProperty(
+        name="오른쪽 피벗", size=2, default=(-1.0, -1.0), update=_lash_cb)
+    lash_piv_sym: bpy.props.BoolProperty(
+        name="피벗 좌우 대칭", default=True, update=_lash_sym_cb,
+        description="한쪽 피벗을 찍으면 반대쪽은 얼굴 가운데를 기준으로 거울처럼 "
+                    "같이 놓입니다")
     pkey: bpy.props.StringProperty(default="")   # 표정 프로퍼티 이름
     preset_edit: bpy.props.BoolProperty(default=False)  # 프리셋 편집 중
     name: bpy.props.StringProperty(name="이름", default="눈",
@@ -4316,6 +4356,89 @@ def blink_mats(st):
     return out
 
 
+# ----- 속눈썹 회전 (왼쪽 · 오른쪽 눈 따로, 찍은 피벗 기준) -----
+LASH_MAX = 45.0                 # 슬라이더 끝의 각도 (도)
+LASH_L = "fskr_llr"             # 끄는 중인 회전 차이 (+ _L / _R), 캔버스 오브젝트
+LASH_PV = "fskr_lpv"            # 피벗 (+ _L_u / _L_v / _R_u / _R_v), 캔버스 오브젝트
+LASH_HI = "fskr_bk_hi"          # u > 0.5 쪽이 화면 오른쪽 눈이면 1 (만들 때 적음)
+
+
+def lash_prop(s, st, side):
+    """속눈썹 회전 리그 프로퍼티 이름 (도). side: 'L' 화면 왼쪽 눈 / 'R' 오른쪽."""
+    first = True
+    try:
+        first = (s.eyes[0].uid == st.uid)
+    except Exception:
+        pass
+    return "LashRot_" + side + ("" if first else "." + st.uid)
+
+
+def lash_layers(st):
+    """회전하는 파츠: '눌리지 않고 내려오기만'(속눈썹)으로 정한 파츠."""
+    return [L for L in st.layers
+            if getattr(L, "blink_move", False) and blink_eff(st, L)]
+
+
+def lash_side_hi(st):
+    """캔버스 UV의 u > 0.5 쪽에 있는 눈 ('L' 화면 왼쪽 / 'R' 화면 오른쪽)."""
+    ob = _canvas_ob(st)
+    try:
+        return 'R' if ob is None or int(ob.get(LASH_HI, 1)) else 'L'
+    except Exception:
+        return 'R'
+
+
+def lash_pivot_default(s, st, side):
+    """안 찍었을 때의 피벗: 그쪽 속눈썹 그림의 가운데."""
+    u, v = 0.5, float(st.blink_base)
+    try:
+        ls = lash_layers(st)
+        if ls:
+            A = ls[0]
+            bb = cell_bbox(s, st, A)
+            u0, u1, v0, v1 = bb if bb else (0.0, 1.0, 0.0, 1.0)
+            W = layer_world_aff(s, st, A)
+            u, v = aff_apply(W, (u0 + u1) / 2.0, (v0 + v1) / 2.0)
+            u, v = float(u), float(v)
+    except Exception:
+        pass
+    hi = lash_side_hi(st)
+    if (u > 0.5) != (side == hi):       # 반대쪽 눈: 좌우 거울
+        u = 1.0 - u
+    return u, v
+
+
+def lash_pivot(s, st, side):
+    pv = st.lash_piv_L if side == 'L' else st.lash_piv_R
+    if pv[0] < 0.0 or pv[1] < 0.0:
+        return lash_pivot_default(s, st, side)
+    return float(pv[0]), float(pv[1])
+
+
+def lash_values(s, st):
+    """피벗을 캔버스 오브젝트 값에 적는다 (셰이더가 읽음: 다시 만들지 않음)."""
+    ob = _canvas_ob(st)
+    if ob is None:
+        return
+    ch = False
+    for sd in ("L", "R"):
+        u, v = lash_pivot(s, st, sd)
+        for ax, val in (("u", u), ("v", v)):
+            k = "%s_%s_%s" % (LASH_PV, sd, ax)
+            if abs(float(ob.get(k, -9.0)) - val) > 1e-9:
+                ob[k] = val
+                ch = True
+    if ch:
+        ob.update_tag()
+
+
+def lash_ready(s, st):
+    """속눈썹 회전이 셰이더에 들어가 있는가."""
+    rig = s.rig
+    return rig is not None and lash_prop(s, st, "L") in rig.keys() and any(
+        m.node_tree.nodes.get("LSH_c_L") is not None for m in blink_mats(st))
+
+
 BLK_P = {"BLK_base": "fskr_bk_base", "BLK_min": "fskr_bk_min",
          "BLK_line": "fskr_bk_line"}   # 노드 → 캔버스 오브젝트의 값 (셰이더가 읽음)
 
@@ -4600,6 +4723,87 @@ def _eye_mat(s, st, over=False, plate=False):
         bdi = math('SUBTRACT', binv[hi9], binv[lo9], -1850, -520)
         bdl = math('SUBTRACT', bloc[hi9], bloc[lo9], -1850, -620)
         bdk = math('SUBTRACT', bk[hi9], bk[lo9], -1850, -720)
+
+        # ---- 속눈썹 회전: 왼쪽 · 오른쪽 눈 따로, 찍은 피벗을 중심으로 ----
+        #   값(도)은 리그 프로퍼티 LashRot_L / _R (+ 끄는 중인 차이는 캔버스 값).
+        #   양수 = 눈꼬리(바깥쪽)가 올라감: 화면 왼쪽 눈은 시계, 오른쪽 눈은 반시계.
+        #   피벗은 캔버스 오브젝트 값이라 다시 찍어도 머티리얼을 다시 만들지 않는다.
+        blk_rot = None
+        if mob is not None and any(getattr(L9, "blink_move", False)
+                                   for L9 in lst.layers):
+            mob[LASH_HI] = 1 if hi9 == 'R' else 0
+            asp9 = 1.0          # 캔버스의 가로/세로 (UV 1당 실제 길이의 비)
+            try:
+                pc9 = canvas_uv_point(rig, mob, 0.5, 0.25)
+                pd9 = canvas_uv_point(rig, mob, 0.5, 0.75)
+                if None not in (pa9, pb9, pc9, pd9) and \
+                        (pd9 - pc9).length > 1e-9:
+                    asp9 = (pb9 - pa9).length / (pd9 - pc9).length
+            except Exception:
+                pass
+            lsh = {}
+            for i9, sd in enumerate(("L", "R")):
+                lp9 = lash_prop(s, lst, sd)
+                _ensure_float(rig, lp9, 0.0, -180.0, 180.0,
+                              soft=(-LASH_MAX, LASH_MAX))
+                lk9 = "%s_%s" % (LASH_L, sd)
+                if lk9 not in mob.keys():
+                    mob[lk9] = 0.0
+                # 화면에서 본 회전 방향 → UV 에서의 방향 (u 가 뒤집힌 캔버스는 반대)
+                sg9 = (-1.0 if sd == 'L' else 1.0) * \
+                    (1.0 if hi9 == 'R' else -1.0)
+                pr9 = [("r", rig, '["%s"]' % lp9), ("l", mob, '["%s"]' % lk9)]
+                for nm9, fn9 in (("c", "cos"), ("s", "sin")):
+                    nd9 = node('ShaderNodeValue', -2500 - 180 * (nm9 == "s"),
+                               -1100 - 200 * i9)
+                    nd9.name = nd9.label = "LSH_%s_%s" % (nm9, sd)
+                    nd9.outputs[0].default_value = 1.0 if nm9 == "c" else 0.0
+                    _drv_vars(nd9.outputs[0], None,
+                              "%s(radians(%r*(r+l)))" % (fn9, sg9), pr9)
+                    lsh[nm9 + sd] = nd9.outputs[0]
+                pu9, pv9 = lash_pivot(s, lst, sd)
+                for ax9, val9 in (("u", pu9), ("v", pv9)):
+                    k9 = "%s_%s_%s" % (LASH_PV, sd, ax9)
+                    mob[k9] = float(val9)
+                    nd9 = node('ShaderNodeValue', -2500 - 180 * (ax9 == "v"),
+                               -1200 - 200 * i9)
+                    nd9.name = nd9.label = "LSH_p%s_%s" % (ax9, sd)
+                    nd9.outputs[0].default_value = float(val9)
+                    _drv_vars(nd9.outputs[0], None, "v",
+                              [("v", mob, '["%s"]' % k9)])
+                    lsh[ax9 + sd] = nd9.outputs[0]
+            ldf = {q: math('SUBTRACT', lsh[q + hi9], lsh[q + lo9],
+                           -2250, -1100 - 60 * j9)
+                   for j9, q in enumerate(("c", "s", "u", "v"))}
+
+            def blk_rot(uv, x9, y9):
+                """찾아볼 자리를 피벗 중심으로 반대로 돌림 → 그림이 돌아감."""
+                sp9 = node('ShaderNodeSeparateXYZ', x9, y9)
+                link(uv, sp9.inputs[0])
+                sel = math('GREATER_THAN', sp9.outputs[0], 0.5, x9 + 30, y9 - 60)
+
+                def pick(q, k):
+                    return math('ADD', math('MULTIPLY', sel, ldf[q],
+                                            x9 + 60, y9 - 60 - 30 * k),
+                                lsh[q + lo9], x9 + 90, y9 - 60 - 30 * k)
+                c9, s9, pu, pv = (pick(q, k) for k, q in
+                                  enumerate(("c", "s", "u", "v")))
+                dx = math('MULTIPLY', math('SUBTRACT', sp9.outputs[0], pu,
+                                           x9 + 120, y9 - 60), asp9,
+                          x9 + 150, y9 - 60)
+                dy = math('SUBTRACT', sp9.outputs[1], pv, x9 + 120, y9 - 100)
+                sx9 = math('ADD', math('MULTIPLY', dx, c9, x9 + 180, y9 - 60),
+                           math('MULTIPLY', dy, s9, x9 + 180, y9 - 90),
+                           x9 + 210, y9 - 60)
+                sy9 = math('SUBTRACT',
+                           math('MULTIPLY', dy, c9, x9 + 180, y9 - 120),
+                           math('MULTIPLY', dx, s9, x9 + 180, y9 - 150),
+                           x9 + 210, y9 - 120)
+                cb9 = node('ShaderNodeCombineXYZ', x9 + 270, y9 - 60)
+                link(math('ADD', math('DIVIDE', sx9, asp9, x9 + 240, y9 - 60),
+                          pu, x9 + 255, y9 - 60), cb9.inputs[0])
+                link(math('ADD', sy9, pv, x9 + 240, y9 - 120), cb9.inputs[1])
+                return cb9.outputs[0]
 
         def blk_mv(uv, x9, y9, vc):
             """눌리지 않고 움직이기만 (속눈썹): 그림 가운데(vc)가 눌린 눈의 같은
@@ -4916,6 +5120,8 @@ def _eye_mat(s, st, over=False, plate=False):
             if mv9 is not None:     # 속눈썹: 눌리지 않고 움직이기만
                 luv = blk_mv(luv, -2150, y + 220,
                              blink_anchor_v(s, lst, mv9))
+                if blk_rot is not None:
+                    luv = blk_rot(luv, -1960, y + 220)
             else:
                 luv = blk_uv(luv, -2150, y + 220)
         srcs = [luv]
@@ -9380,6 +9586,58 @@ def _uv_to_world(ob_eval, uvname, uv):
             w = barycentric_transform(p, A3, B3, C3, v[0], v[1], v[2])
             return ob_eval.matrix_world @ w
     return None
+
+
+def canvas_uv_world(context, st, uv):
+    """캔버스 UV 점의 지금 월드 위치 (변형된 캔버스 기준). 없으면 None."""
+    try:
+        cv = bpy.data.objects.get(st.target)
+        if cv is None:
+            return None
+        ce = cv.evaluated_get(context.evaluated_depsgraph_get())
+        return _uv_to_world(ce, st.uv_map, uv)
+    except Exception as e:
+        print("FSKR canvas uv world:", e)
+        return None
+
+
+def canvas_ray_uv(context, st, origin, direction):
+    """화면 광선이 캔버스에 닿은 곳의 UV (u, v). 안 닿으면 None.
+    머리카락 등 다른 메시는 무시하고 캔버스만 본다."""
+    from mathutils.interpolate import poly_3d_calc
+    try:
+        cv = bpy.data.objects.get(st.target)
+        if cv is None:
+            return None
+        ce = cv.evaluated_get(context.evaluated_depsgraph_get())
+        mi = ce.matrix_world.inverted()
+        o = mi @ origin
+        d = (mi.to_3x3() @ direction).normalized()
+        best = None
+        for sg in (1.0, -1.0):      # 뒷면 쪽에서 보고 있어도 닿게
+            ok, loc, _n, fi = ce.ray_cast(o, d * sg)
+            if ok and sg > 0:
+                best = (loc, fi)
+                break
+            if ok and best is None:
+                best = (loc, fi)
+        if best is None:
+            return None
+        loc, fi = best
+        me = ce.data
+        uvl = me.uv_layers.get(st.uv_map) if st.uv_map else None
+        if uvl is None:
+            uvl = me.uv_layers.active
+        if uvl is None:
+            return None
+        pl = me.polygons[fi]
+        ws = poly_3d_calc([me.vertices[i].co for i in pl.vertices], loc)
+        u = sum(w * uvl.data[li].uv[0] for w, li in zip(ws, pl.loop_indices))
+        v = sum(w * uvl.data[li].uv[1] for w, li in zip(ws, pl.loop_indices))
+        return float(u), float(v)
+    except Exception as e:
+        print("FSKR canvas ray uv:", e)
+        return None
 
 
 def over_measure(context, s, st):

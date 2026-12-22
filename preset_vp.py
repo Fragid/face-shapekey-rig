@@ -637,7 +637,7 @@ class FSKR_OT_preset_vp(bpy.types.Operator):
     bl_idname = "fskr.preset_vp"
     bl_label = "표정 컨트롤러"
     bl_description = ("뷰포트에 표정 목록 컨트롤러를 만들거나 다시 만들거나 "
-                      "지웁니다. 손잡이를 끌어 표정을 고릅니다")
+                      "지웁니다. 목록의 이름을 누르면 그 표정으로 바뀝니다")
     bl_options = {'REGISTER', 'UNDO'}
 
     action: bpy.props.EnumProperty(items=(('BUILD', "만들기", ""),
@@ -655,19 +655,189 @@ class FSKR_OT_preset_vp(bpy.types.Operator):
             return {'CANCELLED'}
         if self.action == 'REMOVE':
             pre_remove(context, s.rig, st)
+            st["pre_vp_off"] = 1        # 직접 지움 → 자동으로 다시 만들지 않음
         else:
+            fresh = not pre_exists(s.rig, st)
             err = pre_build(context, s, st)
             if err:
                 self.report({'ERROR'}, err)
                 return {'CANCELLED'}
-            try:
-                from .layer_vp import auto_layout
-                auto_layout(context)   # 자동 정렬이 켜져 있으면 다른 컨트롤러와 맞춤
-            except Exception:
-                pass
+            if "pre_vp_off" in st.keys():
+                del st["pre_vp_off"]
+            _place(context, s, st, fresh)
         _redraw_ui(context)
         return {'FINISHED'}
 
+
+def _place(context, s, st, fresh):
+    """자동 정렬이 켜져 있으면 전체 정렬, 아니면 새로 만든 것만 입 패널 오른쪽에."""
+    try:
+        from . import layer_vp as LV
+        if st.vp_autolayout and LV.built(s, st):
+            LV.layout(context, s, st)
+        elif fresh:
+            LV.place_preset(context, s, st)
+    except Exception as e:
+        print("FSKR preset place:", e)
+
+
+def ensure(context, s, st):
+    """프리셋이 있는데 뷰포트 목록이 아직 없으면 만든다 (입 패널 오른쪽).
+    직접 지운 적이 있으면 만들지 않는다. → 만들었는지."""
+    rig = s.rig
+    if rig is None or st is None or not len(st.presets):
+        return False
+    if pre_exists(rig, st) or st.get("pre_vp_off"):
+        return False
+    if "FP_root" not in rig.data.bones:
+        return False            # 뷰포트 컨트롤러를 아직 안 쓰는 파일
+    if pre_build(context, s, st):
+        return False
+    _place(context, s, st, True)
+    return True
+
+
+# ------------------------------------------------------------------
+# 목록의 줄을 눌러 표정 바꾸기 (기즈모)
+# ------------------------------------------------------------------
+
+_QUAD = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, -1.0, 0.0),
+         (0.0, 0.0, 0.0), (1.0, -1.0, 0.0), (0.0, -1.0, 0.0)]
+
+
+def row_click(context, s, st, idx):
+    """목록의 idx 번째 줄을 누름 → 그 표정으로. → 바뀌었는지."""
+    if st is None or getattr(st, "preset_edit", False):
+        return False
+    if not (0 <= idx < len(st.presets)):
+        return False
+    _pick(s, st, idx, _autokey(st))
+    try:
+        s.rig.update_tag()
+    except Exception:
+        pass
+    return True
+
+
+class FSKR_GT_preset_row(bpy.types.Gizmo):
+    """표정 목록의 한 줄을 덮는 판: 마우스를 올리면 그 줄만 밝아지고, 누르면
+    그 표정으로 바뀐다."""
+    bl_idname = "FSKR_GT_preset_row"
+
+    __slots__ = ("uid", "row", "shape")
+
+    def setup(self):
+        self.shape = self.new_custom_shape('TRIS', _QUAD)
+        self.uid = ""
+        self.row = -1
+
+    def draw(self, context):
+        if self.is_highlight:
+            self.draw_custom_shape(self.shape)
+
+    def draw_select(self, context, select_id):
+        self.draw_custom_shape(self.shape, select_id=select_id)
+
+    def invoke(self, context, event):
+        return {'RUNNING_MODAL'}
+
+    def modal(self, context, event, tweak):
+        return {'RUNNING_MODAL'}
+
+    def exit(self, context, cancel_):
+        try:
+            if cancel_ or self.row < 0:
+                return
+            s = context.scene.fskr
+            st = next((e for e in s.eyes if e.uid == self.uid), None)
+            if row_click(context, s, st, self.row):
+                try:
+                    bpy.ops.ed.undo_push(message="Expression preset")
+                except Exception:
+                    pass
+                _redraw_ui(context)
+        except Exception as e:
+            print("FSKR preset row click:", e)
+
+
+class FSKR_GGT_preset(bpy.types.GizmoGroup):
+    bl_idname = "FSKR_GGT_preset"
+    bl_label = "Face Rig: expression list"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'WINDOW'
+    bl_options = {'3D', 'PERSISTENT', 'SHOW_MODAL_ALL'}
+
+    @staticmethod
+    def _stacks(s, rig):
+        out = []
+        for st in s.eyes:
+            m = _meta(rig, st)
+            if m and int(m.get("n", 0)) > 0:
+                out.append((st, int(m["n"])))
+        return out
+
+    @classmethod
+    def poll(cls, context):
+        try:
+            s = context.scene.fskr
+            rig = s.rig
+            if rig is None or context.mode != 'POSE':
+                return False
+            if not getattr(s, "mouth_gizmo", True):
+                return False
+            if rig not in context.objects_in_mode_unique_data and \
+                    context.active_object is not rig:
+                return False
+            return bool(cls._stacks(s, rig))
+        except Exception:
+            return False
+
+    def setup(self, context):
+        self.sig = None
+
+    def draw_prepare(self, context):
+        try:
+            s = context.scene.fskr
+            rig = s.rig
+            sts = self._stacks(s, rig)
+            sig = tuple((st.uid, n) for st, n in sts)
+            if sig != self.sig:
+                self.gizmos.clear()
+                for st, n in sts:
+                    for i in range(n):
+                        gz = self.gizmos.new(FSKR_GT_preset_row.bl_idname)
+                        gz.uid = st.uid
+                        gz.row = i
+                        gz.color = (1.0, 1.0, 1.0)
+                        gz.alpha = 0.0
+                        gz.color_highlight = (1.0, 1.0, 1.0)
+                        gz.alpha_highlight = 0.18
+                        gz.use_draw_scale = False
+                        gz.scale_basis = 1.0
+                self.sig = sig
+            arr = bool(getattr(s, "arrange", False))
+            hidden = False
+            tg = rig.pose.bones.get("FP_toggle")
+            if tg is not None and tg.location[0] > TGL / 2:
+                hidden = True
+            mats = {}
+            for gz in self.gizmos:
+                if gz.uid not in mats:
+                    fb = rig.pose.bones.get("FP_pre_" + gz.uid + "_frame")
+                    mats[gz.uid] = (rig.matrix_world @ fb.matrix) \
+                        if fb is not None else None
+                M = mats[gz.uid]
+                gz.hide = hidden or arr or M is None
+                if gz.hide:
+                    continue
+                gz.matrix_basis = M @ Matrix.Translation(
+                    (-WID / 2.0, STEP / 2.0 - gz.row * STEP, 0.0)) \
+                    @ Matrix.Diagonal((WID, STEP, 1.0, 1.0))
+        except Exception as e:
+            print("FSKR preset gizmo:", e)
+
+
+_GZ_REG = []
 
 pvp_classes = (FSKR_OT_preset_vp,)
 
@@ -677,9 +847,20 @@ def pvp_register():
     app_handler_add(h.depsgraph_update_post, _on_depsgraph)
     app_handler_add(h.frame_change_post, _on_frame)
     app_handler_add(h.load_post, _on_load)
+    for cls in (FSKR_GT_preset_row, FSKR_GGT_preset):
+        try:
+            bpy.utils.register_class(cls)
+            _GZ_REG.append(cls)
+        except Exception as e:
+            print("FSKR preset gizmo register:", e)
 
 
 def pvp_unregister():
+    while _GZ_REG:
+        try:
+            bpy.utils.unregister_class(_GZ_REG.pop())
+        except Exception:
+            pass
     h = bpy.app.handlers
     for lst, fn in ((h.depsgraph_update_post, _on_depsgraph),
                     (h.frame_change_post, _on_frame),

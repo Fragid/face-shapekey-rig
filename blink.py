@@ -116,6 +116,240 @@ def commit(s, st, side, target, key=False):
     rig.update_tag()
 
 
+# ---- 속눈썹 회전 (왼쪽 · 오른쪽 눈 따로, 찍은 피벗 기준) ----
+
+def rot_prop(s, st, side):
+    return EY.lash_prop(s, st, side)
+
+
+def rot_value(s, st, side):
+    try:
+        return float(s.rig.get(rot_prop(s, st, side), 0.0))
+    except Exception:
+        return 0.0
+
+
+def _rot_live_key(side):
+    return "%s_%s" % (EY.LASH_L, side)
+
+
+def rot_live(s, st, side, target):
+    """끄는 중: 리그 값은 그대로 두고 캔버스 값(차이)만 바꿈."""
+    ob = EY._canvas_ob(st)
+    k = _rot_live_key(side)
+    if ob is None or k not in ob.keys():
+        return False
+    d = float(target) - rot_value(s, st, side)
+    if abs(float(ob.get(k, 0.0)) - d) > 1e-6:
+        ob[k] = d
+        ob.update_tag()
+    return True
+
+
+def rot_live_clear(st, side=None):
+    ob = EY._canvas_ob(st)
+    if ob is None:
+        return
+    ch = False
+    for sd in (("L", "R") if side is None else (side,)):
+        k = _rot_live_key(sd)
+        if k in ob.keys() and abs(float(ob[k])) > 0.0:
+            ob[k] = 0.0
+            ch = True
+    if ch:
+        ob.update_tag()
+
+
+def rot_commit(s, st, side, target, key=False):
+    rig = s.rig
+    p = rot_prop(s, st, side)
+    rot_live_clear(st, side)
+    if p not in rig.keys():
+        return False
+    rig[p] = float(target)
+    if key:
+        try:
+            rig.keyframe_insert('["%s"]' % p)
+        except Exception:
+            pass
+    rig.update_tag()
+    return True
+
+
+def pivot_points(context, s, st):
+    """피벗 두 개의 월드 위치 {'L': Vector, 'R': Vector} (못 구하면 빠짐)."""
+    out = {}
+    for sd in ("L", "R"):
+        p = EY.canvas_uv_world(context, st, EY.lash_pivot(s, st, sd))
+        if p is not None:
+            out[sd] = p
+    return out
+
+
+def draw_cross(pts_cols, size_px=11.0, width=2.5):
+    """월드 점들에 화면 크기가 일정한 십자 + 동그라미를 그린다 (POST_PIXEL)."""
+    try:
+        import gpu
+        from math import cos, pi, sin
+        from bpy_extras.view3d_utils import location_3d_to_region_2d as l2r
+        from gpu_extras.batch import batch_for_shader
+        ctx = bpy.context
+        reg, rv = ctx.region, ctx.region_data
+        if reg is None or rv is None:
+            return
+        sh = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
+        gpu.state.blend_set('ALPHA')
+        sh.bind()
+        sh.uniform_float("viewportSize", (reg.width, reg.height))
+        for p, col in pts_cols:
+            c = l2r(reg, rv, p)
+            if c is None:
+                continue
+            r = size_px
+            pts = [(c.x - r * 1.5, c.y), (c.x + r * 1.5, c.y),
+                   (c.x, c.y - r * 1.5), (c.x, c.y + r * 1.5)]
+            for i in range(24):
+                a0, a1 = 2 * pi * i / 24, 2 * pi * (i + 1) / 24
+                pts.append((c.x + r * cos(a0), c.y + r * sin(a0)))
+                pts.append((c.x + r * cos(a1), c.y + r * sin(a1)))
+            for w, cl in ((width + 2.5, (0.0, 0.0, 0.0, 0.85)), (width, col)):
+                bt = batch_for_shader(sh, 'LINES', {"pos": pts})
+                sh.uniform_float("lineWidth", w)
+                sh.uniform_float("color", cl)
+                bt.draw(sh)
+        gpu.state.blend_set('NONE')
+    except Exception as e:
+        print("FSKR pivot draw:", e)
+
+
+PIV_COL = {"L": (1.0, 0.35, 0.35, 1.0), "R": (0.35, 0.65, 1.0, 1.0)}
+
+
+class FSKR_OT_lash_pivot(bpy.types.Operator):
+    bl_idname = "fskr.lash_pivot"
+    bl_label = "피벗 선택"
+    bl_description = ("뷰포트에서 얼굴 위를 클릭해 속눈썹이 도는 중심(피벗)을 "
+                      "찍습니다. Esc · 오른쪽 클릭 = 취소")
+    bl_options = {'REGISTER', 'UNDO', 'BLOCKING'}
+    uid: bpy.props.StringProperty(options={'SKIP_SAVE'})
+    side: bpy.props.StringProperty(default="L", options={'SKIP_SAVE'})
+    reset: bpy.props.BoolProperty(default=False, options={'SKIP_SAVE'})
+
+    def _view(self, context):
+        """N 패널에서 눌렀으므로 3D 뷰의 그림 영역을 직접 찾는다."""
+        for ar in context.window.screen.areas:
+            if ar.type != 'VIEW_3D':
+                continue
+            for rg in ar.regions:
+                if rg.type == 'WINDOW':
+                    return ar, rg, ar.spaces.active.region_3d
+        return None, None, None
+
+    def invoke(self, context, event):
+        s = context.scene.fskr
+        st = stack_of(s, self.uid)
+        if st is None:
+            return {'CANCELLED'}
+        if self.reset:
+            setattr(st, "lash_piv_" + self.side, (-1.0, -1.0))
+            if st.lash_piv_sym:         # 대칭: 반대쪽도 같이 처음으로
+                setattr(st, "lash_piv_" + ("R" if self.side == "L" else "L"),
+                        (-1.0, -1.0))
+            _redraw_ui(context)
+            return {'FINISHED'}
+        ar, rg, rv = self._view(context)
+        if ar is None:
+            self.report({'ERROR'}, _tr("3D 뷰포트가 없습니다"))
+            return {'CANCELLED'}
+        self._ar, self._rg, self._rv = ar, rg, rv
+        self._hover = None
+        self._dh = bpy.types.SpaceView3D.draw_handler_add(
+            self._draw, (context,), 'WINDOW', 'POST_PIXEL')
+        try:
+            context.workspace.status_text_set(
+                _tr("얼굴 위를 클릭해 피벗을 찍으세요 · Esc = 취소"))
+            context.window.cursor_modal_set('CROSSHAIR')
+        except Exception:
+            pass
+        context.window_manager.modal_handler_add(self)
+        ar.tag_redraw()
+        return {'RUNNING_MODAL'}
+
+    def _draw(self, context):
+        try:
+            if bpy.context.area != self._ar:
+                return
+            s = context.scene.fskr
+            st = stack_of(s, self.uid)
+            if st is None:
+                return
+            pts = pivot_points(bpy.context, s, st)
+            items = [(p, PIV_COL[sd] if sd != self.side
+                      else PIV_COL[sd][:3] + (0.45,)) for sd, p in pts.items()]
+            if self._hover is not None:     # 지금 마우스 자리 (찍힐 곳)
+                items.append((self._hover, (1.0, 1.0, 1.0, 1.0)))
+            draw_cross(items)
+        except Exception as e:
+            print("FSKR pivot overlay:", e)
+
+    def _uv(self, context, event):
+        from bpy_extras import view3d_utils as V
+        rg, rv = self._rg, self._rv
+        co = (event.mouse_x - rg.x, event.mouse_y - rg.y)
+        if not (0 <= co[0] <= rg.width and 0 <= co[1] <= rg.height):
+            return None
+        s = context.scene.fskr
+        st = stack_of(s, self.uid)
+        if st is None:
+            return None
+        return EY.canvas_ray_uv(context, st,
+                                V.region_2d_to_origin_3d(rg, rv, co),
+                                V.region_2d_to_vector_3d(rg, rv, co))
+
+    def _end(self, context):
+        try:
+            bpy.types.SpaceView3D.draw_handler_remove(self._dh, 'WINDOW')
+        except Exception:
+            pass
+        try:
+            context.workspace.status_text_set(None)
+            context.window.cursor_modal_restore()
+            self._ar.tag_redraw()
+        except Exception:
+            pass
+
+    def modal(self, context, event):
+        s = context.scene.fskr
+        st = stack_of(s, self.uid)
+        if st is None or event.type in {'ESC', 'RIGHTMOUSE'}:
+            self._end(context)
+            return {'CANCELLED'}
+        if event.type in {'MIDDLEMOUSE', 'WHEELUPMOUSE', 'WHEELDOWNMOUSE',
+                          'TRACKPADPAN', 'TRACKPADZOOM'}:
+            return {'PASS_THROUGH'}         # 화면 돌리기 · 확대는 그대로
+        if event.type == 'MOUSEMOVE':
+            uv = self._uv(context, event)
+            self._hover = EY.canvas_uv_world(context, st, uv) \
+                if uv is not None else None
+            self._ar.tag_redraw()
+            return {'RUNNING_MODAL'}
+        if event.type == 'LEFTMOUSE' and event.value == 'PRESS':
+            uv = self._uv(context, event)
+            if uv is None:
+                self.report({'WARNING'},
+                            _tr("얼굴(캔버스) 위를 클릭해 주세요"))
+                return {'RUNNING_MODAL'}
+            EY.lash_pivot_set(st, self.side, uv)
+            hi = EY.lash_side_hi(st)
+            if (uv[0] > 0.5) != (self.side == hi):
+                self.report({'WARNING'}, _tr("반대쪽 눈 자리에 찍었습니다. "
+                                             "의도한 게 아니면 다시 찍으세요"))
+            self._end(context)
+            _redraw_ui(context)
+            return {'FINISHED'}
+        return {'RUNNING_MODAL'}
+
+
 # ---- 오퍼레이터 ----
 
 class FSKR_OT_blink_setup(bpy.types.Operator):
@@ -222,6 +456,10 @@ class FSKR_OT_blink_key(bpy.types.Operator):
             p = prop(s, st, sd)
             if p in rig.keys():
                 rig.keyframe_insert('["%s"]' % p)
+        for sd in ("L", "R"):               # 속눈썹 회전도 같이
+            p = rot_prop(s, st, sd)
+            if p in rig.keys():
+                rig.keyframe_insert('["%s"]' % p)
         return {'FINISHED'}
 
 
@@ -310,9 +548,44 @@ def draw(lay, s, st):
     g.active = False
     g.scale_y = 0.8
     g.label(text=_tr("하나 누를 때마다 다시 만드느라 잠깐 멈춥니다"))
+    # 속눈썹 회전: 왼쪽 · 오른쪽 눈 따로, 찍은 피벗을 중심으로
+    col.separator(factor=0.6)
+    col.label(text=_tr("속눈썹 회전"), icon='DRIVER_ROTATIONAL_DIFFERENCE')
+    if not EY.lash_layers(st):
+        g = col.column(align=True)
+        g.active = False
+        g.scale_y = 0.85
+        g.label(text=_tr("위에서 속눈썹 파츠를 먼저 고르세요"))
+        return
+    if not EY.lash_ready(s, st):
+        w = col.row()
+        w.alert = True
+        w.label(text=_tr("'뷰포트 컨트롤러 갱신'을 한 번 누르면 켜집니다"),
+                icon='ERROR')
+        return
+    rr = col.row(align=True)
+    rr.prop(rig, '["%s"]' % rot_prop(s, st, "L"), text=_tr("화면 왼쪽 눈"))
+    rr.prop(rig, '["%s"]' % rot_prop(s, st, "R"), text=_tr("화면 오른쪽 눈"))
+    for sd, nm in (("L", "피벗 선택 (왼쪽)"), ("R", "피벗 선택 (오른쪽)")):
+        pr = col.row(align=True)
+        op = pr.operator("fskr.lash_pivot", text=_tr(nm), icon='PIVOT_CURSOR')
+        op.uid, op.side, op.reset = st.uid, sd, False
+        pv = getattr(st, "lash_piv_" + sd)
+        sub = pr.row(align=True)
+        sub.enabled = pv[0] >= 0.0
+        op = sub.operator("fskr.lash_pivot", text="", icon='LOOP_BACK')
+        op.uid, op.side, op.reset = st.uid, sd, True
+    col.prop(st, "lash_piv_sym", text=_tr("피벗 좌우 대칭"), toggle=True,
+             icon='MOD_MIRROR')
+    g = col.column(align=True)
+    g.active = False
+    g.scale_y = 0.8
+    g.label(text=_tr("누른 뒤 뷰포트에서 얼굴 위를 클릭 · 안 찍으면 속눈썹 가운데"))
+    g.label(text=_tr("+ 값 = 눈꼬리가 올라감 · − 값 = 눈꼬리가 내려감"))
 
 
-classes = (FSKR_OT_blink_setup, FSKR_OT_blink_lash, FSKR_OT_blink_key)
+classes = (FSKR_OT_blink_setup, FSKR_OT_blink_lash, FSKR_OT_blink_key,
+           FSKR_OT_lash_pivot)
 
 _T = (
     ("눈 깜빡임", "Blink", "まばたき"),
@@ -351,6 +624,31 @@ _T = (
      "目のパーツが見つかりません。下で選んでください"),
     ("깜빡임에 포함", "Blinks", "まばたきに含める"),
     ("기준선 보기", "Show baseline", "基準線を表示"),
+    ("속눈썹 회전", "Eyelash rotation", "まつげの回転"),
+    ("피벗 선택", "Pick pivot", "ピボットを選ぶ"),
+    ("피벗 좌우 대칭", "Mirror pivots left/right", "ピボットを左右対称に"),
+    ("피벗 선택 (왼쪽)", "Pick pivot (left)", "ピボットを選ぶ (左)"),
+    ("피벗 선택 (오른쪽)", "Pick pivot (right)", "ピボットを選ぶ (右)"),
+    ("위에서 속눈썹 파츠를 먼저 고르세요", "Pick the eyelash parts above first",
+     "先に上でまつげパーツを選んでください"),
+    ("'뷰포트 컨트롤러 갱신'을 한 번 누르면 켜집니다",
+     "Press 'Update viewport controller' once to enable",
+     "「ビューポートコントローラー更新」を一度押すと有効になります"),
+    ("누른 뒤 뷰포트에서 얼굴 위를 클릭 · 안 찍으면 속눈썹 가운데",
+     "Press, then click on the face in the viewport · default = lash centre",
+     "押してからビューポートで顔をクリック · 未設定ならまつげの中心"),
+    ("+ 값 = 눈꼬리가 올라감 · − 값 = 눈꼬리가 내려감",
+     "+ = outer corner up · − = outer corner down",
+     "+ = 目尻が上がる · − = 目尻が下がる"),
+    ("얼굴 위를 클릭해 피벗을 찍으세요 · Esc = 취소",
+     "Click on the face to set the pivot · Esc = cancel",
+     "顔をクリックしてピボットを設定 · Esc = キャンセル"),
+    ("얼굴(캔버스) 위를 클릭해 주세요", "Click on the face (canvas)",
+     "顔(キャンバス)の上をクリックしてください"),
+    ("반대쪽 눈 자리에 찍었습니다. 의도한 게 아니면 다시 찍으세요",
+     "That is on the other eye's side. Pick again if unintended",
+     "反対側の目の位置です。意図していなければやり直してください"),
+    ("3D 뷰포트가 없습니다", "No 3D viewport", "3D ビューポートがありません"),
 )
 for _k, _e, _j in _T:
     _EN.setdefault(_k, _e)

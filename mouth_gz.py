@@ -209,11 +209,39 @@ def _emo_apply(s, rig, el, uv, key=False):
                       float(uv[1]) * EM.POS_R, key)
 
 
+def lrot_deg(t):
+    """속눈썹 회전 레일의 자리(0 위 ~ 1 아래) → 도 (위 = +, 가운데 = 0)."""
+    from . import eye as EY
+    return (0.5 - float(t)) * 2.0 * EY.LASH_MAX
+
+
+def blink_follow(s, rig, el, uv):
+    """'양쪽' 손잡이를 끄는 동안 같이 내려가야 하는 좌우 손잡이:
+    [(본 이름, 지금 자리 t, 따라간 자리 t)]. (한쪽 눈 = max(양쪽, 그쪽))"""
+    out = []
+    if el["kind"] != "blink" or el.get("side"):
+        return out
+    from . import blink as BK
+    from . import eye_vp as EV
+    st9 = BK.stack_of(s, el["uid"])
+    if st9 is None:
+        return out
+    for sd in ("L", "R"):
+        hn = EV.hname(st9, sd)
+        pb = rig.pose.bones.get(hn)
+        if pb is None:
+            continue
+        cur = max(0.0, min(1.0, -pb.location[1] / el["vh"]))
+        new = max(float(uv[0]), BK.value(s, st9, sd))
+        out.append((hn, cur, new))
+    return out
+
+
 def uv_now(rig, el):
     b = rig.pose.bones[el["h"]]
     if el["kind"] in ("esz", "ero"):
         return (max(0.0, min(1.0, b.location[0] / el["vh"])), 0.0)
-    if el["kind"] == "bbase":          # 위 = 0, 아래 = 1
+    if el["kind"] in ("bbase", "lrot"):    # 위 = 0, 아래 = 1
         return (max(0.0, min(1.0, -b.location[1] / el["vh"])), 0.0)
     if el["kind"] == "eps":
         return (max(-1.0, min(1.0, b.location[0] / el["pm"])),
@@ -234,7 +262,7 @@ def uv_now(rig, el):
 def uv_local(el, uv):
     if el["kind"] in ("esz", "ero"):   # ox, oy = 틀 안에서 손잡이의 제자리
         return el["ox"] + uv[0] * el["vh"], el["oy"]
-    if el["kind"] == "bbase":
+    if el["kind"] in ("bbase", "lrot"):
         return el.get("x0", 0.0), -uv[0] * el["vh"]
     if el["kind"] == "eps":
         return el["ox"] + uv[0] * el["pm"], el["oy"] + uv[1] * el["pm"]
@@ -288,6 +316,13 @@ def uv_clamp(el, x, y, snap=False):
     if el["kind"] == "bbase":
         t = max(0.0, min(1.0, -y / el["vh"]))
         return (round(t * 20.0) / 20.0 if snap else t), 0.0
+    if el["kind"] == "lrot":           # 가운데 = 0°, 위 = +, 아래 = −
+        t = max(0.0, min(1.0, -y / el["vh"]))
+        if snap:
+            t = round(t * 12.0) / 12.0        # Ctrl: 7.5° 단위
+        elif abs(t - 0.5) < 0.025 and not el.get("_fine"):
+            t = 0.5                           # 0° 근처는 살짝 붙음
+        return t, 0.0
     if el["kind"] == "eps":
         u = max(-1.0, min(1.0, (x - el["ox"]) / el["pm"]))
         v = max(-1.0, min(1.0, (y - el["oy"]) / el["pm"]))
@@ -353,6 +388,8 @@ def values(el, uv):
         return {"rot": (float(uv[0]) - 0.5) * 360.0 + 1e-9}
     if el["kind"] == "bbase":
         return {"base": el["hi"] - float(uv[0]) * (el["hi"] - el["lo"])}
+    if el["kind"] == "lrot":
+        return {"rot": lrot_deg(uv[0]) + 1e-9}
     if el["kind"] == "eps":
         from . import emote as EM
         return {"x": float(uv[0]) * EM.POS_R + 1e-9,
@@ -442,7 +479,7 @@ def drag_show(rig):
         print("FSKR drag show:", e)
 
 
-def drag_hide(rig, el):
+def drag_hide(rig, el, only=None):
     """끄는 동안 원래 자리의 손잡이(와 딸린 것)를 숨긴다. 끄는 자리에는
     ghost_draw 가 따라 그린다. 숨긴 본 묶음에 잠깐 넣는 방식 — 본을 옮기거나
     본 자체를 숨기면 캐릭터 전체가 다시 계산되지만 이건 그렇지 않다."""
@@ -454,10 +491,12 @@ def drag_hide(rig, el):
         if old is not None:                 # 지난번에 남은 것
             drag_show(rig)
         names = []
-        todo = [rig.pose.bones[el["h"]]]
+        todo = [rig.pose.bones[el["h"]]] if only is None else \
+            [rig.pose.bones[n] for n in only if n in rig.pose.bones]
         while todo:
             b = todo.pop()
-            todo.extend(b.children)
+            if only is None:
+                todo.extend(b.children)
             if len(b.bone.collections) == 0:    # 다른 묶음에 있으면 못 숨김
                 names.append(b.name)
         _HID[rig.name] = names
@@ -538,6 +577,7 @@ def live(s, rig, el, uv):
                 st9.blink_base = v
             return True
         _ELIVE.setdefault(el["h"], {})["v0"] = 1
+        drag_hide(rig, el, [el["h"]])
         kb, kl = EY.BLK_P["BLK_base"], EY.BLK_P["BLK_line"]
         if abs(float(ob.get(kb, -9.0)) - v) > 1e-7 or \
                 float(ob.get(kl, 0.0)) < 0.5:
@@ -582,7 +622,19 @@ def live(s, rig, el, uv):
     if el["kind"] == "blink":
         from . import blink as BK
         st9 = BK.stack_of(s, el["uid"])
-        return st9 is not None and BK.live(s, st9, el["side"], uv[0])
+        if st9 is None:
+            return False
+        # 원래 자리의 손잡이는 숨기고 끄는 자리에 따라 그림 ('양쪽'이면 좌우도)
+        drag_hide(rig, el, [el["h"]] + [f[0] for f in
+                                        blink_follow(s, rig, el, uv)])
+        return BK.live(s, st9, el["side"], uv[0])
+    if el["kind"] == "lrot":
+        from . import blink as BK
+        st9 = BK.stack_of(s, el["uid"])
+        if st9 is None:
+            return False
+        drag_hide(rig, el, [el["h"]])
+        return BK.rot_live(s, st9, el["side"], lrot_deg(uv[0]))
     it = AT._find(s, el["uid"])
     if it is None:
         return False
@@ -720,6 +772,8 @@ def _pos_commit(s, rig, it, el, uv):
 def cancel(s, el):
     from . import atlas as AT
     from . import mouth as MO
+    if el["kind"] in ("bbase", "blink", "lrot"):
+        drag_show(s.rig)
     if el["kind"] == "bbase":
         from . import blink as BK
         from . import eye as EY
@@ -727,6 +781,12 @@ def cancel(s, el):
         st9 = BK.stack_of(s, el["uid"])
         if st9 is not None:
             EY.blink_values(st9)        # 캔버스 값을 설정값으로 되돌림
+        return
+    if el["kind"] == "lrot":
+        from . import blink as BK
+        st9 = BK.stack_of(s, el["uid"])
+        if st9 is not None:
+            BK.rot_live_clear(st9, el["side"])
         return
     if el["kind"] in ("esz", "eps", "ero"):
         _ELIVE.pop(el["h"], None)
@@ -771,6 +831,19 @@ def commit(s, rig, el, uv):
     from . import mouth as MO
     if el["kind"] == "gaze":
         return _gaze_commit(s, rig, el, uv)
+    if el["kind"] in ("bbase", "blink", "lrot"):
+        drag_show(rig)
+    if el["kind"] == "lrot":
+        from . import blink as BK
+        from . import eye_vp as EV
+        st9 = BK.stack_of(s, el["uid"])
+        if st9 is None:
+            return False
+        ok = BK.rot_commit(s, st9, el["side"], lrot_deg(uv[0]),
+                           key=EV._autokey())
+        rig.pose.bones[el["h"]].location[1] = -float(uv[0]) * el["vh"]
+        EV._LAST.setdefault(st9.uid, {}).pop("r" + el["side"], None)
+        return ok
     if el["kind"] == "bbase":
         from . import blink as BK
         from . import eye as EY
@@ -801,9 +874,18 @@ def commit(s, rig, el, uv):
         st9 = BK.stack_of(s, el["uid"])
         if st9 is None:
             return False
-        BK.commit(s, st9, el["side"], uv[0], key=EV._autokey())
-        rig.pose.bones[el["h"]].location[1] = -float(uv[0]) * el["vh"]
-        EV.note(st9, el["side"], uv[0])
+        t9 = float(uv[0])
+        if el["side"]:
+            # 한쪽 눈 손잡이: '양쪽'보다 더 감은 만큼만 그쪽 값이 된다. 양쪽 자리
+            # 까지(또는 그 위로) 올리면 0 = 다시 양쪽을 따라감
+            if t9 <= BK.value(s, st9, "") + 0.005:
+                t9 = 0.0
+        BK.commit(s, st9, el["side"], t9, key=EV._autokey())
+        try:        # 손잡이 셋의 자리를 값에서 다시 맞춤 (좌우 = max(양쪽, 그쪽))
+            EV._LAST.pop(st9.uid, None)
+            EV._sync(bpy.context.scene, True)
+        except Exception as e:
+            print("FSKR blink handle sync:", e)
         return True
     it = AT._find(s, el["uid"])
     if it is None:
@@ -889,23 +971,47 @@ def commit(s, rig, el, uv):
 _OVERRIDE = {}      # 손잡이 본 이름 -> 끄는 중인 위치 (uv): 고리를 여기 그림
 
 
+GHOST_KINDS = ("gaze", "blink", "lrot", "bbase")
+
+
+def ghost_items(rig, el, uv):
+    """끄는 동안 화면에 따라 그릴 본들: [(포즈 본, 월드 이동량, 끄는 본인가)]."""
+    pb = rig.pose.bones.get(el["h"])
+    if pb is None:
+        return []
+    W = rig.matrix_world
+    d = handle_matrix(rig, el, uv).translation - (W @ pb.matrix).translation
+    out = []
+    if el["kind"] == "gaze":            # 딸린 것(테두리 · 좌우 손잡이)까지 통째로
+        todo = [pb]
+        while todo:
+            b = todo.pop()
+            todo.extend(b.children)
+            out.append((b, d, b is pb))
+        return out
+    out.append((pb, d, True))
+    if el["kind"] == "blink" and not el.get("side"):
+        try:                            # '양쪽': 좌우 손잡이도 같이 내려감
+            s9 = bpy.context.scene.fskr
+            F3 = frame_matrix(rig, el).to_3x3()
+            for hn, cur, new in blink_follow(s9, rig, el, uv):
+                out.append((rig.pose.bones[hn],
+                            F3 @ Vector((0.0, -(new - cur) * el["vh"], 0.0)),
+                            False))
+        except Exception as e:
+            print("FSKR ghost follow:", e)
+    return out
+
+
 def ghost_lines(rig, el, uv):
-    """시선 손잡이를 끄는 중: 손잡이와 거기 딸린 것(테두리 · 좌우 손잡이)을
-    지금 끄는 자리에 그릴 선들. → [(점들, 색, 굵기)]
+    """끄는 중: 손잡이(와 같이 움직이는 것)를 지금 끄는 자리에 그릴 선들.
+    → [(점들, 색, 굵기)]
 
     본은 손을 뗄 때 한 번만 옮긴다 (본을 옮기면 그때마다 캐릭터 전체가 다시
     계산됨). 그래서 끄는 동안에는 본 모양을 화면에만 따라 그려 준다."""
     out = []
-    pb = rig.pose.bones.get(el["h"])
-    if pb is None:
-        return out
     W = rig.matrix_world
-    d = handle_matrix(rig, el, uv).translation - (W @ pb.matrix).translation
-    T = Matrix.Translation(d)
-    todo = [pb]
-    while todo:
-        b = todo.pop()
-        todo.extend(b.children)
+    for b, d, me9 in ghost_items(rig, el, uv):
         ob = b.custom_shape
         if ob is None or getattr(ob, "type", "") != 'MESH':
             continue
@@ -914,7 +1020,7 @@ def ghost_lines(rig, el, uv):
             sc = Vector(b.custom_shape_scale_xyz)
             if b.use_custom_shape_bone_size:
                 sc = sc * b.bone.length
-            M = (T @ W @ base
+            M = (Matrix.Translation(d) @ W @ base
                  @ Matrix.Translation(b.custom_shape_translation)
                  @ b.custom_shape_rotation_euler.to_matrix().to_4x4()
                  @ Matrix.Diagonal((sc[0], sc[1], sc[2], 1.0)))
@@ -930,7 +1036,7 @@ def ghost_lines(rig, el, uv):
                 continue
             col = (1.0, 1.0, 1.0, 1.0)
             if b.color.palette == 'CUSTOM':
-                c = b.color.custom.select if b is pb else b.color.custom.normal
+                c = b.color.custom.select if me9 else b.color.custom.normal
                 col = (c[0], c[1], c[2], 1.0)
             w = max(1.5, float(getattr(b, "custom_shape_wire_width", 1.0)))
             out.append((pts, col, w))
@@ -939,13 +1045,87 @@ def ghost_lines(rig, el, uv):
     return out
 
 
+def _px_world(p, px):
+    """월드 점 p 에서 화면 px 픽셀이 차지하는 길이 (화면 정보가 없으면 대략)."""
+    try:
+        ctx = bpy.context
+        rv, reg = ctx.region_data, ctx.region
+        w = (rv.perspective_matrix @ p.to_4d()).w
+        return abs(px * 2.0 * w / (reg.width * rv.window_matrix[0][0]))
+    except Exception:
+        return 0.004 * px / 10.0
+
+
+def base_line(s, rig, el, uv):
+    """기준 높이를 끄는 동안 얼굴 위에 그릴 가로선 (월드 점들). 처음 한 번만
+    캔버스에서 위 끝 · 아래 끝 높이의 선을 구해 두고 그 사이를 보간한다."""
+    from . import blink as BK
+    from . import eye as EY
+    d9 = _ELIVE.setdefault(el["h"], {})
+    if "line" not in d9:
+        st9 = BK.stack_of(s, el["uid"])
+        rows = []
+        if st9 is not None:
+            n = 16
+            for i in range(n + 1):
+                u = 0.06 + 0.88 * i / n
+                a = EY.canvas_uv_world(bpy.context, st9, (u, el["hi"]))
+                b = EY.canvas_uv_world(bpy.context, st9, (u, el["lo"]))
+                rows.append((a, b))
+        d9["line"] = rows
+    t = max(0.0, min(1.0, float(uv[0])))
+    pts = []
+    prev = None
+    for a, b in d9["line"]:
+        cur = a.lerp(b, t) if a is not None and b is not None else None
+        if cur is not None and prev is not None:
+            pts += [prev, cur]
+        prev = cur
+    return pts
+
+
+def extra_lines(rig, el, uv):
+    """손잡이 말고 같이 보여 줄 안내선: 기준 높이 선 · 속눈썹 회전의 피벗."""
+    out = []
+    try:
+        s = bpy.context.scene.fskr
+        if el["kind"] == "bbase":
+            pts = base_line(s, rig, el, uv)
+            if pts:
+                out.append((pts, (0.0, 0.0, 0.0, 0.8), 5.5))
+                out.append((pts, (0.2, 1.0, 0.3, 1.0), 2.5))
+        elif el["kind"] == "lrot":
+            from . import blink as BK
+            from . import eye as EY
+            st9 = BK.stack_of(s, el["uid"])
+            p = EY.canvas_uv_world(bpy.context, st9,
+                                   EY.lash_pivot(s, st9, el["side"])) \
+                if st9 is not None else None
+            if p is not None:
+                rv = bpy.context.region_data
+                R = rv.view_matrix.inverted().to_3x3() if rv is not None \
+                    else Matrix.Identity(3)
+                r = _px_world(p, 10.0)
+                ax, ay = R @ Vector((r, 0, 0)), R @ Vector((0, r, 0))
+                pts = [p - ax * 1.6, p + ax * 1.6, p - ay * 1.6, p + ay * 1.6]
+                for i in range(24):
+                    a0, a1 = 2 * pi * i / 24, 2 * pi * (i + 1) / 24
+                    pts.append(p + ax * cos(a0) + ay * sin(a0))
+                    pts.append(p + ax * cos(a1) + ay * sin(a1))
+                out.append((pts, (0.0, 0.0, 0.0, 0.8), 5.0))
+                out.append((pts, BK.PIV_COL[el["side"]], 2.5))
+    except Exception as e:
+        print("FSKR guide lines:", e)
+    return out
+
+
 def ghost_draw(rig, el, uv):
-    if el.get("kind") != "gaze" or uv is None:
+    if el.get("kind") not in GHOST_KINDS or uv is None:
         return
     try:
         import gpu
         from gpu_extras.batch import batch_for_shader
-        ls = ghost_lines(rig, el, uv)
+        ls = extra_lines(rig, el, uv) + ghost_lines(rig, el, uv)
         if not ls:
             return
         sh = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
@@ -977,10 +1157,11 @@ def _draw_ring(rig_name, el, opself):
         M = handle_matrix(rig, el, uv)
         n = 32
         pts = []
+        r9 = _R * float(el.get("gs", 1.0))
         for i in range(n):
             a0, a1 = 2 * pi * i / n, 2 * pi * (i + 1) / n
-            pts.append(M @ Vector((_R * cos(a0), _R * sin(a0), 0.0)))
-            pts.append(M @ Vector((_R * cos(a1), _R * sin(a1), 0.0)))
+            pts.append(M @ Vector((r9 * cos(a0), r9 * sin(a0), 0.0)))
+            pts.append(M @ Vector((r9 * cos(a1), r9 * sin(a1), 0.0)))
         sh = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
         bt = batch_for_shader(sh, 'LINES', {"pos": pts})
         gpu.state.blend_set('ALPHA')
@@ -1239,7 +1420,8 @@ class FSKR_GT_mouth_handle(bpy.types.Gizmo):
         self.m0 = (0, 0)
 
     def draw(self, context):
-        if self.drag and self.el and self.el.get("kind") == "gaze":
+        if self.drag and self.moved and self.el and \
+                self.el.get("kind") in GHOST_KINDS:
             try:                # 끄는 중: 테두리 · 좌우 손잡이도 따라 그림
                 ghost_draw(context.scene.fskr.rig, self.el, self.uv)
             except Exception as e:
@@ -1381,6 +1563,7 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
                 if gz.drag:
                     continue
                 gz.el = el
+                gz.scale_basis = float(el.get("gs", 1.0))
                 try:                      # 고리 색 = 손잡이 색
                     c9 = tuple(rig.pose.bones[el["h"]].color.custom.normal)
                     if rig.pose.bones[el["h"]].color.palette == 'CUSTOM':
