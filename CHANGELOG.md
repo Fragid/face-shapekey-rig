@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.350
+
+- Alt+G / Alt+R now reset the eye panel sliders: blink rails go to open, lash rotation rails go to 0° (the "both" rotation handle zeroes left and right).
+
 ## v1.0.349
 
 - Automatic pin weights are spread much wider from the start: Laplacian smoothing now runs until a pin's weight at its nearest neighbouring pin averages 0.2 (was a fixed 4 passes), which makes the result independent of mesh density. Existing weights are untouched until weights are recomputed.

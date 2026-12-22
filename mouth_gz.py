@@ -1527,6 +1527,27 @@ class FSKR_OT_handle_rotate(bpy.types.Operator):
         return {'RUNNING_MODAL'}
 
 
+def _lrot_zero(s, rig, el):
+    """속눈썹 회전을 0° 로. '양쪽' 손잡이면 왼쪽 · 오른쪽을 둘 다 0° 로
+    (끌 때처럼 평균만 0 으로 옮기면 좌우 차이가 남는다)."""
+    from . import blink as BK
+    from . import eye_vp as EV
+    st9 = BK.stack_of(s, el["uid"])
+    if st9 is None:
+        return False
+    drag_show(rig)
+    _ELIVE.pop(el["h"], None)
+    ok = True
+    for sd9 in (("L", "R") if not el.get("side") else (el["side"],)):
+        ok = BK.rot_commit(s, st9, sd9, 0.0, key=EV._autokey()) and ok
+    try:
+        EV._LAST.pop(st9.uid, None)
+        EV._sync(bpy.context.scene, True)
+    except Exception as e:
+        print("FSKR lash handle sync:", e)
+    return ok
+
+
 class FSKR_OT_handle_clear(bpy.types.Operator):
     bl_idname = "fskr.handle_clear"
     bl_label = "손잡이 처음으로"
@@ -1557,7 +1578,9 @@ class FSKR_OT_handle_clear(bpy.types.Operator):
                     el = grab_element(s, rig, pb.name)
                     if el is None:
                         continue
-                    if self.what == 'ROT' and el.get("rot"):
+                    if el["kind"] in ("blink", "lrot"):
+                        els.append(el)      # 눈 패널의 레일: 두 키 모두 처음 값으로
+                    elif self.what == 'ROT' and el.get("rot"):
                         els.append(el)
                     elif self.what == 'LOC' and el["kind"] in (
                             "bpos", "gaze", "eps", "pos", "pad"):
@@ -1565,7 +1588,11 @@ class FSKR_OT_handle_clear(bpy.types.Operator):
             if not els:
                 return {'PASS_THROUGH'}
             for el in els:
-                if self.what == 'ROT':
+                if el["kind"] == "blink":       # 눈 감기 → 열림
+                    commit(s, rig, el, (0.0, 0.0))
+                elif el["kind"] == "lrot":      # 속눈썹 회전 → 0° (레일 가운데)
+                    _lrot_zero(s, rig, el)
+                elif self.what == 'ROT':
                     rot_commit(s, rig, el, 0.0)
                     if el.get("tilt"):      # '양쪽': 기울이기도 같이 0
                         rot_commit(s, rig, tilt_el(el), 0.0)
