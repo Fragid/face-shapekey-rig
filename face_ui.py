@@ -2939,6 +2939,8 @@ class FSKR_PT_f4_layers(_SpritePanel, bpy.types.Panel):
             lay.label(text=_tr("먼저 ①에서 얼굴 캔버스를 만드세요"),
                       icon='INFO')
             return
+        if len(s.eyes) > 1:             # 어느 캔버스의 파츠인지 (바꿀 수도 있음)
+            lay.prop(s, "canvas_pick", text=_tr("캔버스"), icon='MESH_UVSPHERE')
         if not len(st.sheets):
             lay.label(text=_tr("먼저 ③에서 스프라이트 시트를 추가하세요"),
                       icon='INFO')
@@ -3346,6 +3348,8 @@ class FSKR_PT_f9_mesh(_SpritePanel, bpy.types.Panel):
             lay.label(text=_tr("먼저 ①에서 얼굴 캔버스를 만드세요"),
                       icon='INFO')
             return
+        if len(s.eyes) > 1:             # 어느 캔버스의 파츠인지 (바꿀 수도 있음)
+            lay.prop(s, "canvas_pick", text=_tr("캔버스"), icon='MESH_UVSPHERE')
         rows = [(i, L) for i, L in enumerate(st.layers)
                 if L.kind != 'MOUTH' and EY._layer_image(s, L) is not None]
         if not rows:

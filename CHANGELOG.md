@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.344
+
+- The panel no longer follows the emote plane when it becomes the active object (the part lists then showed only the emote layers, as if face parts had vanished).
+- Parts tab and Mesh tab show the canvas selector at the top when there is more than one canvas.
+
 ## v1.0.343
 
 - Pins (and visible roots) get a curved two-way arrow gizmo above them: dragging it rotates the bone in the picture plane around the pin (Ctrl = 5° steps, Shift = fine, auto-key inserts a rotation key). R still works.

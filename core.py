@@ -3632,6 +3632,10 @@ def _fskr_char_autoswitch(scene, depsgraph=None):
             # 캔버스(또는 그 머리카락 위 복사본)를 고르면 N패널도 그 캔버스로
             for e in s.eyes:
                 if act.name in (e.target, "FaceCanvasOver_" + e.uid):
+                    if e.get("fx"):
+                        break       # 감정표현 Plane 은 따라가지 않음: 눌렀다고
+                                    # 패널이 Plane 으로 넘어가면 얼굴 파츠가
+                                    # 사라진 것처럼 보인다 (드롭다운으로는 고를 수 있음)
                     if getattr(s, "canvas_uid", "") != e.uid:
                         s.canvas_uid = e.uid
                         for w in bpy.context.window_manager.windows:
