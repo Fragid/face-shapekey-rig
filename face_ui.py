@@ -197,6 +197,7 @@ SPRITE_TABS = (
     ('MOUTH', "입", "⑥ 입 시퀀스 · 립싱크", 'SPEAKER', 3),
     ('GAZE', "시선", "시선 (눈동자 이동)", 'ORIENTATION_VIEW', 4),
     ('CTRL', "컨트롤러", "뷰포트 컨트롤러", 'ARMATURE_DATA', 5),
+    ('MESH', "메시", "메시 파츠 (핀으로 휘는 파츠)", 'MESH_GRID', 6),
 )
 EY.FSKR_Settings.__annotations__["sprite_tab"] = bpy.props.EnumProperty(
     name="탭", items=SPRITE_TABS, default='SETUP',
@@ -3270,6 +3271,114 @@ class FSKR_PT_f5_presets(_SpritePanel, bpy.types.Panel):
                     arrange_button(vb, s, "FP_pre_")   # 표정 목록만
 
 
+_EN.update({
+    "메시": "Mesh", "메시 파츠": "Mesh parts",
+    "메시 파츠 (핀으로 휘는 파츠)": "Mesh parts (bend with pins)",
+    "메시로 만들기 · 핀은 '메시' 탭에서": "Mesh & pins: open the 'Mesh' tab",
+    "파츠 고르기": "Pick part",
+    "이 파츠를 고릅니다 (아래 상자에서 메시로 만들거나 핀을 찍음)":
+        "Pick this part (convert to mesh or add pins in the box below)",
+    "먼저 '파츠' 탭에서 파츠를 올리세요": "Add parts in the 'Parts' tab first",
+    "파츠를 메시로 만들면 핀을 찍어 모양을 휠 수 있습니다":
+        "Convert a part to a mesh to bend it with pins",
+    "위 목록에서 파츠를 고르세요": "Pick a part in the list above",
+    "고른 파츠: ": "Selected part: ",
+})
+_JA.update({
+    "메시": "メッシュ", "메시 파츠": "メッシュパーツ",
+    "메시 파츠 (핀으로 휘는 파츠)": "メッシュパーツ（ピンで曲げるパーツ）",
+    "메시로 만들기 · 핀은 '메시' 탭에서": "メッシュ化 · ピンは「メッシュ」タブで",
+    "파츠 고르기": "パーツを選ぶ",
+    "이 파츠를 고릅니다 (아래 상자에서 메시로 만들거나 핀을 찍음)":
+        "このパーツを選びます（下のボックスでメッシュ化・ピン打ち）",
+    "먼저 '파츠' 탭에서 파츠를 올리세요": "先に「パーツ」タブでパーツを追加してください",
+    "파츠를 메시로 만들면 핀을 찍어 모양을 휠 수 있습니다":
+        "パーツをメッシュにするとピンで形を曲げられます",
+    "위 목록에서 파츠를 고르세요": "上のリストからパーツを選んでください",
+    "고른 파츠: ": "選択中のパーツ: ",
+})
+_ZH.update({
+    "메시": "网格", "메시 파츠": "网格部件",
+    "메시 파츠 (핀으로 휘는 파츠)": "网格部件（用图钉弯曲的部件）",
+    "메시로 만들기 · 핀은 '메시' 탭에서": "转为网格 · 图钉在“网格”选项卡",
+    "파츠 고르기": "选择部件",
+    "이 파츠를 고릅니다 (아래 상자에서 메시로 만들거나 핀을 찍음)":
+        "选择此部件（在下方框中转为网格或添加图钉）",
+    "먼저 '파츠' 탭에서 파츠를 올리세요": "请先在“部件”选项卡添加部件",
+    "파츠를 메시로 만들면 핀을 찍어 모양을 휠 수 있습니다":
+        "把部件转为网格后可以用图钉弯曲形状",
+    "위 목록에서 파츠를 고르세요": "请在上方列表中选择部件",
+    "고른 파츠: ": "已选部件: ",
+})
+
+
+class FSKR_OT_mesh_pick(bpy.types.Operator):
+    bl_idname = "fskr.mesh_pick"
+    bl_label = "파츠 고르기"
+    bl_description = "이 파츠를 고릅니다 (아래 상자에서 메시로 만들거나 핀을 찍음)"
+    bl_options = {'INTERNAL'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    idx: bpy.props.IntProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        s = context.scene.fskr
+        st = next((x for x in s.eyes if x.uid == self.uid), None)
+        if st is None or not (0 <= self.idx < len(st.layers)):
+            return {'CANCELLED'}
+        st.layer_index = self.idx
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+class FSKR_PT_f9_mesh(_SpritePanel, bpy.types.Panel):
+    _tab = 'MESH'
+    bl_idname = "FSKR_PT_mesh_tab"
+    bl_label = "메시 파츠"
+    bl_order = 9
+
+    def draw(self, context):
+        from . import puppet as PP
+        s = context.scene.fskr
+        lay = self.layout
+        st = _canvas(s)
+        if st is None:
+            lay.label(text=_tr("먼저 ①에서 얼굴 캔버스를 만드세요"),
+                      icon='INFO')
+            return
+        rows = [(i, L) for i, L in enumerate(st.layers)
+                if L.kind != 'MOUTH' and EY._layer_image(s, L) is not None]
+        if not rows:
+            lay.label(text=_tr("먼저 '파츠' 탭에서 파츠를 올리세요"),
+                      icon='INFO')
+            return
+        col = lay.column(align=True)
+        _guide(col, [_tr("파츠를 메시로 만들면 핀을 찍어 모양을 휠 수 있습니다")])
+        lb = lay.box().column(align=True)
+        lb.label(text=_tr("파츠"), icon='RENDERLAYERS')
+        cur = st.layer_index
+        for i, L in rows:
+            on = PP.mesh_on(L) and PP.part_ob(L) is not None
+            r = lb.row(align=True)
+            op = r.operator("fskr.mesh_pick", text=L.name, depress=(i == cur),
+                            icon='MESH_GRID' if on else 'IMAGE_DATA')
+            op.uid, op.idx = st.uid, i
+            tg = r.row(align=True)
+            tg.alignment = 'RIGHT'
+            tg.active = on
+            tg.label(text=_tr("메시") if on else "")
+        L = st.layers[cur] if 0 <= cur < len(st.layers) else None
+        if L is None or L.kind == 'MOUTH' or \
+                EY._layer_image(s, L) is None:
+            h = lay.row()
+            h.active = False
+            h.label(text=_tr("위 목록에서 파츠를 고르세요"), icon='INFO')
+            return
+        hd = lay.row()
+        hd.label(text=_tr("고른 파츠: ") + L.name, icon='RESTRICT_SELECT_OFF')
+        PP.draw_mesh_box(lay, s, st, L)
+
+
 class FSKR_PT_f8_vp(_SpritePanel, bpy.types.Panel):
     _tab = 'CTRL'
     bl_idname = "FSKR_PT_sprite_vp"
@@ -3300,7 +3409,7 @@ face_classes = (
     FSKR_UL_face_layers, FSKR_UL_face_presets,
     FSKR_PT_f1_canvas, FSKR_PT_f2_markers, FSKR_PT_f3_sheets,
     FSKR_PT_f4_layers, FSKR_PT_f5_presets, FSKR_PT_f7_gaze,
-    FSKR_PT_f8_vp,
+    FSKR_PT_f8_vp, FSKR_OT_mesh_pick, FSKR_PT_f9_mesh,
 )
 
 
@@ -3610,8 +3719,12 @@ def draw_part_props(col, context, s, st, L, rig, mouth_panel=False):
                      if sd9 == "L" else
                      _tr("원본 = 화면 오른쪽, 복사본 = 화면 왼쪽"),
                      icon='INFO')
-    from . import puppet as PP
-    PP.draw_mesh_box(b, s, st, L)
+    # 메시 파츠(핀)는 '메시' 탭에서 다룸 (1.0.339)
+    if L.kind != 'MOUTH':
+        mr = b.row(align=True)
+        mr.prop_enum(s, "sprite_tab", 'MESH',
+                     text=_tr("메시로 만들기 · 핀은 '메시' 탭에서"),
+                     icon='MESH_GRID')
     # 키: 이 파츠의 지금 값 전부 (칸·배치·불투명도·크롭)
     b.separator(factor=0.5)
     kb = b.row(align=True)

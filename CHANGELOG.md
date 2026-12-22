@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.339
+
+- New "메시" (Mesh) tab in sprite mode: a part list (mesh parts marked) and the mesh part box (convert, pins, mesh edit, weights, IK, depth, mirror control). The parts tab keeps only a button that opens the Mesh tab.
+
 ## v1.0.338
 
 - Mesh eyebrows: the root (square) handle is hidden while the eyebrow controller exists, since the controller already moves and rotates the whole eyebrow. It comes back if the controller is removed; roots of other mesh parts are unchanged.

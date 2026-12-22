@@ -10965,8 +10965,7 @@ class FSKR_PT_eyes(bpy.types.Panel):
         r = db.row(align=True)
         r.prop(L, "flip_x", toggle=True, icon='MOD_MIRROR')
         r.prop(L, "sym", toggle=True, icon='MOD_MIRROR')
-        from . import puppet as PP
-        PP.draw_mesh_box(db, s, st, L)
+        # (메시 파츠 상자는 '메시' 탭으로 옮김, 1.0.339)
         # 색조/채도/명도
         hb = db.column(align=True)
         hr = hb.row(align=True)

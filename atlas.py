@@ -4143,7 +4143,8 @@ class FSKR_PT_mode(bpy.types.Panel):
                               align=True)
             g.scale_y = 1.25
             # '표정' 탭은 없앰 (1.0.315): 표정 프리셋은 '파츠' 탭 아래에 있음
-            for key in ('SETUP', 'PARTS', 'MOUTH', 'GAZE', 'CTRL'):
+            # '메시' 탭 (1.0.339): 메시 파츠 · 핀은 '파츠' 탭에서 여기로 옮김
+            for key in ('SETUP', 'PARTS', 'MOUTH', 'GAZE', 'CTRL', 'MESH'):
                 g.prop_enum(s, "sprite_tab", key)
         try:
             from .core import _addon_prefs
