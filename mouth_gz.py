@@ -341,6 +341,13 @@ def local_from_ray(rig, el, origin, direction):
     return p.x, p.y
 
 
+# 눈썹 손잡이가 가운데(0)에 붙는 반경 (이동 범위 대비). 1.0.330 에서 이동 범위를
+# 2.5배로 넓히면서 예전 값 0.08 이 실제 거리로는 2.5배가 되어, 가운데 근처에서
+# 미세하게 맞추려 하면 계속 0 으로 끌려갔다 → 닿았을 때만 붙게 줄임.
+# (정확히 0 으로 돌리는 것은 Alt+G)
+BPOS_STICK = 0.012
+
+
 def uv_clamp(el, x, y, snap=False):
     """snap = Ctrl (무조건 가장 가까운 앵커). 평소에는 '앵커 스냅 임계값'
     반경 안에서만 앵커에 붙는다."""
@@ -353,8 +360,9 @@ def uv_clamp(el, x, y, snap=False):
         v = max(-1.0, min(1.0, y / el["pm"]))
         if snap:
             u, v = round(u * 4.0) / 4.0, round(v * 4.0) / 4.0
-        elif abs(u) < 0.08 and abs(v) < 0.08 and not el.get("_fine"):
-            u = v = 0.0                       # 가운데 근처는 살짝 붙음
+        elif abs(u) < BPOS_STICK and abs(v) < BPOS_STICK and \
+                not el.get("_fine"):
+            u = v = 0.0                       # 가운데에 거의 닿았을 때만 붙음
         return u, v
     if el["kind"] == "brot":
         u = max(-1.0, min(1.0, y / el["vh"]))

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.354
+
+- Eyebrow handles: the sticky zone around the centre shrank from 8 % to 1.2 % of the range (it had grown 2.5x in real distance when the range was widened in 1.0.330 and kept pulling fine adjustments back to 0).
+
 ## v1.0.353
 
 - Axis lock while dragging a controller with G: X = horizontal only, Z / Y = vertical only, same key again releases, Shift+axis excludes that axis. A guide line and `[X]` / `[Z]` in the header show the lock.
