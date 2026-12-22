@@ -133,8 +133,33 @@ def frame_matrix(rig, el):
     return rig.matrix_world @ rig.pose.bones[el["f"]].matrix
 
 
+_ELIVE = {}         # 감정표현 손잡이: 끌기 전 값 (취소용) · 마지막으로 적은 시각
+
+
+def _emo(s, el):
+    from . import emote as EM
+    est = EM.stack(s, el.get("est", ""))
+    return EM, est, (EM.pick(est) if est is not None else -1)
+
+
+def _emo_apply(s, rig, el, uv, key=False):
+    EM, est, cell = _emo(s, el)
+    if est is None or cell not in EM.layers(est):
+        return False
+    if el["kind"] == "esz":
+        return EM.set_size(rig, est, cell,
+                           max(0.01, float(uv[0]) * EM.SIZE_MAX), key)
+    return EM.set_pos(rig, est, cell, float(uv[0]) * EM.POS_R,
+                      float(uv[1]) * EM.POS_R, key)
+
+
 def uv_now(rig, el):
     b = rig.pose.bones[el["h"]]
+    if el["kind"] == "esz":
+        return (max(0.0, min(1.0, b.location[0] / el["vh"])), 0.0)
+    if el["kind"] == "eps":
+        return (max(-1.0, min(1.0, b.location[0] / el["pm"])),
+                max(-1.0, min(1.0, b.location[1] / el["pm"])))
     if el["kind"] == "blink":          # 위 = 0(열림), 아래 = 1(닫힘)
         return (max(0.0, min(1.0, -b.location[1] / el["vh"])), 0.0)
     if el["kind"] == "grid":
@@ -149,6 +174,10 @@ def uv_now(rig, el):
 
 
 def uv_local(el, uv):
+    if el["kind"] == "esz":            # ox, oy = 틀 안에서 손잡이의 제자리
+        return el["ox"] + uv[0] * el["vh"], el["oy"]
+    if el["kind"] == "eps":
+        return el["ox"] + uv[0] * el["pm"], el["oy"] + uv[1] * el["pm"]
     if el["kind"] == "grid":
         return uv[0], uv[1]
     if el["kind"] == "blink":          # x0 = 그 손잡이의 레일 (왼쪽·양쪽·오른쪽)
@@ -186,6 +215,17 @@ def uv_clamp(el, x, y, snap=False):
     """snap = Ctrl (무조건 가장 가까운 앵커). 평소에는 '앵커 스냅 임계값'
     반경 안에서만 앵커에 붙는다."""
     from .mouth import pad_snap, sld_snap
+    if el["kind"] == "esz":
+        t = max(0.0, min(1.0, (x - el["ox"]) / el["vh"]))
+        return (round(t * 20.0) / 20.0 if snap else t), 0.0
+    if el["kind"] == "eps":
+        u = max(-1.0, min(1.0, (x - el["ox"]) / el["pm"]))
+        v = max(-1.0, min(1.0, (y - el["oy"]) / el["pm"]))
+        if snap:
+            u, v = round(u * 4.0) / 4.0, round(v * 4.0) / 4.0
+        elif abs(u) < 0.06 and abs(v) < 0.06:
+            u = v = 0.0                       # 가운데 근처는 살짝 붙음
+        return u, v
     if el["kind"] == "blink":
         t = max(0.0, min(1.0, -y / el["vh"]))
         if snap:
@@ -235,6 +275,13 @@ def uv_clamp(el, x, y, snap=False):
 def values(el, uv):
     """손잡이 위치 → {입 키: 값}."""
     from . import mouth as MO
+    if el["kind"] == "esz":
+        from . import emote as EM
+        return {"size": float(uv[0]) * EM.SIZE_MAX}
+    if el["kind"] == "eps":
+        from . import emote as EM
+        return {"x": float(uv[0]) * EM.POS_R + 1e-9,
+                "y": float(uv[1]) * EM.POS_R + 1e-9}
     if el["kind"] == "blink":
         return {"%": round(float(uv[0]) * 100.0)}
     if el["kind"] == "grid":
@@ -334,6 +381,24 @@ def live(s, rig, el, uv):
     from . import mouth as MO
     if el["kind"] == "gaze":
         return _gaze_live(s, rig, el, uv)
+    if el["kind"] in ("esz", "eps"):
+        # 감정표현 크기·위치는 리그 값이라 적을 때마다 캐릭터가 다시 계산된다.
+        # 끄는 동안에는 1초에 몇 번만 적어 미리보기가 따라오게 한다.
+        import time
+        from . import eye as EY
+        EM, est, cell = _emo(s, el)
+        if est is None or cell not in EM.layers(est):
+            return False
+        d9 = _ELIVE.setdefault(el["h"], {})
+        if "v0" not in d9:
+            d9["v0"] = (EM.size(rig, est, cell), EM.pos(rig, est, cell),
+                        float(rig.get(EY._p_sy(est, EM.layers(est)[cell]),
+                                      0.15)), cell)
+        now = time.time()
+        if now - d9.get("t", 0.0) >= 0.12:
+            _emo_apply(s, rig, el, uv)
+            d9["t"] = time.time()
+        return True
     if el["kind"] == "blink":
         from . import blink as BK
         st9 = BK.stack_of(s, el["uid"])
@@ -475,6 +540,20 @@ def _pos_commit(s, rig, it, el, uv):
 def cancel(s, el):
     from . import atlas as AT
     from . import mouth as MO
+    if el["kind"] in ("esz", "eps"):
+        from . import eye as EY
+        d9 = _ELIVE.pop(el["h"], None)
+        rig = s.rig
+        if d9 and "v0" in d9 and rig is not None:
+            EM, est, _c = _emo(s, el)
+            sz0, ps0, sy0, cell = d9["v0"]
+            L9 = EM.layers(est).get(cell) if est is not None else None
+            if L9 is not None:
+                rig[EY._p_sx(est, L9)] = sz0
+                rig[EY._p_sy(est, L9)] = sy0
+                rig[EY._p_px(est, L9)], rig[EY._p_py(est, L9)] = ps0
+                rig.update_tag()
+        return
     if el["kind"] == "blink":
         from . import blink as BK
         st9 = BK.stack_of(s, el["uid"])
@@ -514,6 +593,16 @@ def commit(s, rig, el, uv):
     from . import mouth as MO
     if el["kind"] == "gaze":
         return _gaze_commit(s, rig, el, uv)
+    if el["kind"] in ("esz", "eps"):
+        from . import eye_vp as EV
+        _ELIVE.pop(el["h"], None)
+        ok = _emo_apply(s, rig, el, uv, key=EV._autokey())
+        try:        # 손잡이 자리는 값에서 다시 맞춤
+            EV._LAST.pop(el["uid"], None)
+            EV._sync(bpy.context.scene, True)
+        except Exception:
+            pass
+        return ok
     if el["kind"] == "blink":
         from . import blink as BK
         from . import eye_vp as EV

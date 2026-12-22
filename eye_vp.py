@@ -31,7 +31,7 @@ BOT = 0.070         # 레일 아래 끝 ~ 틀 아랫변 ('닫힘'·이름 자리
 _GRID_COLOR = (0.62, 0.80, 1.00)
 _SEL_COLOR = (1.00, 0.86, 0.10)
 _SEL_WIRE = 2.5
-VER = 4             # 4: 감정표현 격자를 키우고 레일 길이를 격자 높이에 맞춤
+VER = 5             # 5: 표시 토글을 없애고 칸을 눌러 켜고 끔 (격자 기즈모)
 HMAX = 0.40         # 레일(=감정표현 격자) 최대 높이
 GRID_WMAX = 0.36    # 감정표현 격자의 최대 폭
 GAPX = 0.03         # 깜빡임 칸과 감정표현 격자 사이
@@ -194,9 +194,9 @@ def _frame_widget(coll, uid, g):
                 line((cx - cw * m, cy - ch * m), (cx + cw * m, cy + ch * m))
                 line((cx - cw * m, cy + ch * m), (cx + cw * m, cy - ch * m))
         xr = g["xr"]
-        for y, w in ((EMO_Y["tg"], TGW), (EMO_Y["sz"], RW)):
+        for y, w in ((EMO_Y["sz"], RW),):
             line((xr, y), (xr + w, y))
-            for t in ((0.0, 1.0) if w == TGW else (0.0, 0.5, 1.0)):
+            for t in (0.0, 0.5, 1.0):
                 line((xr + w * t, y - 0.009), (xr + w * t, y + 0.009))
         px, py = xr + RW / 2.0, EMO_Y["ps"]
         rect(px - EPAD, py - EPAD, px + EPAD, py + EPAD)
@@ -209,7 +209,7 @@ def _frame_widget(coll, uid, g):
 
 def emo_y(hh):
     """오른쪽 열(표시 · 크기 · 위치)의 높이: 레일 길이에 맞춰 고르게."""
-    return {"tg": -0.022, "sz": -0.39 * hh, "ps": -hh + EPAD + 0.005}
+    return {"sz": -0.03, "ps": -max(0.125, 0.5 * hh + 0.02)}
 
 
 def remove(context, rig, st):
@@ -317,8 +317,6 @@ def build(context, s, st):
                 g["xg0"] + (c9 + 0.5) * g["cw"], -(r9 + 0.5) * g["ch"])
         new(base + "_emc_sel", fname, cx0, cz0)
         new(base + "_emc", fname, cx0, cz0)
-        new(base + "_emt_sel", fname, g["xr"], EMO_Y["tg"])
-        new(base + "_emt", fname, g["xr"], EMO_Y["tg"])
         new(base + "_ems", fname, g["xr"], EMO_Y["sz"])
         new(base + "_emp", fname, g["xr"] + RW / 2.0, EMO_Y["ps"])
     bpy.ops.object.mode_set(mode='OBJECT')
@@ -394,10 +392,6 @@ def build(context, s, st):
                ["min(max(floor(x/%r+0.5),0),%d)*%r" % (cw, g["cols"] - 1, cw),
                 "-min(max(floor(-y/%r+0.5),0),%d)*%r"
                 % (ch, g["rows"] - 1, ch), "0.0"])
-        # 표시: 끔(왼쪽) / 켬(오른쪽)
-        handle(base + "_emt", _ring_widget(coll), (0.022, 0.022, 1.0),
-               (0.0, TGW), (0.0, 0.0),
-               ["%r*(x>%r)" % (TGW, TGW / 2.0), "0.0", "0.0"])
         handle(base + "_ems", _ring_widget(coll), (0.022, 0.022, 1.0),
                (0.0, RW), (0.0, 0.0))
         handle(base + "_emp", _ring_widget(coll), (0.022, 0.022, 1.0),
@@ -445,16 +439,15 @@ def build(context, s, st):
                     at((g["xg0"] + Wg / 2.0, 0.022, 0.0)),
                     src=[("감정표현", True)])
         ob.data.align_x = 'CENTER'
-        for k9, tx9 in (("tg", "표시"), ("sz", "크기"), ("ps", "위치")):
+        for k9, tx9 in (("sz", "크기"), ("ps", "위치")):
             ob = _label(context, rig, "%s_r%s" % (_lbl(st), k9), "", 0.0115,
                         fname, at((g["xr"] - 0.05, EMO_Y[k9] - 0.005, 0.0)),
                         src=[(tx9, True)])
             ob.data.align_x = 'LEFT'
-        for k9, (tx9, dx9) in enumerate((("끔", 0.0), ("켬", TGW))):
-            ob = _label(context, rig, "%s_t%d" % (_lbl(st), k9), "", 0.009,
-                        fname, at((g["xr"] + dx9, EMO_Y["tg"] + 0.016, 0.0)),
-                        src=[(tx9, True)])
-            ob.data.align_x = 'CENTER'
+        ob = _label(context, rig, _lbl(st) + "_gh", "", 0.0095, fname,
+                    at((g["xg0"] + Wg / 2.0, -Hg - 0.03, 0.0)),
+                    src=[("칸을 누르면 켜짐 · 고른 칸을 또 누르면 꺼짐", True)])
+        ob.data.align_x = 'CENTER'
         # 시트 그림 (이미지 엠프티) + 등록 안 된 칸을 가리는 어두운 판
         img = bpy.data.images.get(g["img"])
         if img is not None:
@@ -776,7 +769,21 @@ def gz_elements(s, rig):
     for st in s.eyes:
         if not exists(rig, st) or not BK.ready(s, st):
             continue
-        H = float((_meta(rig, st) or {}).get("H") or globals()["H"])
+        m9 = _meta(rig, st) or {}
+        H = float(m9.get("H") or globals()["H"])
+        g9 = m9.get("emo")
+        if g9:              # 감정표현: 크기 · 위치 손잡이
+            ey = emo_y(H)
+            b9 = _base(st)
+            for kind, sfx, ox, oy in (("esz", "_ems", g9["xr"], ey["sz"]),
+                                      ("eps", "_emp", g9["xr"] + RW / 2.0,
+                                       ey["ps"])):
+                if b9 + sfx in rig.pose.bones:
+                    out.append({"uid": st.uid, "kind": kind, "h": b9 + sfx,
+                                "f": b9 + "_frame", "ox": ox, "oy": oy,
+                                "vh": RW, "pm": EPAD, "est": g9["est"],
+                                "slots": {}, "props": {}, "prop": "",
+                                "snap": 0.0, "target": st.target})
         for sd, x0, _nm in ORDER:
             hn = hname(st, sd)
             if hn in rig.pose.bones:
@@ -785,6 +792,194 @@ def gz_elements(s, rig):
                             "pm": 1.0, "slots": {}, "props": {}, "prop": "",
                             "snap": 0.0, "target": st.target})
     return out
+
+
+# ------------------------------------------------------------------
+# 감정표현 격자: 칸을 눌러 켜고 끄기 (기즈모)
+# ------------------------------------------------------------------
+
+def cell_at(g, x, y):
+    """틀 좌표 (x, y) → 칸 번호 (격자 밖이면 -1)."""
+    c = int((x - g["xg0"]) // g["cw"])
+    r = int((-y) // g["ch"])
+    if c < 0 or r < 0 or c >= g["cols"] or r >= g["rows"]:
+        return -1
+    return r * g["cols"] + c
+
+
+def cell_click(context, s, st, cell):
+    """칸을 누름: 꺼진 칸 → 켜고 고름 / 켜진 다른 칸 → 고름 / 고른 칸 → 끔."""
+    from . import emote as EM
+    rig = s.rig
+    m = _meta(rig, st) or {}
+    g = m.get("emo")
+    if not g or cell not in g["cells"]:
+        return ""
+    est = EM.stack(s, g["est"])
+    if est is None:
+        return ""
+    uid = est.uid
+    key = _autokey()
+    on = EM.is_on(rig, est, cell)
+    pk = EM.pick(est)
+    if not on:
+        EM.set_on(rig, est, cell, True, key, now=True)
+        act = "on"
+    elif pk != cell:
+        act = "pick"
+    else:
+        EM.set_on(rig, est, cell, False, key)
+        act = "off"
+    EM.stack(s, uid)["emo_pick"] = int(cell)
+    try:
+        _sync(context.scene, True)
+    except Exception:
+        pass
+    rig.update_tag()
+    return act
+
+
+_QUAD = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, -1.0, 0.0),
+         (0.0, 0.0, 0.0), (1.0, -1.0, 0.0), (0.0, -1.0, 0.0)]
+
+
+class FSKR_GT_emote_grid(bpy.types.Gizmo):
+    """감정표현 격자 전체를 덮는 보이지 않는 판: 누른 칸을 켜고 끈다."""
+    bl_idname = "FSKR_GT_emote_grid"
+
+    __slots__ = ("uid", "shape", "hit")
+
+    def setup(self):
+        self.shape = self.new_custom_shape('TRIS', _QUAD)
+        self.uid = ""
+        self.hit = None
+
+    def draw(self, context):
+        if self.is_highlight:       # 마우스를 올리면 살짝 밝아짐 (누를 수 있음)
+            self.draw_custom_shape(self.shape)
+
+    def draw_select(self, context, select_id):
+        self.draw_custom_shape(self.shape, select_id=select_id)
+
+    def invoke(self, context, event):
+        try:
+            from bpy_extras import view3d_utils as V
+            from mathutils.geometry import intersect_line_plane
+            s = context.scene.fskr
+            rig = s.rig
+            st = BK.stack_of(s, self.uid)
+            fb = rig.pose.bones.get(_base(st) + "_frame")
+            M = rig.matrix_world @ fb.matrix
+            co = (event.mouse_region_x, event.mouse_region_y)
+            reg, rv = context.region, context.region_data
+            o = V.region_2d_to_origin_3d(reg, rv, co)
+            d = V.region_2d_to_vector_3d(reg, rv, co)
+            n = (M.to_3x3() @ Vector((0.0, 0.0, 1.0))).normalized()
+            hit = intersect_line_plane(o, o + d, M.translation, n)
+            self.hit = (M.inverted() @ hit) if hit is not None else None
+        except Exception as e:
+            print("FSKR emote grid invoke:", e)
+            self.hit = None
+        return {'RUNNING_MODAL'}
+
+    def modal(self, context, event, tweak):
+        return {'RUNNING_MODAL'}
+
+    def exit(self, context, cancel_):
+        try:
+            if cancel_ or self.hit is None:
+                return
+            s = context.scene.fskr
+            st = BK.stack_of(s, self.uid)
+            g = (_meta(s.rig, st) or {}).get("emo")
+            if not g:
+                return
+            cell = cell_at(g, self.hit.x, self.hit.y)
+            if cell_click(context, s, st, cell):
+                try:
+                    bpy.ops.ed.undo_push(message="Emote")
+                except Exception:
+                    pass
+                _redraw_ui(context)
+        except Exception as e:
+            print("FSKR emote grid click:", e)
+
+
+class FSKR_GGT_emote(bpy.types.GizmoGroup):
+    bl_idname = "FSKR_GGT_emote"
+    bl_label = "Face Rig: emote grid"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'WINDOW'
+    bl_options = {'3D', 'PERSISTENT', 'SHOW_MODAL_ALL'}
+
+    @staticmethod
+    def _stacks(s, rig):
+        out = []
+        for st in s.eyes:
+            m = _meta(rig, st)
+            if m and m.get("emo"):
+                out.append((st, m["emo"]))
+        return out
+
+    @classmethod
+    def poll(cls, context):
+        try:
+            s = context.scene.fskr
+            rig = s.rig
+            if rig is None or context.mode != 'POSE':
+                return False
+            if not getattr(s, "mouth_gizmo", True):
+                return False
+            if rig not in context.objects_in_mode_unique_data and \
+                    context.active_object is not rig:
+                return False
+            return bool(cls._stacks(s, rig))
+        except Exception:
+            return False
+
+    def setup(self, context):
+        self.sig = None
+
+    def draw_prepare(self, context):
+        try:
+            from mathutils import Matrix
+            s = context.scene.fskr
+            rig = s.rig
+            sts = self._stacks(s, rig)
+            sig = tuple(st.uid for st, _g in sts)
+            if sig != self.sig:
+                self.gizmos.clear()
+                for st, _g in sts:
+                    gz = self.gizmos.new(FSKR_GT_emote_grid.bl_idname)
+                    gz.uid = st.uid
+                    gz.color = (1.0, 1.0, 1.0)
+                    gz.alpha = 0.0
+                    gz.color_highlight = (1.0, 1.0, 1.0)
+                    gz.alpha_highlight = 0.07
+                    gz.use_draw_scale = False
+                    gz.scale_basis = 1.0
+                self.sig = sig
+            arr = bool(getattr(s, "arrange", False))
+            by = {st.uid: (st, g) for st, g in sts}
+            for gz in self.gizmos:
+                st, g = by.get(gz.uid, (None, None))
+                fb = rig.pose.bones.get(_base(st) + "_frame") if st else None
+                if fb is None:
+                    gz.hide = True
+                    continue
+                hidden = False
+                tg = rig.pose.bones.get("FP_toggle")
+                if tg is not None and tg.location[0] > TGL / 2:
+                    hidden = True
+                gz.hide = hidden or arr
+                if gz.hide:
+                    continue
+                M = rig.matrix_world @ fb.matrix
+                gz.matrix_basis = M @ Matrix.Translation(
+                    (g["xg0"], 0.0, 0.0)) @ Matrix.Diagonal(
+                    (g["cols"] * g["cw"], g["rows"] * g["ch"], 1.0, 1.0))
+        except Exception as e:
+            print("FSKR emote gizmo:", e)
 
 
 # ------------------------------------------------------------------
@@ -856,9 +1051,23 @@ def register():
     app_handler_add(h.depsgraph_update_post, _on_depsgraph)
     app_handler_add(h.frame_change_post, _on_frame)
     app_handler_add(h.load_post, _on_load)
+    for cls in (FSKR_GT_emote_grid, FSKR_GGT_emote):
+        try:
+            bpy.utils.register_class(cls)
+            _GZ_REG.append(cls)
+        except Exception as e:
+            print("FSKR emote gizmo register:", e)
+
+
+_GZ_REG = []
 
 
 def unregister():
+    while _GZ_REG:
+        try:
+            bpy.utils.unregister_class(_GZ_REG.pop())
+        except Exception:
+            pass
     h = bpy.app.handlers
     for lst, fn in ((h.depsgraph_update_post, _on_depsgraph),
                     (h.frame_change_post, _on_frame),
@@ -875,6 +1084,9 @@ _T = (
     ("눈 · 감정표현", "Eyes · emotes", "目 · 感情表現"),
     ("표시", "Show", "表示"), ("크기", "Size", "サイズ"), ("위치", "Position", "位置"),
     ("끔", "Off", "オフ"), ("켬", "On", "オン"),
+    ("칸을 누르면 켜짐 · 고른 칸을 또 누르면 꺼짐",
+     "Click a cell to switch it on · click the picked cell again to switch off",
+     "マスをクリックでオン · 選択中のマスをもう一度クリックでオフ"),
     ("바뀐 내용이 있습니다: 갱신을 한 번 눌러 주세요",
      "Something changed: press Update once", "変更があります: 更新を一度押してください"),
     ("새 버전입니다: 갱신을 한 번 눌러 주세요", "New version: press Update once",

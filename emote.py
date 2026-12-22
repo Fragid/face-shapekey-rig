@@ -135,6 +135,16 @@ def sheet_cells(est, sh, img=None):
 def auto_sync(context, s, est, sh):
     """감정표현으로 등록해 둔 시트의 칸 나눔(열·행)이 바뀌었으면 그대로 다시
     등록한다. 사용자가 '다시 등록'을 따로 누르지 않아도 되게."""
+    m = master_sheet(s, sh)     # 같은 그림의 얼굴 시트가 있으면 그 칸 나눔대로
+    if m is not None and (int(m.cols) != int(sh.cols)
+                          or int(m.rows) != int(sh.rows)):
+        sh.cols, sh.rows = int(m.cols), int(m.rows)
+        try:
+            from . import atlas as AT
+            from . import face_ui as FU
+            AT._thumbs_build(FU._sheet_duck(est, sh))
+        except Exception as e:
+            print("FSKR emote master:", e)
     n, diff = sheet_state(est, sh)
     uid = est.uid
     seen = list(est.get("emo_seen", []))
@@ -153,16 +163,114 @@ def auto_sync(context, s, est, sh):
     return True
 
 
+def master_sheet(s, sh):
+    """같은 그림을 쓰는 얼굴 캔버스의 시트 (있으면 그 시트의 열·행을 따라감).
+    이목구비와 감정표현을 한 장에 그린 경우: 준비 탭에서 얼굴 시트를 자른 대로."""
+    if not sh.image:
+        return None
+    img = bpy.data.images.get(sh.image)
+    path = ""
+    try:
+        path = bpy.path.abspath(img.filepath) if img is not None else ""
+    except Exception:
+        pass
+    for st in s.eyes:
+        if st.get("fx"):
+            continue
+        for m in st.sheets:
+            if m.image == sh.image:
+                return m
+            try:
+                im2 = bpy.data.images.get(m.image)
+                if path and im2 is not None and \
+                        bpy.path.abspath(im2.filepath) == path:
+                    return m
+            except Exception:
+                pass
+    return None
+
+
+def follow_face_sheet(context, s, src):
+    """얼굴 시트 src의 열·행이 바뀜: 같은 그림을 쓰는 감정표현 시트도 맞춤."""
+    for est in fx_stacks(s):
+        uid = est.uid
+        for shuid in [x.uid for x in est.sheets]:
+            e2 = stack(s, uid)
+            sh = next((x for x in e2.sheets if x.uid == shuid), None)
+            if sh is None or not sheet_state(e2, sh)[0]:
+                continue
+            m = master_sheet(s, sh)
+            if m is not None and m.image == src.image and master_diff(s, sh):
+                auto_sync(context, s, e2, sh)
+
+
+def master_diff(s, sh):
+    m = master_sheet(s, sh)
+    return m is not None and (int(m.cols) != int(sh.cols)
+                              or int(m.rows) != int(sh.rows))
+
+
+def use_face_sheet(context, s, est, src):
+    """얼굴 캔버스의 시트 src를 감정표현 시트로 씀 (Plane에 같은 그림·같은 칸
+    나눔의 시트를 만들고 등록)."""
+    uid = est.uid
+    sh = next((x for x in est.sheets if x.image == src.image), None)
+    if sh is None:
+        used = {x.uid for x in est.sheets}
+        i = 1
+        while "S%d" % i in used:
+            i += 1
+        img, nm, c, r = src.image, src.name, int(src.cols), int(src.rows)
+        sh = est.sheets.add()
+        sh.uid = "S%d" % i
+        sh.name = nm
+        sh.image = img
+        sh.cols, sh.rows = c, r
+    else:
+        sh.cols, sh.rows = int(src.cols), int(src.rows)
+    shuid = sh.uid
+    est = stack(s, uid)
+    n = register_sheet(s, est, next(x for x in est.sheets if x.uid == shuid))
+    _after_change(context, s, stack(s, uid))
+    return n
+
+
+class FSKR_OT_emote_use_sheet(bpy.types.Operator):
+    bl_idname = "fskr.emote_use_sheet"
+    bl_label = "감정표현 시트로도 쓰기"
+    bl_description = ("이 시트를 감정표현 시트로도 씁니다 (이목구비와 감정표현을 "
+                      "한 장에 그린 경우). 여기서 자른 열·행 그대로 감정표현 "
+                      "격자가 되고, 나중에 열·행을 바꾸면 같이 바뀝니다")
+    bl_options = {'REGISTER', 'UNDO'}
+    stack: bpy.props.StringProperty(options={'SKIP_SAVE'})
+    uid: bpy.props.StringProperty(options={'SKIP_SAVE'})
+
+    def execute(self, context):
+        s = context.scene.fskr
+        st = stack(s, self.stack)
+        src = next((x for x in st.sheets if x.uid == self.uid), None) \
+            if st is not None else None
+        fx = fx_stacks(s)
+        if src is None or not fx:
+            self.report({'WARNING'}, _tr("먼저 감정표현 Plane을 만드세요"))
+            return {'CANCELLED'}
+        n = use_face_sheet(context, s, host(s) or fx[0], src)
+        self.report({'INFO'}, _tr("감정표현 %d개를 등록했습니다") % n)
+        return {'FINISHED'}
+
+
 def auto_request(est):
     """패널을 그릴 때: 칸 나눔이 바뀐 시트나 새로 불러온 시트가 있으면 잠시 뒤
     알아서 등록되게 예약 (준비 탭 · 눈 탭 어디서 그려도)."""
     try:
         from .face_ui import _sheet_request
         seen = list(est.get("emo_seen", []))
+        s9 = bpy.context.scene.fskr
         for i, sh in enumerate(est.sheets):
             n, diff = sheet_state(est, sh)
-            if (n and diff) or (i == len(est.sheets) - 1 and not n
-                                and sh.uid not in seen):
+            if (n and (diff or master_diff(s9, sh))) or \
+                    (i == len(est.sheets) - 1 and not n
+                     and sh.uid not in seen):
                 _sheet_request(est, sh)
     except Exception:
         pass
@@ -801,6 +909,12 @@ def draw(lay, s):
 def draw_sheet_row(b, s, est, sh):
     """준비 탭: 시트 한 장의 감정표현 등록 줄."""
     n, diff = sheet_state(est, sh)
+    m = master_sheet(s, sh)
+    if m is not None:
+        g = b.column(align=True)
+        g.scale_y = 0.85
+        g.label(text=_tr("얼굴 시트 '%s'와 같은 그림: 그 시트의 열·행(%d×%d)을 "
+                         "따라갑니다") % (m.name, m.cols, m.rows), icon='LINKED')
     r = b.row(align=True)
     r.scale_y = 1.2
     if not n:
@@ -839,7 +953,7 @@ def draw_prepare(lay, s):
     _draw_sheets(col, est, est.uid, (s, est))
 
 
-classes = (FSKR_OT_emote_fix_gaze, FSKR_OT_emote_vp, FSKR_OT_emote_sheet, FSKR_OT_emote_setup, FSKR_OT_emote_toggle,
+classes = (FSKR_OT_emote_use_sheet, FSKR_OT_emote_fix_gaze, FSKR_OT_emote_vp, FSKR_OT_emote_sheet, FSKR_OT_emote_setup, FSKR_OT_emote_toggle,
            FSKR_OT_emote_clear)
 
 _T = (
@@ -866,6 +980,13 @@ _T = (
     ("감정표현 켜기 / 끄기", "Toggle emote", "感情表現のオン/オフ"),
     ("감정표현 전부 끄기", "Turn all emotes off", "感情表現をすべてオフ"),
     ("회전", "Rotation", "回転"),
+    ("감정표현 시트로도 쓰는 중 (열·행이 같이 바뀜)",
+     "Also used as the emote sheet (grid changes together)",
+     "感情表現シートとしても使用中（分割も一緒に変わります）"),
+    ("감정표현 시트로도 쓰기", "Also use as emote sheet", "感情表現シートとしても使う"),
+    ("얼굴 시트 '%s'와 같은 그림: 그 시트의 열·행(%d×%d)을 따라갑니다",
+     "Same image as face sheet '%s': follows its grid (%d×%d)",
+     "顔シート「%s」と同じ画像: その分割（%d×%d）に従います"),
     ("처음 켜는 칸은 그때 파츠를 만들어서 몇 초 걸립니다",
      "A cell's part is created the first time it is switched on (takes a few seconds)",
      "初めてオンにするマスはその時にパーツを作るため数秒かかります"),

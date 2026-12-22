@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.308
+
+### Fixed
+- The emote grid did not follow the grid of the face sheet when the emote art lives in the same image as the facial features (the plane kept its own 4×4 entry). The emote sheet now follows the columns/rows of the face sheet that uses the same image, immediately when they change.
+
+### Changed
+- Emote cells are switched by clicking them in the viewport grid (gizmo): off cell → on + picked, another on cell → picked, picked cell → off. The per-pick Show (off/on) handle is removed; it showed only the picked cell's state while other cells stayed on.
+- Emote size and position handles have drag rings like the mouth panel (throttled preview while dragging).
+
+### Added
+- "Also use as emote sheet" button on face sheets.
+
 ## v1.0.307
 
 ### Added

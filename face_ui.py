@@ -254,9 +254,11 @@ def _sheet_tick():
                 except Exception as e:
                     print("FSKR sheet thumbs:", e)
                 try:    # 감정표현 시트면: 칸 나눔이 바뀐 대로 다시 등록
+                    from . import emote as EM
                     if st.get("fx"):
-                        from . import emote as EM
                         EM.auto_sync(bpy.context, s, st, sh)
+                    else:   # 얼굴 시트: 같은 그림을 쓰는 감정표현 시트도 같이
+                        EM.follow_face_sheet(bpy.context, s, sh)
                 except Exception as e:
                     print("FSKR emote auto:", e)
         _redraw_ui(bpy.context)
@@ -1160,9 +1162,11 @@ class FSKR_OT_sheet_slice(bpy.types.Operator):
             return {'CANCELLED'}
         AT._thumbs_build(_sheet_duck(st, sh))
         try:
+            from . import emote as EM
             if st.get("fx"):
-                from . import emote as EM
                 EM.auto_sync(context, context.scene.fskr, st, sh)
+            else:
+                EM.follow_face_sheet(context, context.scene.fskr, sh)
         except Exception as e:
             print("FSKR emote auto:", e)
         _redraw_ui(context)
@@ -2621,6 +2625,25 @@ def _draw_sheets(col, st, stack="", emote=None):
             try:
                 from . import emote as EM
                 EM.draw_sheet_row(b, emote[0], emote[1], sh)
+            except Exception as e:
+                b.label(text=str(e), icon='ERROR')
+        elif not st.get("fx"):
+            try:    # 이목구비와 감정표현을 한 장에 그린 시트
+                from . import emote as EM
+                s9 = bpy.context.scene.fskr
+                e9 = EM.host(s9)
+                if e9 is not None:
+                    g9 = EM.grid(e9)
+                    if g9 and g9["image"] == sh.image:
+                        rr = b.row(align=True)
+                        rr.active = False
+                        rr.label(text=_tr("감정표현 시트로도 쓰는 중 "
+                                          "(열·행이 같이 바뀜)"), icon='LINKED')
+                        EM.auto_request(e9)
+                    else:
+                        op9 = b.operator("fskr.emote_use_sheet",
+                                         icon='SHADERFX')
+                        op9.stack, op9.uid = st.uid, sh.uid
             except Exception as e:
                 b.label(text=str(e), icon='ERROR')
         g = b.grid_flow(columns=6, even_columns=True, align=True)
