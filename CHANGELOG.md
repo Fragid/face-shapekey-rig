@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.307
+
+### Added
+- Blink: per-part "move without squashing" (eyelashes). Flagged parts keep their shape and translate toward the baseline, following the squashed eye; other parts squash as before. Auto-pick button for parts named lash/속눈썹; new blink setups flag them automatically.
+
+### Changed
+- Emote grid in the eye panel is larger (uses the full mouth-panel width); the blink rails are as long as the grid is tall.
+- Cells that are on are marked with a green inset border instead of a small ring that looked like a handle.
+- Loading a sheet onto the emote plane registers it as the emote sheet right away, and a changed grid is picked up from the eye tab as well as the Prepare tab.
+
 ## v1.0.306
 
 ### Fixed

@@ -954,6 +954,17 @@ class FSKR_OT_sheet_add(bpy.types.Operator):
             AT._thumbs_build(_sheet_duck(st, sh))
         except Exception:
             _sheet_request(st, sh)
+        try:        # 감정표현 Plane에 불러온 시트는 바로 감정표현 시트가 됨
+            if st.get("fx"):
+                from . import emote as EM
+                s9 = context.scene.fskr
+                uid9, sh9 = st.uid, sh.uid
+                st9 = EY._find(s9, uid9)
+                EM.register_sheet(s9, st9, next(x for x in st9.sheets
+                                                if x.uid == sh9))
+                EM._after_change(context, s9, EY._find(s9, uid9))
+        except Exception as e:
+            print("FSKR emote auto:", e)
         _redraw_ui(context)
         return {'FINISHED'}
 

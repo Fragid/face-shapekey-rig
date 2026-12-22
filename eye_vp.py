@@ -31,7 +31,8 @@ BOT = 0.070         # 레일 아래 끝 ~ 틀 아랫변 ('닫힘'·이름 자리
 _GRID_COLOR = (0.62, 0.80, 1.00)
 _SEL_COLOR = (1.00, 0.86, 0.10)
 _SEL_WIRE = 2.5
-VER = 3             # 3: 손잡이 이름에서 _L/_R 끝을 뺌 (X 미러에 걸림)
+VER = 4             # 4: 감정표현 격자를 키우고 레일 길이를 격자 높이에 맞춤
+HMAX = 0.40         # 레일(=감정표현 격자) 최대 높이
 GRID_WMAX = 0.36    # 감정표현 격자의 최대 폭
 GAPX = 0.03         # 깜빡임 칸과 감정표현 격자 사이
 RW = 0.11           # 감정표현 오른쪽 열의 슬라이더 길이
@@ -130,22 +131,23 @@ def emo_geo(s, wm=0.0):
             asp = (img.size[0] / cols) / (img.size[1] / rows)
     except Exception:
         pass
-    ch = H / rows                       # 격자 높이 = 깜빡임 레일 길이
-    cw = ch * asp                       # 칸 비율은 시트 그대로
-    if cols * cw > GRID_WMAX:           # 너무 넓으면 통째로 줄임
-        k = GRID_WMAX / (cols * cw)
-        cw, ch = cw * k, ch * k
     xg0 = DX + PADX + GAPX              # 격자 왼쪽 변
-    over = (xg0 + cols * cw + 0.06 + RW + 0.025 + DX + PADX) - wm
-    if wm and 0.0 < over < cols * cw * 0.35:   # 입 패널보다 조금 넓으면 격자를 줄임
-        k = (cols * cw - over) / (cols * cw)
+    # 격자는 낼 수 있는 폭을 다 쓴다 (입 패널 폭에 맞춤). 칸 비율은 시트 그대로
+    gw = GRID_WMAX
+    if wm:
+        gw = max(0.2, wm - (xg0 + 0.06 + RW + 0.025 + DX + PADX))
+    cw = gw / cols
+    ch = cw / max(0.05, asp)
+    if rows * ch > HMAX:                # 너무 높으면 통째로 줄임
+        k = HMAX / (rows * ch)
         cw, ch = cw * k, ch * k
+    hh = max(H, rows * ch)              # 깜빡임 레일 길이 = 격자 높이
     xr = xg0 + cols * cw + 0.06         # 오른쪽 열 레일 시작
     x1 = xr + RW + 0.025
     if wm and 0.0 <= wm - (x1 + DX + PADX) < 0.5:  # 입 패널과 오른쪽 변 맞춤
         x1 = wm - DX - PADX
         xr = x1 - RW - 0.025
-    return {"wm": wm, "est": est.uid, "cols": cols, "rows": rows, "cw": round(cw, 5),
+    return {"wm": wm, "H": round(hh, 5), "est": est.uid, "cols": cols, "rows": rows, "cw": round(cw, 5),
             "ch": round(ch, 5), "xg0": round(xg0, 5), "xr": round(xr, 5),
             "cells": list(gd["cells"]), "img": gd["image"],
             "x1": round(x1, 5)}
@@ -165,6 +167,8 @@ def _frame_widget(coll, uid, g):
         line((x1, y0), (x1, y1))
         line((x1, y1), (x0, y1))
         line((x0, y1), (x0, y0))
+    H = g["H"] if g else globals()["H"]      # 이 패널의 레일 길이
+    EMO_Y = emo_y(H)
     x0 = -DX - PADX
     x1 = g["x1"] if g else DX + PADX
     rect(x0, -H - BOT, x1, TOP)
@@ -203,7 +207,9 @@ def _frame_widget(coll, uid, g):
     return _mesh_obj(coll, "WGT_FP_eyp_%s_v%d_%s" % (uid, VER, sig), v, e)
 
 
-EMO_Y = {"tg": -0.022, "sz": -0.078, "ps": -0.155}
+def emo_y(hh):
+    """오른쪽 열(표시 · 크기 · 위치)의 높이: 레일 길이에 맞춰 고르게."""
+    return {"tg": -0.022, "sz": -0.39 * hh, "ps": -hh + EPAD + 0.005}
 
 
 def remove(context, rig, st):
@@ -276,9 +282,11 @@ def build(context, s, st):
     remove(context, rig, st)
     _to_object_mode(context, rig)
     _ensure_root(context, s, rig)
+    g = emo_geo(s, _mouth_w(s, st))   # 감정표현을 등록했을 때만 오른쪽 칸
+    H = g["H"] if g else globals()["H"]      # 이 패널의 레일 길이
+    EMO_Y = emo_y(H)
     origin = keep[0] if keep is not None else \
         _next_position(rig, H + TOP + BOT + 0.05)
-    g = emo_geo(s, _mouth_w(s, st))   # 감정표현을 등록했을 때만 오른쪽 칸
     est = EM.stack(s, g["est"]) if g else None
     els = EM.layers(est) if est is not None else {}
     mir0 = bool(getattr(rig.data, 'use_mirror_x', False))
@@ -303,10 +311,10 @@ def build(context, s, st):
         new(hname(st, sd), fname, x)
     if g:
         cx0, cz0 = g["xg0"] + g["cw"] / 2.0, -g["ch"] / 2.0
-        for cell in g["cells"]:        # 켜진 칸 표시 (칸 오른쪽 위 구석)
+        for cell in g["cells"]:        # 켜진 칸 표시 (칸 안쪽 초록 테두리)
             c9, r9 = cell % g["cols"], cell // g["cols"]
             new("%s_m%d" % (base, cell), fname,
-                g["xg0"] + (c9 + 0.82) * g["cw"], -(r9 + 0.2) * g["ch"])
+                g["xg0"] + (c9 + 0.5) * g["cw"], -(r9 + 0.5) * g["ch"])
         new(base + "_emc_sel", fname, cx0, cz0)
         new(base + "_emc", fname, cx0, cz0)
         new(base + "_emt_sel", fname, g["xr"], EMO_Y["tg"])
@@ -397,10 +405,10 @@ def build(context, s, st):
         # 켜진 칸 표시: 그 감정표현의 '보이기' 값이 1일 때만 보임
         for cell in g["cells"]:
             mb = pbs["%s_m%d" % (base, cell)]
-            r9 = min(cw, ch) * 0.26
-            _bone_setup(rig, mb, _ring_widget(coll, 12), (r9, r9, 1.0))
+            # 손잡이처럼 보이지 않게: 고리가 아니라 칸 안쪽을 두르는 테두리
+            _bone_setup(rig, mb, _sel_widget(coll), (cw * 0.84, ch * 0.84, 1.0))
             if hasattr(mb, "custom_shape_wire_width"):
-                mb.custom_shape_wire_width = 3.0
+                mb.custom_shape_wire_width = 2.5
             set_vcol(mb, _ON_COLOR)
             mb.scale = (0.0, 0.0, 0.0)      # 파츠가 생기면 드라이버가 켬
             rig.data.bones[mb.name].hide_select = True
@@ -545,6 +553,7 @@ def _sync_one(scene, s, rig, st, from_frame):
     if not m:
         return
     last = _LAST.setdefault(st.uid, {})
+    H = float(m.get("H") or globals()["H"])     # 이 패널의 레일 길이
     for sd, _x, _nm in ORDER:
         hb = rig.pose.bones.get(hname(st, sd))
         if hb is None:
@@ -767,6 +776,7 @@ def gz_elements(s, rig):
     for st in s.eyes:
         if not exists(rig, st) or not BK.ready(s, st):
             continue
+        H = float((_meta(rig, st) or {}).get("H") or globals()["H"])
         for sd, x0, _nm in ORDER:
             hn = hname(st, sd)
             if hn in rig.pose.bones:
@@ -799,11 +809,16 @@ class FSKR_OT_eye_vp(bpy.types.Operator):
             remove(context, s.rig, st)
             _redraw_ui(context)
             return {'FINISHED'}
+        m0 = _meta(s.rig, st) or {}
         fresh = not exists(s.rig, st)
         err = build(context, s, st)
         if err:
             self.report({'WARNING'}, err)
             return {'CANCELLED'}
+        m1 = _meta(s.rig, st) or {}
+        if m0.get("H") != m1.get("H") or \
+                (m0.get("emo") or {}).get("x1") != (m1.get("emo") or {}).get("x1"):
+            fresh = True   # 크기가 달라졌으면 자리도 다시 잡음
         if fresh:          # 새로 만들었으면 다른 컨트롤러와 겹치지 않게 자리 잡기
             try:
                 from .layer_vp import layout

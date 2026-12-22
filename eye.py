@@ -2265,6 +2265,11 @@ class FSKR_EyeLayer(bpy.types.PropertyGroup):
         name="깜빡임에 포함", default=False, update=_rebuild_cb,
         description="눈 깜빡임 슬라이더를 올리면 이 파츠가 기준선 쪽으로 세로로 "
                     "눌려 감깁니다 (자식 파츠는 같이 감김)")
+    blink_move: bpy.props.BoolProperty(
+        name="눌리지 않고 내려오기만 (속눈썹)", default=False,
+        update=_rebuild_cb,
+        description="눈을 감을 때 이 파츠는 세로로 눌리지 않고, 모양 그대로 기준선 "
+                    "쪽으로 움직이기만 합니다 (속눈썹). 자식 파츠도 같이 움직입니다")
     look: bpy.props.BoolProperty(
         name="시선 따라 이동", default=False, update=_rebuild_cb,
         description="시선 패드를 움직이면 이 레이어가 따라 움직입니다 "
@@ -4261,6 +4266,36 @@ def blink_eff(lst, L):
         return False
 
 
+def blink_move_src(lst, L):
+    """이 파츠가 '눌리지 않고 움직이기만' 하는가: 그 기준이 되는 파츠(자기 또는
+    가장 가까운 부모) 또는 None."""
+    if getattr(L, "blink_move", False):
+        return L
+    try:
+        for A in layer_ancestors(lst, L):
+            if getattr(A, "blink_move", False):
+                return A
+            if getattr(A, "blink", False):
+                return None
+    except Exception:
+        pass
+    return None
+
+
+def blink_anchor_v(s, lst, A):
+    """파츠 그림(불투명 영역)의 가운데 높이 (캔버스 V)."""
+    try:
+        bb = cell_bbox(s, lst, A)
+    except Exception:
+        bb = None
+    u0, u1, v0, v1 = bb if bb else (0.0, 1.0, 0.0, 1.0)
+    try:
+        W = layer_world_aff(s, lst, A)
+        return float(aff_apply(W, (u0 + u1) / 2.0, (v0 + v1) / 2.0)[1])
+    except Exception:
+        return float(lst.blink_base)
+
+
 def blink_mats(st):
     out = []
     for sfx in ("", _OVER_SUFFIX, _PLATE_SUFFIX):
@@ -4471,7 +4506,7 @@ def _eye_mat(s, st, over=False, plate=False):
         bby.name = bby.label = "BLK_base"
         bby.outputs[0].default_value = lst.blink_base
         b1m = math('SUBTRACT', 1.0, bmn.outputs[0], -2350, -300)
-        binv, bloc = {}, {}
+        binv, bloc, bk = {}, {}, {}
         for i9, sd in enumerate(("L", "R")):
             cv9 = node('ShaderNodeValue', -2500, -520 - 220 * i9)
             cv9.name = cv9.label = "BLK_c_" + sd
@@ -4488,6 +4523,7 @@ def _eye_mat(s, st, over=False, plate=False):
                       math('MULTIPLY', cv9.outputs[0], b1m,
                            -2350, -520 - 220 * i9),
                       -2250, -520 - 220 * i9)
+            bk[sd] = k9
             binv[sd] = math('DIVIDE', 1.0, k9, -2150, -520 - 220 * i9)
             bloc[sd] = math('MULTIPLY', bby.outputs[0],
                             math('SUBTRACT', 1.0, binv[sd],
@@ -4507,6 +4543,26 @@ def _eye_mat(s, st, over=False, plate=False):
         lo9 = 'L' if hi9 == 'R' else 'R'
         bdi = math('SUBTRACT', binv[hi9], binv[lo9], -1850, -520)
         bdl = math('SUBTRACT', bloc[hi9], bloc[lo9], -1850, -620)
+        bdk = math('SUBTRACT', bk[hi9], bk[lo9], -1850, -720)
+
+        def blk_mv(uv, x9, y9, vc):
+            """눌리지 않고 움직이기만 (속눈썹): 그림 가운데(vc)가 눌린 눈의 같은
+            높이를 따라가도록 통째로 옮김.  v' = v + (vc - base)·(1 - k)"""
+            sp9 = node('ShaderNodeSeparateXYZ', x9, y9)
+            link(uv, sp9.inputs[0])
+            sel = math('GREATER_THAN', sp9.outputs[0], 0.5, x9 + 30, y9 + 60)
+            kk = math('ADD', math('MULTIPLY', sel, bdk, x9 + 60, y9 + 60),
+                      bk[lo9], x9 + 90, y9 + 60)
+            dv = math('MULTIPLY',
+                      math('SUBTRACT', float(vc), bby.outputs[0],
+                           x9 + 60, y9 + 20),
+                      math('SUBTRACT', 1.0, kk, x9 + 90, y9 + 20),
+                      x9 + 120, y9 + 20)
+            vy = math('ADD', sp9.outputs[1], dv, x9 + 150, y9 + 40)
+            cb9 = node('ShaderNodeCombineXYZ', x9 + 180, y9)
+            link(sp9.outputs[0], cb9.inputs[0])
+            link(vy, cb9.inputs[1])
+            return cb9.outputs[0]
 
         def blk_uv(uv, x9, y9):
             sp9 = node('ShaderNodeSeparateXYZ', x9, y9)
@@ -4779,7 +4835,12 @@ def _eye_mat(s, st, over=False, plate=False):
             luv = vadd(base_uv, vscale(plx, -dep, -1950, y + 100),
                        -1900, y + 100)
         if blk_uv is not None and blink_eff(lst, L):
-            luv = blk_uv(luv, -2150, y + 220)
+            mv9 = blink_move_src(lst, L)
+            if mv9 is not None:     # 속눈썹: 눌리지 않고 움직이기만
+                luv = blk_mv(luv, -2150, y + 220,
+                             blink_anchor_v(s, lst, mv9))
+            else:
+                luv = blk_uv(luv, -2150, y + 220)
         srcs = [luv]
         if sym_built(L):  # 대칭: 데칼 가운데 기준 반대쪽에 하나 더 (그림도 반전)
             sm = node('ShaderNodeMapping', -1900, y - 260,

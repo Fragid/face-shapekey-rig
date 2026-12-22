@@ -142,6 +142,8 @@ class FSKR_OT_blink_setup(bpy.types.Operator):
                     cand = candidates(st)
                     for L in cand:
                         L.blink = True
+                    for L in lashes(st):     # 속눈썹은 눌리지 않고 움직이기만
+                        L.blink_move = True
                     if cand:        # 기준 높이: 눈 마커 높이
                         try:
                             st.blink_base = max(0.0, min(1.0, EY.marker_uv(
@@ -158,6 +160,47 @@ class FSKR_OT_blink_setup(bpy.types.Operator):
         if not self.off and not any(L.blink for L in st.layers):
             self.report({'WARNING'},
                         _tr("눈 파츠를 찾지 못했습니다. 아래에서 직접 고르세요"))
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+def lashes(st):
+    """이름으로 보아 속눈썹인, 깜빡임에 들어 있는 파츠."""
+    out = []
+    for L in st.layers:
+        n = L.name.lower()
+        if ("lash" in n or "속눈썹" in n or "まつげ" in n or "睫" in n) \
+                and EY.blink_eff(st, L):
+            out.append(L)
+    return out
+
+
+class FSKR_OT_blink_lash(bpy.types.Operator):
+    bl_idname = "fskr.blink_lash"
+    bl_label = "속눈썹 자동으로 고르기"
+    bl_description = ("이름에 lash · 속눈썹이 들어간 파츠를 '눌리지 않고 "
+                      "내려오기만'으로 한 번에 바꿉니다")
+    bl_options = {'REGISTER', 'UNDO'}
+    uid: bpy.props.StringProperty(options={'SKIP_SAVE'})
+
+    def execute(self, context):
+        s = context.scene.fskr
+        st = stack_of(s, self.uid)
+        if st is None:
+            return {'CANCELLED'}
+        ls = lashes(st)
+        if not ls:
+            self.report({'WARNING'}, _tr("이름에 lash · 속눈썹이 들어간 파츠가 "
+                                         "없습니다. 아래에서 직접 고르세요"))
+            return {'CANCELLED'}
+        EY._MUTE_REBUILD["on"] = True
+        try:
+            for L in ls:
+                L.blink_move = True
+        finally:
+            EY._MUTE_REBUILD["on"] = False
+        if st.built:
+            EY.eye_build(s, st)
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -243,13 +286,49 @@ def draw(lay, s, st):
         rw = fl.row(align=True)
         rw.enabled = not inh
         rw.prop(L, "blink", text=L.name + (" ↳" if inh else ""), toggle=True)
+    # 속눈썹: 눌리지 않고 내려오기만
+    col.separator(factor=0.6)
+    col.label(text=_tr("눌리지 않고 내려오기만 하는 파츠 (속눈썹)"))
+    g = col.column(align=True)
+    g.active = False
+    g.scale_y = 0.85
+    g.label(text=_tr("나머지는 세로로 눌리고, 이 파츠는 모양 그대로 따라 내려옵니다"))
+    inb = [L for L in st.layers if L.kind != 'MOUTH' and EY.blink_eff(st, L)]
+    if not any(L.blink_move for L in inb) and lashes(st):
+        w = col.row(align=True)
+        w.alert = True
+        w.operator("fskr.blink_lash", icon='SHADERFX').uid = st.uid
+    fl = col.grid_flow(columns=2, even_columns=True, align=True)
+    for L in inb:
+        src = EY.blink_move_src(st, L)
+        inh = src is not None and src.lid != L.lid
+        rw = fl.row(align=True)
+        rw.enabled = not inh
+        rw.prop(L, "blink_move", text=L.name + (" ↳" if inh else ""),
+                toggle=True)
+    g = col.column(align=True)
+    g.active = False
+    g.scale_y = 0.8
+    g.label(text=_tr("하나 누를 때마다 다시 만드느라 잠깐 멈춥니다"))
 
 
-classes = (FSKR_OT_blink_setup, FSKR_OT_blink_key)
+classes = (FSKR_OT_blink_setup, FSKR_OT_blink_lash, FSKR_OT_blink_key)
 
 _T = (
     ("눈 깜빡임", "Blink", "まばたき"),
     ("눈 깜빡임 켜기", "Enable blink", "まばたきを有効にする"),
+    ("속눈썹 자동으로 고르기", "Pick eyelashes automatically", "まつげを自動で選ぶ"),
+    ("눌리지 않고 내려오기만 하는 파츠 (속눈썹)",
+     "Parts that move without squashing (eyelashes)",
+     "つぶれずに動くだけのパーツ（まつげ）"),
+    ("나머지는 세로로 눌리고, 이 파츠는 모양 그대로 따라 내려옵니다",
+     "Other parts squash vertically; these keep their shape and follow",
+     "他は縦につぶれ、これらは形のまま付いて動きます"),
+    ("하나 누를 때마다 다시 만드느라 잠깐 멈춥니다",
+     "Each toggle rebuilds the material (short pause)",
+     "切り替えるたびに作り直すため少し止まります"),
+    ("이름에 lash · 속눈썹이 들어간 파츠가 없습니다. 아래에서 직접 고르세요",
+     "No part named lash/eyelash. Pick below", "lash という名前のパーツがありません"),
     ("기준 높이 쪽으로 눈을 세로로 눌러 감습니다",
      "Closes the eyes by squashing them vertically toward a baseline",
      "基準の高さに向かって目を縦に潰して閉じます"),

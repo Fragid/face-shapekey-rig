@@ -136,12 +136,36 @@ def auto_sync(context, s, est, sh):
     """감정표현으로 등록해 둔 시트의 칸 나눔(열·행)이 바뀌었으면 그대로 다시
     등록한다. 사용자가 '다시 등록'을 따로 누르지 않아도 되게."""
     n, diff = sheet_state(est, sh)
+    uid = est.uid
+    seen = list(est.get("emo_seen", []))
+    newest = est.sheets[-1] if len(est.sheets) else None
+    fresh = (newest is not None and newest.uid == sh.uid
+             and sh.uid not in seen and not n)
+    est["emo_seen"] = [x.uid for x in est.sheets]
+    if fresh:       # 새로 불러온 시트: 따로 누르지 않아도 감정표현 시트로 씀
+        register_sheet(s, est, sh)
+        _after_change(context, s, stack(s, uid))
+        return True
     if not n or not diff:
         return False
-    uid = est.uid
     register_sheet(s, est, sh)
     _after_change(context, s, stack(s, uid))
     return True
+
+
+def auto_request(est):
+    """패널을 그릴 때: 칸 나눔이 바뀐 시트나 새로 불러온 시트가 있으면 잠시 뒤
+    알아서 등록되게 예약 (준비 탭 · 눈 탭 어디서 그려도)."""
+    try:
+        from .face_ui import _sheet_request
+        seen = list(est.get("emo_seen", []))
+        for i, sh in enumerate(est.sheets):
+            n, diff = sheet_state(est, sh)
+            if (n and diff) or (i == len(est.sheets) - 1 and not n
+                                and sh.uid not in seen):
+                _sheet_request(est, sh)
+    except Exception:
+        pass
 
 
 def sheet_state(est, sh):
@@ -419,6 +443,7 @@ def register_sheet(s, est, sh):
                                 and int(L.get("emo_cell", -1)) in cs))
     _WANT.pop(est.uid, None)
     est["emo_sheet"] = sh.uid
+    est["emo_seen"] = [x.uid for x in est.sheets]
     est["emo_image"] = sh.image
     est["emo_cols"], est["emo_rows"] = cols, rows
     est["emo_cells"] = cs
@@ -690,6 +715,7 @@ def draw(lay, s):
         col.operator("fskr.fx_canvas", text=_tr("감정표현 Plane 만들기"),
                      icon='ADD')
         return
+    auto_request(est)
     ls = layers(est)
     gd = grid(est)
     if not gd:
@@ -775,12 +801,6 @@ def draw(lay, s):
 def draw_sheet_row(b, s, est, sh):
     """준비 탭: 시트 한 장의 감정표현 등록 줄."""
     n, diff = sheet_state(est, sh)
-    if n and diff:          # 열·행이 바뀜: 잠시 뒤 알아서 다시 등록
-        try:
-            from .face_ui import _sheet_request
-            _sheet_request(est, sh)
-        except Exception:
-            pass
     r = b.row(align=True)
     r.scale_y = 1.2
     if not n:
@@ -808,7 +828,8 @@ def draw_prepare(lay, s):
         col.operator("fskr.fx_canvas", text=_tr("감정표현 Plane 만들기"),
                      icon='ADD')
         return
-    _guide(col, [_tr("시트를 불러와 열·행을 맞춘 뒤 '감정표현 등록'을 누르세요"),
+    auto_request(est)
+    _guide(col, [_tr("시트를 불러와 열·행을 맞추면 그대로 감정표현 격자가 됩니다"),
                  _tr("그림이 있는 칸마다 감정표현이 하나씩 생깁니다 (번호 = 아래 번호)")])
     r = col.row()
     r.scale_y = 1.3
@@ -856,9 +877,9 @@ _T = (
     ("준비 → ③ 스프라이트 시트 → 감정표현 시트",
      "Prepare → ③ Sprite sheets → Emote sheet",
      "準備 → ③ スプライトシート → 感情表現シート"),
-    ("시트를 불러와 열·행을 맞춘 뒤 '감정표현 등록'을 누르세요",
-     "Load the sheet, set columns/rows, then press 'Register emotes'",
-     "シートを読み込み、列・行を合わせてから登録を押してください"),
+    ("시트를 불러와 열·행을 맞추면 그대로 감정표현 격자가 됩니다",
+     "Load the sheet and set columns/rows; the emote grid follows",
+     "シートを読み込み列・行を合わせると、そのまま感情表現のグリッドになります"),
     ("그림이 있는 칸마다 감정표현이 하나씩 생깁니다 (번호 = 아래 번호)",
      "Each non-empty cell becomes one emote (number = the number below)",
      "絵があるマスごとに感情表現ができます（番号 = 下の番号）"),
