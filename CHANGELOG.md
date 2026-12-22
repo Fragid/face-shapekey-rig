@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.309
+
+### Changed
+- Emotes are now three slots on the emote plane; each slot shows any cell of the emote sheet (cell number is a keyable rig value). Click a cell in the viewport grid to switch it on (takes a free slot), click it again to switch it off. No separate "pick" step.
+- Each slot has its own colour (cell border, position pad handle, size slider handle) and its own size and position.
+- Only three emote parts exist regardless of the sheet's cell count.
+
+### Fixed
+- The emote grid stayed 4×4 when the plane held the same artwork as the face sheet in a different file (PSD vs PNG). The same artwork is now recognised by comparing pixels; the plane then uses the face sheet's image and grid.
+
 ## v1.0.308
 
 ### Fixed

@@ -31,7 +31,8 @@ BOT = 0.070         # 레일 아래 끝 ~ 틀 아랫변 ('닫힘'·이름 자리
 _GRID_COLOR = (0.62, 0.80, 1.00)
 _SEL_COLOR = (1.00, 0.86, 0.10)
 _SEL_WIRE = 2.5
-VER = 5             # 5: 표시 토글을 없애고 칸을 눌러 켜고 끔 (격자 기즈모)
+VER = 6             # 6: 감정표현 슬롯 3개 (칸을 눌러 켜고 끔, 슬롯마다 크기·위치)
+RWS = 0.085         # 슬롯의 크기 슬라이더 길이
 HMAX = 0.40         # 레일(=감정표현 격자) 최대 높이
 GRID_WMAX = 0.36    # 감정표현 격자의 최대 폭
 GAPX = 0.03         # 깜빡임 칸과 감정표현 격자 사이
@@ -132,25 +133,36 @@ def emo_geo(s, wm=0.0):
     except Exception:
         pass
     xg0 = DX + PADX + GAPX              # 격자 왼쪽 변
-    # 격자는 낼 수 있는 폭을 다 쓴다 (입 패널 폭에 맞춤). 칸 비율은 시트 그대로
-    gw = GRID_WMAX
+    # 오른쪽 열: 슬롯마다 [위치 패드] [크기 슬라이더]
+    ep0, gap_r, gap_m, mar = 0.035, 0.045, 0.022, 0.025
+    right = gap_r + 2 * ep0 + gap_m + RWS + mar
+    gw = GRID_WMAX          # 격자는 남는 폭을 다 씀 (입 패널 폭에 맞춤)
     if wm:
-        gw = max(0.2, wm - (xg0 + 0.06 + RW + 0.025 + DX + PADX))
+        gw = max(0.2, wm - (xg0 + right + DX + PADX))
     cw = gw / cols
-    ch = cw / max(0.05, asp)
+    ch = cw / max(0.05, asp)            # 칸 비율은 시트 그대로
     if rows * ch > HMAX:                # 너무 높으면 통째로 줄임
         k = HMAX / (rows * ch)
         cw, ch = cw * k, ch * k
     hh = max(H, rows * ch)              # 깜빡임 레일 길이 = 격자 높이
-    xr = xg0 + cols * cw + 0.06         # 오른쪽 열 레일 시작
-    x1 = xr + RW + 0.025
+    blk = hh / EM.SLOTS                 # 슬롯 한 줄의 높이
+    ep = min(ep0, blk * 0.40)           # 위치 패드 반지름
+    xr = xg0 + cols * cw + gap_r        # 위치 패드 왼쪽 변
+    x1 = xr + 2 * ep + gap_m + RWS + mar
     if wm and 0.0 <= wm - (x1 + DX + PADX) < 0.5:  # 입 패널과 오른쪽 변 맞춤
         x1 = wm - DX - PADX
-        xr = x1 - RW - 0.025
-    return {"wm": wm, "H": round(hh, 5), "est": est.uid, "cols": cols, "rows": rows, "cw": round(cw, 5),
-            "ch": round(ch, 5), "xg0": round(xg0, 5), "xr": round(xr, 5),
-            "cells": list(gd["cells"]), "img": gd["image"],
+        xr = x1 - mar - RWS - gap_m - 2 * ep
+    return {"wm": wm, "H": round(hh, 5), "est": est.uid, "cols": cols,
+            "rows": rows, "cw": round(cw, 5), "ch": round(ch, 5),
+            "xg0": round(xg0, 5), "xr": round(xr, 5), "ep": round(ep, 5),
+            "xs": round(xr + 2 * ep + gap_m, 5), "blk": round(blk, 5),
+            "n": EM.SLOTS, "cells": list(gd["cells"]), "img": gd["image"],
             "x1": round(x1, 5)}
+
+
+def slot_y(g, k):
+    """슬롯 k 줄의 가운데 높이 (틀 좌표)."""
+    return -(k + 0.5) * g["blk"]
 
 
 def _frame_widget(coll, uid, g):
@@ -168,7 +180,6 @@ def _frame_widget(coll, uid, g):
         line((x1, y1), (x0, y1))
         line((x0, y1), (x0, y0))
     H = g["H"] if g else globals()["H"]      # 이 패널의 레일 길이
-    EMO_Y = emo_y(H)
     x0 = -DX - PADX
     x1 = g["x1"] if g else DX + PADX
     rect(x0, -H - BOT, x1, TOP)
@@ -193,15 +204,16 @@ def _frame_widget(coll, uid, g):
                 m = 0.3
                 line((cx - cw * m, cy - ch * m), (cx + cw * m, cy + ch * m))
                 line((cx - cw * m, cy + ch * m), (cx + cw * m, cy - ch * m))
-        xr = g["xr"]
-        for y, w in ((EMO_Y["sz"], RW),):
-            line((xr, y), (xr + w, y))
+        for k in range(g["n"]):
+            y = slot_y(g, k)
+            px, ep = g["xr"] + g["ep"], g["ep"]
+            rect(px - ep, y - ep, px + ep, y + ep)
+            line((px - 0.006, y), (px + 0.006, y))
+            line((px, y - 0.006), (px, y + 0.006))
+            xs = g["xs"]
+            line((xs, y), (xs + RWS, y))
             for t in (0.0, 0.5, 1.0):
-                line((xr + w * t, y - 0.009), (xr + w * t, y + 0.009))
-        px, py = xr + RW / 2.0, EMO_Y["ps"]
-        rect(px - EPAD, py - EPAD, px + EPAD, py + EPAD)
-        line((px - 0.008, py), (px + 0.008, py))
-        line((px, py - 0.008), (px, py + 0.008))
+                line((xs + RWS * t, y - 0.008), (xs + RWS * t, y + 0.008))
     sig = "%d" % (abs(hash(json.dumps(g, sort_keys=True))) % 10**8) if g \
         else "0"
     return _mesh_obj(coll, "WGT_FP_eyp_%s_v%d_%s" % (uid, VER, sig), v, e)
@@ -261,6 +273,7 @@ def build(context, s, st):
     from .layer_vp import _cur_col, set_vcol
     from mathutils import Matrix
     from . import emote as EM
+    from . import eye as EY
     rig = s.rig
     if rig is None:
         return _tr("리그를 먼저 지정하세요")
@@ -284,11 +297,10 @@ def build(context, s, st):
     _ensure_root(context, s, rig)
     g = emo_geo(s, _mouth_w(s, st))   # 감정표현을 등록했을 때만 오른쪽 칸
     H = g["H"] if g else globals()["H"]      # 이 패널의 레일 길이
-    EMO_Y = emo_y(H)
     origin = keep[0] if keep is not None else \
         _next_position(rig, H + TOP + BOT + 0.05)
     est = EM.stack(s, g["est"]) if g else None
-    els = EM.layers(est) if est is not None else {}
+    esl = EM.slots(est) if est is not None else []
     mir0 = bool(getattr(rig.data, 'use_mirror_x', False))
     try:
         rig.data.use_mirror_x = False       # 본 자리가 거울로 옮겨지지 않게
@@ -310,15 +322,12 @@ def build(context, s, st):
         new(hname(st, sd) + "_sel", fname, x)
         new(hname(st, sd), fname, x)
     if g:
-        cx0, cz0 = g["xg0"] + g["cw"] / 2.0, -g["ch"] / 2.0
-        for cell in g["cells"]:        # 켜진 칸 표시 (칸 안쪽 초록 테두리)
-            c9, r9 = cell % g["cols"], cell // g["cols"]
-            new("%s_m%d" % (base, cell), fname,
-                g["xg0"] + (c9 + 0.5) * g["cw"], -(r9 + 0.5) * g["ch"])
-        new(base + "_emc_sel", fname, cx0, cz0)
-        new(base + "_emc", fname, cx0, cz0)
-        new(base + "_ems", fname, g["xr"], EMO_Y["sz"])
-        new(base + "_emp", fname, g["xr"] + RW / 2.0, EMO_Y["ps"])
+        for k in range(g["n"]):
+            y9 = slot_y(g, k)
+            new("%s_k%d" % (base, k), fname,        # 켜진 칸 테두리 (슬롯 색)
+                g["xg0"] + g["cw"] / 2.0, -g["ch"] / 2.0)
+            new("%s_z%d" % (base, k), fname, g["xs"], y9)        # 크기
+            new("%s_p%d" % (base, k), fname, g["xr"] + g["ep"], y9)  # 위치
     bpy.ops.object.mode_set(mode='OBJECT')
     try:
         rig.data.use_mirror_x = mir0
@@ -361,52 +370,45 @@ def build(context, s, st):
         _hide_bone(rig, hn + "_sel")
     if g:
         cw, ch = g["cw"], g["ch"]
-        hcol = keep[4] if keep else _SEL_COLOR
-
-        def handle(nm, shape, scale, xr9, yr9, sel=None):
-            hb9 = pbs[nm]
-            _bone_setup(rig, hb9, shape, scale)
-            if hasattr(hb9, "custom_shape_wire_width"):
-                hb9.custom_shape_wire_width = _SEL_WIRE
-            hb9.location = (0.0, 0.0, 0.0)
-            _limit(hb9, xr9, yr9)
-            kids = []
-            if sel is not None:
-                sb9 = pbs[nm + "_sel"]
-                _bone_setup(rig, sb9, _none_widget(coll), (1.0, 1.0, 1.0))
-                hb9.custom_shape_transform = sb9
-                _drv(rig, 'pose.bones["%s"].location' % (nm + "_sel"), sel,
-                     {"x": (rig, 'pose.bones["%s"].location[0]' % nm),
-                      "y": (rig, 'pose.bones["%s"].location[1]' % nm)})
-                _hide_bone(rig, nm + "_sel")
-                kids = [nm + "_sel"]
-            set_vcol(hb9, hcol, kids)
-            if tv is not None:
-                for n9 in [nm] + kids:
-                    _drv(rig, 'pose.bones["%s"].scale' % n9,
+        for k in range(g["n"]):
+            col9 = EM.SLOT_COLORS[k % len(EM.SLOT_COLORS)]
+            for sfx, xr9, yr9 in (("_z%d" % k, (0.0, RWS), (0.0, 0.0)),
+                                  ("_p%d" % k, (-g["ep"], g["ep"]),
+                                   (-g["ep"], g["ep"]))):
+                hb9 = pbs[base + sfx]
+                _bone_setup(rig, hb9, _ring_widget(coll), (0.02, 0.02, 1.0))
+                if hasattr(hb9, "custom_shape_wire_width"):
+                    hb9.custom_shape_wire_width = _SEL_WIRE
+                hb9.location = (0.0, 0.0, 0.0)
+                _limit(hb9, xr9, yr9)
+                set_vcol(hb9, col9)
+                if tv is not None:
+                    _drv(rig, 'pose.bones["%s"].scale' % hb9.name,
                          "t<%s" % (TGL / 2), tv)
-            rig.data.bones[nm].hide_select = arr
-        # 고르는 칸 (격자 위의 노란 테두리): 칸 가운데에 딱 붙음
-        handle(base + "_emc", _sel_widget(coll), (cw, ch, 1.0),
-               (0.0, (g["cols"] - 1) * cw), (-(g["rows"] - 1) * ch, 0.0),
-               ["min(max(floor(x/%r+0.5),0),%d)*%r" % (cw, g["cols"] - 1, cw),
-                "-min(max(floor(-y/%r+0.5),0),%d)*%r"
-                % (ch, g["rows"] - 1, ch), "0.0"])
-        handle(base + "_ems", _ring_widget(coll), (0.022, 0.022, 1.0),
-               (0.0, RW), (0.0, 0.0))
-        handle(base + "_emp", _ring_widget(coll), (0.022, 0.022, 1.0),
-               (-EPAD, EPAD), (-EPAD, EPAD))
-        # 켜진 칸 표시: 그 감정표현의 '보이기' 값이 1일 때만 보임
-        for cell in g["cells"]:
-            mb = pbs["%s_m%d" % (base, cell)]
-            # 손잡이처럼 보이지 않게: 고리가 아니라 칸 안쪽을 두르는 테두리
-            _bone_setup(rig, mb, _sel_widget(coll), (cw * 0.84, ch * 0.84, 1.0))
+                rig.data.bones[hb9.name].hide_select = arr
+            # 켜진 칸 테두리: 슬롯의 칸 번호를 따라 그 칸으로 가고, 꺼지면 안 보임
+            mb = pbs["%s_k%d" % (base, k)]
+            _bone_setup(rig, mb, _sel_widget(coll), (cw * 0.9, ch * 0.9, 1.0))
             if hasattr(mb, "custom_shape_wire_width"):
-                mb.custom_shape_wire_width = 2.5
-            set_vcol(mb, _ON_COLOR)
-            mb.scale = (0.0, 0.0, 0.0)      # 파츠가 생기면 드라이버가 켬
+                mb.custom_shape_wire_width = 3.5
+            set_vcol(mb, col9)
             rig.data.bones[mb.name].hide_select = True
-        _markers(rig, st, est, g["cells"])
+            L9 = esl[k] if k < len(esl) else None
+            if L9 is None:
+                mb.scale = (0.0, 0.0, 0.0)
+                continue
+            vv = {"c": (rig, '["%s"]' % EY._prop_cell(est, L9)),
+                  "v": (rig, '["%s"]' % EY._p_vis(est, L9))}
+            _drv(rig, 'pose.bones["%s"].location' % mb.name,
+                 ["(c-%d*floor(c/%d))*%r" % (g["cols"], g["cols"], cw),
+                  "-floor(c/%d)*%r" % (g["cols"], ch), "0.0"],
+                 {"c": vv["c"]})
+            ex9 = "v>0.5"
+            if tv is not None:
+                vv["t"] = tv["t"]
+                ex9 = "(v>0.5) and (t<%s)" % (TGL / 2)
+            _drv(rig, 'pose.bones["%s"].scale' % mb.name, ex9,
+                 {q: w for q, w in vv.items() if q != "c"})
     if keep is not None:
         fb.location = keep[1]
         fb.scale = keep[2]
@@ -439,14 +441,23 @@ def build(context, s, st):
                     at((g["xg0"] + Wg / 2.0, 0.022, 0.0)),
                     src=[("감정표현", True)])
         ob.data.align_x = 'CENTER'
-        for k9, tx9 in (("sz", "크기"), ("ps", "위치")):
-            ob = _label(context, rig, "%s_r%s" % (_lbl(st), k9), "", 0.0115,
-                        fname, at((g["xr"] - 0.05, EMO_Y[k9] - 0.005, 0.0)),
-                        src=[(tx9, True)])
-            ob.data.align_x = 'LEFT'
+        for tx9, x9 in (("위치", g["xr"] + g["ep"]),
+                        ("크기", g["xs"] + RWS / 2.0)):
+            ob = _label(context, rig, "%s_r%s" % (_lbl(st), tx9), "", 0.0115,
+                        fname, at((x9, 0.022, 0.0)), src=[(tx9, True)])
+            ob.data.align_x = 'CENTER'
+        for k in range(g["n"]):
+            ob = _label(context, rig, "%s_n%d" % (_lbl(st), k), "", 0.012,
+                        fname, at((g["xr"] - 0.02, slot_y(g, k) - 0.005, 0.0)),
+                        src=[("%d" % (k + 1), False)])
+            ob.data.align_x = 'CENTER'
+            try:
+                ob.color = tuple(EM.SLOT_COLORS[k]) + (1.0,)
+            except Exception:
+                pass
         ob = _label(context, rig, _lbl(st) + "_gh", "", 0.0095, fname,
                     at((g["xg0"] + Wg / 2.0, -Hg - 0.03, 0.0)),
-                    src=[("칸을 누르면 켜짐 · 고른 칸을 또 누르면 꺼짐", True)])
+                    src=[("칸을 누르면 켜짐 · 다시 누르면 꺼짐 · 3개까지", True)])
         ob.data.align_x = 'CENTER'
         # 시트 그림 (이미지 엠프티) + 등록 안 된 칸을 가리는 어두운 판
         img = bpy.data.images.get(g["img"])
@@ -576,140 +587,62 @@ def _sync_one(scene, s, rig, st, from_frame):
         print("FSKR emote vp sync:", e)
 
 
-def _markers(rig, st, est, cells):
-    """격자의 '켜짐' 점: 파츠가 만들어진 칸은 그 파츠의 보이기 값에 연결."""
-    from .atlas_vp import _drv
-    from . import emote as EM
-    base = _base(st)
-    els = EM.layers(est)
-    tgl = "FP_toggle" in rig.data.bones
-    ad = rig.animation_data
-    have = {fc.data_path for fc in ad.drivers} if ad is not None else set()
-    for cell in cells:
-        nm = "%s_m%d" % (base, cell)
-        L9 = els.get(cell)
-        if L9 is None or nm not in rig.pose.bones:
-            continue
-        path = 'pose.bones["%s"].scale' % nm
-        if path in have:
-            continue
-        vv = {"v": (rig, '["%s"]' % EM.p_vis(est, L9))}
-        ex9 = "v>0.5"
-        if tgl:
-            vv["t"] = (rig, 'pose.bones["FP_toggle"].location[0]')
-            ex9 = "(v>0.5) and (t<%s)" % (TGL / 2)
-        _drv(rig, path, ex9, vv)
-
-
 def markers_bind(s):
-    """새로 만들어진 감정표현 파츠를 격자의 '켜짐' 점에 연결."""
-    from . import emote as EM
-    rig = s.rig
-    if rig is None:
-        return
-    for st in s.eyes:
-        m = _meta(rig, st)
-        g = (m or {}).get("emo")
-        if not g:
-            continue
-        est = EM.stack(s, g["est"])
-        if est is not None:
-            _markers(rig, st, est, g["cells"])
+    """(1.0.308까지 쓰던 이름. 슬롯 방식에서는 할 일이 없음)"""
+    return
 
 
 def _sync_emote(s, rig, st, m, from_frame):
-    """감정표현 칸: 고르기 · 표시 · 크기 · 위치."""
+    """감정표현 슬롯: 크기 · 위치 손잡이 ↔ 값."""
     from . import emote as EM
     g = m.get("emo")
-    if not g:
+    if not g or "n" not in g:
         return
     est = EM.stack(s, g["est"])
-    ls = set(g["cells"]) if est is not None else set()
-    if not ls or not EM.grid(est):
+    if est is None or not EM.grid(est):
         return
     base = _base(st)
     pbs = rig.pose.bones
     last = _LAST.setdefault(st.uid, {})
     key = _autokey()
-    cw, ch, cols, rows = g["cw"], g["ch"], g["cols"], g["rows"]
-    hc = pbs.get(base + "_emc")
-    if hc is None:
-        return
-
-    def cell_of(b):
-        c = max(0, min(cols - 1, int(round(b.location[0] / cw))))
-        r = max(0, min(rows - 1, int(round(-b.location[1] / ch))))
-        return r * cols + c
-
-    def put(b, cell):
-        b.location[0] = (cell % cols) * cw
-        b.location[1] = -(cell // cols) * ch
-    pk = EM.pick(est)
-    hcell = cell_of(hc)
-    if from_frame or "ec" not in last or last.get("ep") != pk:
-        if hcell != pk:
-            put(hc, pk)
-            hcell = pk
-    elif last["ec"] != hcell:                 # 사용자가 다른 칸으로 옮김
-        if hcell in ls:
-            pk = hcell
-            est["emo_pick"] = int(pk)
-        else:                                 # 등록 안 된 칸: 되돌림
-            put(hc, pk)
-            hcell = pk
-    last["ec"], last["ep"] = hcell, pk
-    L = pk                  # 칸 번호 (파츠는 처음 켤 때 만들어짐)
-    if L not in ls:
-        return
-    made = L in EM.layers(est)
-    # 표시 (끔/켬)
-    ht = pbs.get(base + "_emt")
-    if ht is not None:
-        cur = 1 if EM.is_on(rig, est, L) else 0
-        raw = 1 if ht.location[0] > TGW / 2.0 else 0
-        prev = last.get("et")
-        if from_frame or prev is None or prev[0] != (pk, cur):
-            if raw != cur or abs(ht.location[0] - cur * TGW) > 1e-6:
-                ht.location[0] = cur * TGW
-                raw = cur
-        elif prev[1] != raw:
-            EM.set_on(rig, est, L, bool(raw), key)
-            cur = raw
-        last["et"] = ((pk, cur), raw)
-    # 크기
-    hs = pbs.get(base + "_ems")
-    if hs is not None:
-        cur = round(EM.size(rig, est, L), 5)
-        raw = round(max(0.0, min(1.0, hs.location[0] / RW)), 4)
-        prev = last.get("es")
-        if from_frame or prev is None or prev[0] != (pk, cur):
-            t = round(max(0.0, min(1.0, cur / EM.SIZE_MAX)), 4)
-            if raw != t:
-                hs.location[0] = t * RW
-                raw = t
-        elif prev[1] != raw:
-            EM.set_size(rig, est, L, max(0.01, raw * EM.SIZE_MAX), key)
-            cur = round(EM.size(rig, est, L), 5)
-        last["es"] = ((pk, cur), raw) if made else None   # 없으면 되돌림
-    # 위치
-    hp = pbs.get(base + "_emp")
-    if hp is not None:
-        px, py = EM.pos(rig, est, L)
-        cur = (round(px, 5), round(py, 5))
-        raw = (round(max(-1.0, min(1.0, hp.location[0] / EPAD)), 4),
-               round(max(-1.0, min(1.0, hp.location[1] / EPAD)), 4))
-        prev = last.get("epo")
-        if from_frame or prev is None or prev[0] != (pk, cur):
-            t = (round(max(-1.0, min(1.0, cur[0] / EM.POS_R)), 4),
-                 round(max(-1.0, min(1.0, cur[1] / EM.POS_R)), 4))
-            if raw != t:
-                hp.location[0], hp.location[1] = t[0] * EPAD, t[1] * EPAD
-                raw = t
-        elif prev[1] != raw:
-            EM.set_pos(rig, est, L, raw[0] * EM.POS_R, raw[1] * EM.POS_R, key)
-            px, py = EM.pos(rig, est, L)
+    sl = EM.slots(est)
+    for k in range(g["n"]):
+        if k >= len(sl) or sl[k] is None:
+            continue
+        hs = pbs.get("%s_z%d" % (base, k))
+        if hs is not None:
+            cur = round(EM.size(rig, est, k), 5)
+            raw = round(max(0.0, min(1.0, hs.location[0] / RWS)), 4)
+            prev = last.get(("z", k))
+            if from_frame or prev is None or prev[0] != cur:
+                t = round(max(0.0, min(1.0, cur / EM.SIZE_MAX)), 4)
+                if raw != t:
+                    hs.location[0] = t * RWS
+                    raw = t
+            elif prev[1] != raw:                  # 사용자가 손잡이를 옮김
+                EM.set_size(rig, est, k, max(0.01, raw * EM.SIZE_MAX), key)
+                cur = round(EM.size(rig, est, k), 5)
+            last[("z", k)] = (cur, raw)
+        hp = pbs.get("%s_p%d" % (base, k))
+        if hp is not None:
+            ep = g["ep"]
+            px, py = EM.pos(rig, est, k)
             cur = (round(px, 5), round(py, 5))
-        last["epo"] = ((pk, cur), raw) if made else None
+            raw = (round(max(-1.0, min(1.0, hp.location[0] / ep)), 4),
+                   round(max(-1.0, min(1.0, hp.location[1] / ep)), 4))
+            prev = last.get(("p", k))
+            if from_frame or prev is None or prev[0] != cur:
+                t = (round(max(-1.0, min(1.0, cur[0] / EM.POS_R)), 4),
+                     round(max(-1.0, min(1.0, cur[1] / EM.POS_R)), 4))
+                if raw != t:
+                    hp.location[0], hp.location[1] = t[0] * ep, t[1] * ep
+                    raw = t
+            elif prev[1] != raw:
+                EM.set_pos(rig, est, k, raw[0] * EM.POS_R,
+                           raw[1] * EM.POS_R, key)
+                px, py = EM.pos(rig, est, k)
+                cur = (round(px, 5), round(py, 5))
+            last[("p", k)] = (cur, raw)
 
 
 def _sync(scene, from_frame=False):
@@ -772,18 +705,20 @@ def gz_elements(s, rig):
         m9 = _meta(rig, st) or {}
         H = float(m9.get("H") or globals()["H"])
         g9 = m9.get("emo")
-        if g9:              # 감정표현: 크기 · 위치 손잡이
-            ey = emo_y(H)
+        if g9 and "n" in g9:    # 감정표현 슬롯: 크기 · 위치 손잡이
             b9 = _base(st)
-            for kind, sfx, ox, oy in (("esz", "_ems", g9["xr"], ey["sz"]),
-                                      ("eps", "_emp", g9["xr"] + RW / 2.0,
-                                       ey["ps"])):
-                if b9 + sfx in rig.pose.bones:
-                    out.append({"uid": st.uid, "kind": kind, "h": b9 + sfx,
-                                "f": b9 + "_frame", "ox": ox, "oy": oy,
-                                "vh": RW, "pm": EPAD, "est": g9["est"],
-                                "slots": {}, "props": {}, "prop": "",
-                                "snap": 0.0, "target": st.target})
+            for k in range(g9["n"]):
+                y9 = slot_y(g9, k)
+                for kind, nm, ox in (("esz", "%s_z%d" % (b9, k), g9["xs"]),
+                                     ("eps", "%s_p%d" % (b9, k),
+                                      g9["xr"] + g9["ep"])):
+                    if nm in rig.pose.bones:
+                        out.append({"uid": st.uid, "kind": kind, "h": nm,
+                                    "f": b9 + "_frame", "ox": ox, "oy": y9,
+                                    "vh": RWS, "pm": g9["ep"], "slot": k,
+                                    "est": g9["est"], "slots": {},
+                                    "props": {}, "prop": "", "snap": 0.0,
+                                    "target": st.target})
         for sd, x0, _nm in ORDER:
             hn = hname(st, sd)
             if hn in rig.pose.bones:
@@ -807,8 +742,24 @@ def cell_at(g, x, y):
     return r * g["cols"] + c
 
 
+_MSG = {"t": 0.0}
+
+
+def _msg_clear():
+    try:
+        import time
+        if time.time() - _MSG["t"] >= 2.4:
+            for w in bpy.context.window_manager.windows:
+                w.workspace.status_text_set(None)
+            return None
+    except Exception:
+        return None
+    return 0.5
+
+
 def cell_click(context, s, st, cell):
-    """칸을 누름: 꺼진 칸 → 켜고 고름 / 켜진 다른 칸 → 고름 / 고른 칸 → 끔."""
+    """칸을 누름: 켜져 있으면 끄고, 꺼져 있으면 빈 슬롯에 넣어 켠다 (3개까지).
+    → "on" / "off" / "full" / ""."""
     from . import emote as EM
     rig = s.rig
     m = _meta(rig, st) or {}
@@ -818,19 +769,17 @@ def cell_click(context, s, st, cell):
     est = EM.stack(s, g["est"])
     if est is None:
         return ""
-    uid = est.uid
-    key = _autokey()
-    on = EM.is_on(rig, est, cell)
-    pk = EM.pick(est)
-    if not on:
-        EM.set_on(rig, est, cell, True, key, now=True)
-        act = "on"
-    elif pk != cell:
-        act = "pick"
-    else:
-        EM.set_on(rig, est, cell, False, key)
-        act = "off"
-    EM.stack(s, uid)["emo_pick"] = int(cell)
+    act = EM.toggle(rig, est, cell, _autokey())
+    if act == "full":       # 슬롯이 다 참: 아래 상태 줄에 잠깐 알림
+        try:
+            import time
+            context.workspace.status_text_set(
+                _tr("동시에 %d개까지입니다. 하나를 먼저 끄세요") % EM.SLOTS)
+            _MSG["t"] = time.time()
+            if not bpy.app.timers.is_registered(_msg_clear):
+                bpy.app.timers.register(_msg_clear, first_interval=2.5)
+        except Exception:
+            pass
     try:
         _sync(context.scene, True)
     except Exception:
@@ -895,7 +844,7 @@ class FSKR_GT_emote_grid(bpy.types.Gizmo):
             if not g:
                 return
             cell = cell_at(g, self.hit.x, self.hit.y)
-            if cell_click(context, s, st, cell):
+            if cell_click(context, s, st, cell) in ("on", "off"):
                 try:
                     bpy.ops.ed.undo_push(message="Emote")
                 except Exception:
@@ -917,7 +866,7 @@ class FSKR_GGT_emote(bpy.types.GizmoGroup):
         out = []
         for st in s.eyes:
             m = _meta(rig, st)
-            if m and m.get("emo"):
+            if m and m.get("emo") and "n" in m["emo"]:
                 out.append((st, m["emo"]))
         return out
 
@@ -1084,9 +1033,9 @@ _T = (
     ("눈 · 감정표현", "Eyes · emotes", "目 · 感情表現"),
     ("표시", "Show", "表示"), ("크기", "Size", "サイズ"), ("위치", "Position", "位置"),
     ("끔", "Off", "オフ"), ("켬", "On", "オン"),
-    ("칸을 누르면 켜짐 · 고른 칸을 또 누르면 꺼짐",
-     "Click a cell to switch it on · click the picked cell again to switch off",
-     "マスをクリックでオン · 選択中のマスをもう一度クリックでオフ"),
+    ("칸을 누르면 켜짐 · 다시 누르면 꺼짐 · 3개까지",
+     "Click a cell to switch it on · click again to switch off · up to 3",
+     "マスをクリックでオン · もう一度でオフ · 3 個まで"),
     ("바뀐 내용이 있습니다: 갱신을 한 번 눌러 주세요",
      "Something changed: press Update once", "変更があります: 更新を一度押してください"),
     ("새 버전입니다: 갱신을 한 번 눌러 주세요", "New version: press Update once",

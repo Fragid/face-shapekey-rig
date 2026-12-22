@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""감정표현: 감정표현 시트의 칸을 하나씩 '감정표현 Plane' 위의 파츠로 올려 두고,
-칸마다 켜고 끈다 (여러 개 동시에). 칸마다 크기·위치가 따로다.
+"""감정표현: 감정표현 시트의 칸을 '감정표현 Plane' 위에 띄운다.
 
-* 시트의 그림 있는 칸마다 Plane 캔버스에 파츠 레이어를 하나 만든다
-  (L["emo"] = 1, L["emo_cell"] = 칸 번호). 처음에는 전부 꺼 둔다.
-* 켜기/끄기 = 그 파츠의 '보이기' 리그 값 (키 가능, Constant)
-* 크기·위치 = 그 파츠의 Size / Pos 리그 값 (키 가능)
-* 뷰포트 컨트롤러는 눈 패널(eye_vp)에 같이 들어간다. 감정표현을 등록한 뒤에만
-  보인다.
+1.0.309: 슬롯 방식. Plane에는 파츠가 딱 SLOTS(3)개만 있고, 각 슬롯이 시트의 어느
+칸이든 보여 준다 (칸 번호 = 키 가능한 리그 값). 칸을 누르면 빈 슬롯에 그 칸이
+들어가 켜지고, 켜진 칸을 다시 누르면 그 슬롯이 꺼진다. 크기·위치는 슬롯마다 따로.
+
+* 동시에 SLOTS개까지. 슬롯마다 색이 다르다 (격자의 테두리 · 크기/위치 손잡이).
+* 감정표현 시트는 한 장. 같은 그림의 얼굴 시트가 있으면 그 시트의 열·행을 따른다.
+* 뷰포트 컨트롤러는 눈 패널(eye_vp)에 같이 들어간다.
 """
 
 import bpy
@@ -15,6 +15,8 @@ import bpy
 from . import eye as EY
 from .core import _EN, _JA, _ZH, _redraw_ui, _tr
 
+SLOTS = 3           # 동시에 띄울 수 있는 감정표현 수
+SLOT_COLORS = ((1.00, 0.82, 0.12), (0.25, 0.85, 1.00), (1.00, 0.45, 0.75))
 SIZE_MAX = 0.6      # 크기 슬라이더 오른쪽 끝 (캔버스 폭 대비)
 POS_R = 0.5         # 위치 패드 끝 (캔버스 폭 대비 ±)
 
@@ -27,58 +29,47 @@ def stack(s, uid):
     return next((e for e in s.eyes if e.uid == uid), None)
 
 
-def layers(est):
-    """{칸 번호: 레이어} — 실제로 만들어진 감정표현 파츠 (한 번이라도 켠 칸)."""
-    out = {}
+def slots(est):
+    """[슬롯 0, 1, 2 …의 레이어] (없는 슬롯은 None)."""
+    out = [None] * SLOTS
     if est is None:
         return out
     for L in est.layers:
-        if L.get("emo"):
-            out[int(L.get("emo_cell", 0))] = L
+        if L.get("emo_slot") is not None:
+            k = int(L.get("emo_slot"))
+            if 0 <= k < SLOTS:
+                out[k] = L
     return out
+
+
+def old_layers(est):
+    """1.0.308까지의 칸별 파츠 (슬롯 방식으로 바꾸면서 뺌)."""
+    return [L for L in est.layers
+            if L.get("emo") and L.get("emo_slot") is None]
 
 
 def grid(est):
     """등록된 감정표현 시트의 칸 나눔: {"sheet", "image", "cols", "rows",
-    "cells": [칸 번호…]} 또는 None.
-
-    1.0.306: 칸마다 파츠를 미리 만들지 않는다 (48칸이면 머티리얼 노드가 3500개를
-    넘어 등록에 2분이 걸렸다). 칸 목록만 적어 두고, 처음 켤 때 그 칸의 파츠를
-    만든다."""
+    "cells": [그림 있는 칸…]} 또는 None."""
     if est is None:
         return None
     try:
-        cells = [int(c) for c in est.get("emo_cells", [])]
+        cs = [int(c) for c in est.get("emo_cells", [])]
     except Exception:
-        cells = []
-    if cells:
-        sh = next((x for x in est.sheets
-                   if x.uid == est.get("emo_sheet", "")), None)
-        img = sh.image if sh is not None else est.get("emo_image", "")
-        return {"sheet": est.get("emo_sheet", ""), "image": img,
-                "cols": max(1, int(est.get("emo_cols", 1))),
-                "rows": max(1, int(est.get("emo_rows", 1))),
-                "cells": cells}
-    ls = layers(est)            # 1.0.303~305: 칸마다 파츠가 이미 있는 파일
-    if not ls:
+        cs = []
+    if not cs:
         return None
-    L0 = ls[sorted(ls)[0]]
-    return {"sheet": L0.get("sheet", ""), "image": L0.image,
-            "cols": max(1, int(L0.cols)), "rows": max(1, int(L0.rows)),
-            "cells": sorted(ls)}
+    sh = next((x for x in est.sheets
+               if x.uid == est.get("emo_sheet", "")), None)
+    img = sh.image if sh is not None else est.get("emo_image", "")
+    return {"sheet": est.get("emo_sheet", ""), "image": img,
+            "cols": max(1, int(est.get("emo_cols", 1))),
+            "rows": max(1, int(est.get("emo_rows", 1))), "cells": cs}
 
 
 def cells(est):
     g = grid(est)
     return g["cells"] if g else []
-
-
-def cell_name(est, cell):
-    L = layers(est).get(cell)
-    if L is not None:
-        return L.name
-    cs = cells(est)
-    return "%s %d" % (_tr("감정"), (cs.index(cell) + 1) if cell in cs else 0)
 
 
 def host(s):
@@ -137,8 +128,12 @@ def auto_sync(context, s, est, sh):
     등록한다. 사용자가 '다시 등록'을 따로 누르지 않아도 되게."""
     m = master_sheet(s, sh)     # 같은 그림의 얼굴 시트가 있으면 그 칸 나눔대로
     if m is not None and (int(m.cols) != int(sh.cols)
-                          or int(m.rows) != int(sh.rows)):
+                          or int(m.rows) != int(sh.rows)
+                          or m.image != sh.image):
         sh.cols, sh.rows = int(m.cols), int(m.rows)
+        if m.image != sh.image:     # 같은 그림의 다른 파일: 얼굴 시트 것을 씀
+            sh.image = m.image
+            sh.name = m.name
         try:
             from . import atlas as AT
             from . import face_ui as FU
@@ -161,6 +156,41 @@ def auto_sync(context, s, est, sh):
     register_sheet(s, est, sh)
     _after_change(context, s, stack(s, uid))
     return True
+
+
+_SAME = {}          # (그림 a, 그림 b, 크기) -> 같은 그림인지 (픽셀 비교, 한 번만)
+
+
+def same_pixels(a, b):
+    """두 이미지가 (파일은 달라도) 같은 그림인지: 64×64로 줄여 비교."""
+    ia, ib = bpy.data.images.get(a), bpy.data.images.get(b)
+    if ia is None or ib is None:
+        return False
+    if tuple(ia.size) != tuple(ib.size) or ia.size[0] < 64 or ia.size[1] < 64:
+        return False
+    key = (a, b, tuple(ia.size))
+    if key in _SAME:
+        return _SAME[key]
+    res = False
+    try:
+        import numpy as np
+
+        def small(im):
+            w, h = im.size
+            px = np.empty(w * h * 4, dtype=np.float32)
+            im.pixels.foreach_get(px)
+            px = px.reshape(h, w, 4)
+            kx, ky = w // 64, h // 64
+            return px[:64 * ky, :64 * kx].reshape(64, ky, 64, kx, 4) \
+                .mean(axis=(1, 3))
+        A, B = small(ia), small(ib)
+        res = bool(np.abs(A[..., 3] - B[..., 3]).mean() < 0.004 and
+                   np.abs(A[..., :3] * A[..., 3:]
+                          - B[..., :3] * B[..., 3:]).mean() < 0.004)
+    except Exception as e:
+        print("FSKR emote same image:", e)
+    _SAME[key] = res
+    return res
 
 
 def master_sheet(s, sh):
@@ -187,6 +217,12 @@ def master_sheet(s, sh):
                     return m
             except Exception:
                 pass
+    for st in s.eyes:           # 파일은 다르지만 같은 그림 (PSD ↔ PNG 등)
+        if st.get("fx"):
+            continue
+        for m in st.sheets:
+            if m.image and same_pixels(sh.image, m.image):
+                return m
     return None
 
 
@@ -207,7 +243,8 @@ def follow_face_sheet(context, s, src):
 def master_diff(s, sh):
     m = master_sheet(s, sh)
     return m is not None and (int(m.cols) != int(sh.cols)
-                              or int(m.rows) != int(sh.rows))
+                              or int(m.rows) != int(sh.rows)
+                              or m.image != sh.image)
 
 
 def use_face_sheet(context, s, est, src):
@@ -277,12 +314,18 @@ def auto_request(est):
 
 
 def sheet_state(est, sh):
-    """(등록된 칸 수, 칸 나눔이 등록 때와 달라졌는지)."""
+    """(등록된 칸 수, 칸 나눔이나 그림이 등록 때와 달라졌는지 · 슬롯이 덜 만들어짐)."""
+    if est.get("emo_sheet", "") != sh.uid:
+        if not est.get("emo_cells") and old_layers(est) and \
+                old_layers(est)[0].get("sheet") == sh.uid:
+            return len(old_layers(est)), True       # 예전 파일: 다시 등록
+        return 0, False
     g = grid(est)
-    if not g or g["sheet"] != sh.uid:
+    if not g:
         return 0, False
     diff = (g["cols"] != int(sh.cols) or g["rows"] != int(sh.rows)
-            or not est.get("emo_cells"))
+            or est.get("emo_image", "") != sh.image
+            or any(L is None for L in slots(est)) or bool(old_layers(est)))
     return len(g["cells"]), diff
 
 
@@ -320,30 +363,11 @@ def unregister_sheet(s, est, sh):
     return n
 
 
-# ---- 값 (칸 번호 기준. 파츠가 아직 없는 칸은 꺼짐 · 기본 크기 · 가운데) ----
-
-_WANT = {}          # {캔버스 uid: {칸: 켤지}} — 파츠를 만들어야 하는 칸
-
-
-def p_vis(est, L):
-    return EY._p_vis(est, L)
-
+# ---- 값 (슬롯 기준) ----
 
 def def_size(est):
     g = est.tags[0] if len(est.tags) else None
     return float(g.size) if g is not None else 0.15
-
-
-def is_on(rig, est, cell):
-    if _WANT.get(est.uid, {}).get(cell):
-        return True
-    L = layers(est).get(cell)
-    if L is None:
-        return False
-    try:
-        return float(rig.get(p_vis(est, L), 0.0)) > 0.5
-    except Exception:
-        return False
 
 
 def _key(rig, prop, constant=False):
@@ -359,134 +383,79 @@ def _key(rig, prop, constant=False):
         pass
 
 
-def make_layers(s, est, want):
-    """아직 파츠가 없는 칸들의 파츠를 만든다 (머티리얼은 한 번만 다시 만듦).
-    want = [칸…]. → 새로 만든 칸들."""
-    rig = s.rig
-    g = grid(est)
-    if rig is None or not g:
-        return []
-    img = bpy.data.images.get(g["image"])
-    have = layers(est)
-    todo = [c for c in want if c in g["cells"] and c not in have]
-    if not todo or img is None:
-        return []
-    tag = est.tags[0] if len(est.tags) else None
-    cols, rows = g["cols"], g["rows"]
-    sz = def_size(est)
-    EY._MUTE_REBUILD["on"] = True
+def slot_cell(rig, est, k):
+    """슬롯 k가 지금 보여 주는 칸 (꺼져 있으면 -1)."""
+    L = slots(est)[k]
+    if L is None or rig is None:
+        return -1
     try:
-        for cell in todo:
-            L = est.layers.add()
-            L.lid = EY._new_lid(est)
-            L["name"] = "%s %d" % (_tr("감정"), g["cells"].index(cell) + 1)
-            if tag is not None:
-                L["tag"] = tag.uid
-            L["sheet"] = g["sheet"]
-            L["image"] = g["image"]
-            L["cols"] = cols
-            L["rows"] = rows
-            L["emo"] = 1
-            L["emo_cell"] = cell
-        EY.sync_prop_names(s)
-        for cell in todo:
-            L = layers(est)[cell]
-            EY._ensure_prop(rig, EY._prop_cell(est, L), cols * rows)
-            rig[EY._prop_cell(est, L)] = cell
-            EY._ensure_anim_props(rig, est, L)
-            rig[EY._p_sx(est, L)] = sz
-            rig[EY._p_sy(est, L)] = sz * (img.size[1] / rows) / \
-                max(1.0, img.size[0] / cols) if img.size[0] else sz
-            rig[EY._p_px(est, L)] = 0.0
-            rig[EY._p_py(est, L)] = 0.0
-            rig[EY._p_vis(est, L)] = 0.0
-    finally:
-        EY._MUTE_REBUILD["on"] = False
-    EY.eye_build(s, est)
-    try:        # 뷰포트 격자의 '켜짐' 점을 새 파츠에 연결
-        from . import eye_vp as EV
-        EV.markers_bind(s)
-    except Exception as e:
-        print("FSKR emote markers:", e)
-    return todo
+        if float(rig.get(EY._p_vis(est, L), 0.0)) < 0.5:
+            return -1
+        return int(round(float(rig.get(EY._prop_cell(est, L), 0))))
+    except Exception:
+        return -1
 
 
-def _want_tick():
-    try:
-        s = bpy.context.scene.fskr
-        flush_want(s)
-        _redraw_ui(bpy.context)
-    except Exception as e:
-        print("FSKR emote make:", e)
-        _WANT.clear()
-    return None
+def slot_of(rig, est, cell):
+    """이 칸을 보여 주고 있는 슬롯 번호 (없으면 -1)."""
+    for k in range(SLOTS):
+        if slot_cell(rig, est, k) == cell:
+            return k
+    return -1
 
 
-def flush_want(s, key=None):
-    """켜 달라고 한 칸들의 파츠를 만들고 켬."""
-    rig = s.rig
-    for uid, w in list(_WANT.items()):
-        _WANT.pop(uid, None)
-        est = stack(s, uid)
-        if est is None or rig is None:
-            continue
-        make_layers(s, est, list(w))
-        est = stack(s, uid)
-        ls = layers(est)
-        if key is None:
-            try:
-                key = bpy.context.scene.tool_settings.use_keyframe_insert_auto
-            except Exception:
-                key = False
-        for cell, on in w.items():
-            L = ls.get(cell)
-            if L is None:
-                continue
-            p = p_vis(est, L)
-            rig[p] = 1.0 if on else 0.0
-            if key:
-                _key(rig, p, True)
-        rig.update_tag()
+def is_on(rig, est, cell):
+    return slot_of(rig, est, cell) >= 0
 
 
-def set_on(rig, est, cell, on, key=False, now=False):
-    """칸을 켜거나 끔. 파츠가 아직 없는 칸을 켜면 그때 만든다 (now = 지금 바로,
-    아니면 잠깐 뒤 타이머에서: 뷰포트 손잡이를 끄는 도중에는 만들 수 없음)."""
-    L = layers(est).get(cell)
+def on_cells(rig, est):
+    return [c for c in (slot_cell(rig, est, k) for k in range(SLOTS))
+            if c >= 0]
+
+
+def slot_set(rig, est, k, cell, key=False):
+    """슬롯 k에 칸을 넣어 켬 (cell < 0 이면 끔)."""
+    L = slots(est)[k]
     if L is None:
-        if not on:
-            _WANT.get(est.uid, {}).pop(cell, None)
-            return
-        _WANT.setdefault(est.uid, {})[cell] = True
-        if now:
-            flush_want(bpy.context.scene.fskr, key)
-        else:
-            try:
-                if not bpy.app.timers.is_registered(_want_tick):
-                    bpy.app.timers.register(_want_tick, first_interval=0.05)
-            except Exception:
-                pass
-        return
-    p = p_vis(est, L)
-    rig[p] = 1.0 if on else 0.0
+        return False
+    pv, pc = EY._p_vis(est, L), EY._prop_cell(est, L)
+    if cell >= 0:
+        rig[pc] = int(cell)
+    rig[pv] = 1.0 if cell >= 0 else 0.0
     if key:
-        _key(rig, p, True)
+        _key(rig, pc, True)
+        _key(rig, pv, True)
     rig.update_tag()
+    return True
 
 
-def size(rig, est, cell):
-    L = layers(est).get(cell)
-    if L is None:
-        return def_size(est)
+def toggle(rig, est, cell, key=False):
+    """칸을 누름: 켜져 있으면 끄고, 꺼져 있으면 빈 슬롯에 넣어 켠다.
+    → "on" / "off" / "full"(슬롯이 다 참) / ""(등록 안 된 칸)."""
+    if cell not in cells(est):
+        return ""
+    k = slot_of(rig, est, cell)
+    if k >= 0:
+        slot_set(rig, est, k, -1, key)
+        return "off"
+    for k in range(SLOTS):
+        if slots(est)[k] is not None and slot_cell(rig, est, k) < 0:
+            slot_set(rig, est, k, cell, key)
+            return "on"
+    return "full"
+
+
+def size(rig, est, k):
+    L = slots(est)[k]
     try:
         return float(rig.get(EY._p_sx(est, L), 0.15))
     except Exception:
         return 0.15
 
 
-def set_size(rig, est, cell, v, key=False):
-    """가로를 v 로, 세로는 같은 비율로. (파츠가 없는 칸은 먼저 켜야 함)"""
-    L = layers(est).get(cell)
+def set_size(rig, est, k, v, key=False):
+    """슬롯 k의 가로를 v 로, 세로는 같은 비율로."""
+    L = slots(est)[k]
     if L is None:
         return False
     px, py = EY._p_sx(est, L), EY._p_sy(est, L)
@@ -501,10 +470,8 @@ def set_size(rig, est, cell, v, key=False):
     return True
 
 
-def pos(rig, est, cell):
-    L = layers(est).get(cell)
-    if L is None:
-        return (0.0, 0.0)
+def pos(rig, est, k):
+    L = slots(est)[k]
     try:
         return (float(rig.get(EY._p_px(est, L), 0.0)),
                 float(rig.get(EY._p_py(est, L), 0.0)))
@@ -512,8 +479,8 @@ def pos(rig, est, cell):
         return (0.0, 0.0)
 
 
-def set_pos(rig, est, cell, x, y, key=False):
-    L = layers(est).get(cell)
+def set_pos(rig, est, k, x, y, key=False):
+    L = slots(est)[k]
     if L is None:
         return False
     px, py = EY._p_px(est, L), EY._p_py(est, L)
@@ -525,38 +492,82 @@ def set_pos(rig, est, cell, x, y, key=False):
     return True
 
 
-def pick(est):
-    cs = cells(est)
-    if not cs:
-        return -1
-    p = int(est.get("emo_pick", -1))
-    return p if p in cs else cs[0]
-
-
 # ---- 등록 ----
 
 def register_sheet(s, est, sh):
-    """이 시트를 감정표현 시트로 등록: 그림 있는 칸 목록을 적어 둔다. 파츠는
-    칸을 처음 켤 때 만든다. (감정표현 시트는 한 장: 다른 시트나 다른 칸 나눔으로
-    만들어 둔 파츠는 뺌) → 등록된 칸 수."""
+    """이 시트를 감정표현 시트로 등록: 그림 있는 칸 목록을 적고 슬롯 파츠
+    SLOTS개를 만든다 (이미 있으면 그림·칸 나눔만 맞춤). → 등록된 칸 수."""
     rig = s.rig
     img = bpy.data.images.get(sh.image)
     if rig is None or img is None:
         return 0
     cols, rows = max(1, int(sh.cols)), max(1, int(sh.rows))
     cs = [idx for _num, idx in sheet_cells(est, sh, img)]
-    gone = _drop_layers(
-        s, est, keep=lambda L: (L.get("sheet") == sh.uid
-                                and int(L.cols) == cols and int(L.rows) == rows
-                                and int(L.get("emo_cell", -1)) in cs))
-    _WANT.pop(est.uid, None)
+    on0 = {k: slot_cell(rig, est, k) for k in range(SLOTS)}
+    same = (est.get("emo_sheet", "") == sh.uid
+            and int(est.get("emo_cols", 0)) == cols
+            and int(est.get("emo_rows", 0)) == rows
+            and est.get("emo_image", "") == sh.image)
+    changed = _drop_layers(s, est,
+                           keep=lambda L: L.get("emo_slot") is not None) > 0
+    tag = est.tags[0] if len(est.tags) else None
+    sz = def_size(est)
+    sy = sz * (img.size[1] / rows) / max(1.0, img.size[0] / cols) \
+        if img.size[0] else sz
+    new = []
+    EY._MUTE_REBUILD["on"] = True
+    try:
+        for k in range(SLOTS):
+            L = slots(est)[k]
+            if L is None:
+                L = est.layers.add()
+                L.lid = EY._new_lid(est)
+                L["name"] = "%s %d" % (_tr("감정"), k + 1)
+                if tag is not None:
+                    L["tag"] = tag.uid
+                L["emo"] = 1
+                L["emo_slot"] = k
+                new.append(k)
+                changed = True
+            L = slots(est)[k]
+            if L.get("sheet") != sh.uid or L.image != sh.image or \
+                    int(L.cols) != cols or int(L.rows) != rows:
+                L["sheet"] = sh.uid
+                L["image"] = sh.image
+                L["cols"] = cols
+                L["rows"] = rows
+                changed = True
+        if new:
+            EY.sync_prop_names(s)
+        for k in range(SLOTS):
+            L = slots(est)[k]
+            EY._ensure_prop(rig, EY._prop_cell(est, L), cols * rows)
+            EY._ensure_anim_props(rig, est, L)
+            if k in new:
+                rig[EY._p_sx(est, L)] = sz
+                rig[EY._p_sy(est, L)] = sy
+                rig[EY._p_px(est, L)] = 0.0
+                rig[EY._p_py(est, L)] = 0.0
+                rig[EY._p_vis(est, L)] = 0.0
+                rig[EY._prop_cell(est, L)] = cs[0] if cs else 0
+            elif not same:
+                # 칸 나눔이 바뀜: 칸 번호가 다른 그림을 가리키므로 끄고 비율을 맞춤
+                rig[EY._p_vis(est, L)] = 0.0
+                rig[EY._prop_cell(est, L)] = cs[0] if cs else 0
+                sx0 = float(rig.get(EY._p_sx(est, L), sz))
+                rig[EY._p_sy(est, L)] = sx0 * sy / max(1e-6, sz)
+    finally:
+        EY._MUTE_REBUILD["on"] = False
     est["emo_sheet"] = sh.uid
     est["emo_seen"] = [x.uid for x in est.sheets]
     est["emo_image"] = sh.image
     est["emo_cols"], est["emo_rows"] = cols, rows
     est["emo_cells"] = cs
-    if gone:
+    if "emo_pick" in est.keys():
+        del est["emo_pick"]
+    if changed:
         EY.eye_build(s, est)
+    rig.update_tag()
     return len(cs)
 
 
@@ -643,7 +654,8 @@ class FSKR_OT_emote_setup(bpy.types.Operator):
 class FSKR_OT_emote_toggle(bpy.types.Operator):
     bl_idname = "fskr.emote_toggle"
     bl_label = "감정표현 켜기 / 끄기"
-    bl_description = "이 감정표현을 켜거나 끕니다 (자동 키가 켜져 있으면 키가 찍힘)"
+    bl_description = ("이 칸을 켜거나 끕니다. 동시에 3개까지 켤 수 있습니다 "
+                      "(자동 키가 켜져 있으면 키가 찍힘)")
     bl_options = {'REGISTER', 'UNDO'}
     uid: bpy.props.StringProperty(options={'SKIP_SAVE'})
     cell: bpy.props.IntProperty(default=-1, options={'SKIP_SAVE'})
@@ -651,15 +663,15 @@ class FSKR_OT_emote_toggle(bpy.types.Operator):
     def execute(self, context):
         s = context.scene.fskr
         est = stack(s, self.uid)
-        if est is None or s.rig is None or self.cell not in cells(est):
+        if est is None or s.rig is None:
             return {'CANCELLED'}
-        uid, cell = est.uid, int(self.cell)
         key = bool(context.scene.tool_settings.use_keyframe_insert_auto)
-        # 처음 켜는 칸이면 여기서 그 칸의 파츠를 만든다 (몇 초 걸릴 수 있음)
-        set_on(s.rig, est, cell, not is_on(s.rig, est, cell), key, now=True)
-        stack(s, uid)["emo_pick"] = cell
+        r = toggle(s.rig, est, int(self.cell), key)
+        if r == "full":
+            self.report({'WARNING'}, _tr("동시에 %d개까지입니다. 하나를 먼저 끄세요")
+                        % SLOTS)
         _redraw_ui(context)
-        return {'FINISHED'}
+        return {'FINISHED'} if r in ("on", "off") else {'CANCELLED'}
 
 
 class FSKR_OT_emote_clear(bpy.types.Operator):
@@ -675,10 +687,9 @@ class FSKR_OT_emote_clear(bpy.types.Operator):
         if est is None or s.rig is None:
             return {'CANCELLED'}
         key = bool(context.scene.tool_settings.use_keyframe_insert_auto)
-        _WANT.pop(est.uid, None)
-        for cell in list(layers(est)):
-            if is_on(s.rig, est, cell):
-                set_on(s.rig, est, cell, False, key)
+        for k in range(SLOTS):
+            if slot_cell(s.rig, est, k) >= 0:
+                slot_set(s.rig, est, k, -1, key)
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -824,7 +835,6 @@ def draw(lay, s):
                      icon='ADD')
         return
     auto_request(est)
-    ls = layers(est)
     gd = grid(est)
     if not gd:
         g = col.column(align=True)
@@ -876,28 +886,35 @@ def draw(lay, s):
     fl = col.grid_flow(columns=min(8, max(3, gd["cols"])), row_major=True,
                        even_columns=True, align=True)
     for num, cell in enumerate(gd["cells"], 1):
-        on = rig is not None and is_on(rig, est, cell)
+        k = slot_of(rig, est, cell) if rig is not None else -1
         cc = fl.column(align=True)
         if icons.get(cell):
             cc.template_icon(icon_value=icons[cell], scale=2.0)
-        op = cc.operator("fskr.emote_toggle", text="%d" % num, depress=on)
+        op = cc.operator("fskr.emote_toggle", depress=k >= 0,
+                         text=("%d ●%d" % (num, k + 1)) if k >= 0
+                         else "%d" % num)
         op.uid, op.cell = est.uid, cell
     g = col.column(align=True)
     g.active = False
     g.scale_y = 0.8
-    g.label(text=_tr("처음 켜는 칸은 그때 파츠를 만들어서 몇 초 걸립니다"))
-    pk = pick(est)
-    L = ls.get(pk)
-    if L is not None and rig is not None:
+    g.label(text=_tr("동시에 %d개까지 · ●번호 = 아래 슬롯 번호") % SLOTS)
+    if rig is not None:
         col.separator(factor=0.5)
-        col.label(text=_tr("고른 감정표현: %s") % L.name)
-        rr = col.row(align=True)
-        rr.prop(rig, '["%s"]' % EY._p_sx(est, L), text=_tr("가로"))
-        rr.prop(rig, '["%s"]' % EY._p_sy(est, L), text=_tr("세로"))
-        rr = col.row(align=True)
-        rr.prop(rig, '["%s"]' % EY._p_px(est, L), text="X")
-        rr.prop(rig, '["%s"]' % EY._p_py(est, L), text="Y")
-        col.prop(rig, '["%s"]' % EY._p_rot(est, L), text=_tr("회전"))
+        for k, L in enumerate(slots(est)):
+            if L is None:
+                continue
+            c = slot_cell(rig, est, k)
+            rr = col.row(align=True)
+            rr.active = c >= 0
+            rr.label(text="●%d %s" % (k + 1, (_tr("칸 %d") % (
+                gd["cells"].index(c) + 1)) if c in gd["cells"] else _tr("꺼짐")))
+            rr.prop(rig, '["%s"]' % EY._p_sx(est, L), text=_tr("가로"))
+            rr.prop(rig, '["%s"]' % EY._p_sy(est, L), text=_tr("세로"))
+            rr = col.row(align=True)
+            rr.active = c >= 0
+            rr.prop(rig, '["%s"]' % EY._p_px(est, L), text="X")
+            rr.prop(rig, '["%s"]' % EY._p_py(est, L), text="Y")
+            rr.prop(rig, '["%s"]' % EY._p_rot(est, L), text=_tr("회전"))
     if rig is not None:
         try:
             from . import emote_plate as EP
@@ -980,6 +997,11 @@ _T = (
     ("감정표현 켜기 / 끄기", "Toggle emote", "感情表現のオン/オフ"),
     ("감정표현 전부 끄기", "Turn all emotes off", "感情表現をすべてオフ"),
     ("회전", "Rotation", "回転"),
+    ("동시에 %d개까지입니다. 하나를 먼저 끄세요", "Up to %d at once. Switch one off first",
+     "同時に %d 個までです。先に 1 つオフにしてください"),
+    ("동시에 %d개까지 · ●번호 = 아래 슬롯 번호", "Up to %d at once · ●n = slot below",
+     "同時に %d 個まで · ●番号 = 下のスロット番号"),
+    ("칸 %d", "cell %d", "マス %d"), ("꺼짐", "off", "オフ"),
     ("감정표현 시트로도 쓰는 중 (열·행이 같이 바뀜)",
      "Also used as the emote sheet (grid changes together)",
      "感情表現シートとしても使用中（分割も一緒に変わります）"),
@@ -987,9 +1009,6 @@ _T = (
     ("얼굴 시트 '%s'와 같은 그림: 그 시트의 열·행(%d×%d)을 따라갑니다",
      "Same image as face sheet '%s': follows its grid (%d×%d)",
      "顔シート「%s」と同じ画像: その分割（%d×%d）に従います"),
-    ("처음 켜는 칸은 그때 파츠를 만들어서 몇 초 걸립니다",
-     "A cell's part is created the first time it is switched on (takes a few seconds)",
-     "初めてオンにするマスはその時にパーツを作るため数秒かかります"),
     ("감정표현 %d칸 등록됨 · 다시 등록", "%d emote cells registered · register again",
      "感情表現 %d マス登録済み · 再登録"),
     ("감정표현 시트", "Emote sheet", "感情表現シート"),

@@ -137,19 +137,23 @@ _ELIVE = {}         # 감정표현 손잡이: 끌기 전 값 (취소용) · 마�
 
 
 def _emo(s, el):
+    """감정표현 슬롯 손잡이 → (emote 모듈, Plane 캔버스, 슬롯 번호)."""
     from . import emote as EM
     est = EM.stack(s, el.get("est", ""))
-    return EM, est, (EM.pick(est) if est is not None else -1)
+    k = int(el.get("slot", 0))
+    if est is None or EM.slots(est)[k] is None:
+        return EM, None, k
+    return EM, est, k
 
 
 def _emo_apply(s, rig, el, uv, key=False):
-    EM, est, cell = _emo(s, el)
-    if est is None or cell not in EM.layers(est):
+    EM, est, k = _emo(s, el)
+    if est is None:
         return False
     if el["kind"] == "esz":
-        return EM.set_size(rig, est, cell,
+        return EM.set_size(rig, est, k,
                            max(0.01, float(uv[0]) * EM.SIZE_MAX), key)
-    return EM.set_pos(rig, est, cell, float(uv[0]) * EM.POS_R,
+    return EM.set_pos(rig, est, k, float(uv[0]) * EM.POS_R,
                       float(uv[1]) * EM.POS_R, key)
 
 
@@ -386,14 +390,14 @@ def live(s, rig, el, uv):
         # 끄는 동안에는 1초에 몇 번만 적어 미리보기가 따라오게 한다.
         import time
         from . import eye as EY
-        EM, est, cell = _emo(s, el)
-        if est is None or cell not in EM.layers(est):
+        EM, est, k9 = _emo(s, el)
+        if est is None:
             return False
         d9 = _ELIVE.setdefault(el["h"], {})
         if "v0" not in d9:
-            d9["v0"] = (EM.size(rig, est, cell), EM.pos(rig, est, cell),
-                        float(rig.get(EY._p_sy(est, EM.layers(est)[cell]),
-                                      0.15)), cell)
+            d9["v0"] = (EM.size(rig, est, k9), EM.pos(rig, est, k9),
+                        float(rig.get(EY._p_sy(est, EM.slots(est)[k9]),
+                                      0.15)), k9)
         now = time.time()
         if now - d9.get("t", 0.0) >= 0.12:
             _emo_apply(s, rig, el, uv)
@@ -546,8 +550,8 @@ def cancel(s, el):
         rig = s.rig
         if d9 and "v0" in d9 and rig is not None:
             EM, est, _c = _emo(s, el)
-            sz0, ps0, sy0, cell = d9["v0"]
-            L9 = EM.layers(est).get(cell) if est is not None else None
+            sz0, ps0, sy0, k9 = d9["v0"]
+            L9 = EM.slots(est)[k9] if est is not None else None
             if L9 is not None:
                 rig[EY._p_sx(est, L9)] = sz0
                 rig[EY._p_sy(est, L9)] = sy0
