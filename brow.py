@@ -355,6 +355,11 @@ def build(context, s, st):
     context.view_layer.update()
     _LAST.pop(st.uid, None)
     sync_one(s, rig, st, True)
+    try:        # 메시로 만든 눈썹도 이 컨트롤러를 따라가게
+        from . import puppet as PP
+        PP.brow_link(context, s, st)
+    except Exception as e:
+        print("FSKR brow link:", e)
     if prev_mode == 'POSE' or prev is rig:
         context.view_layer.objects.active = rig
         try:

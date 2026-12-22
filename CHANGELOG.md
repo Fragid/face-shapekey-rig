@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.333
+
+- Mesh eyebrows now follow the eyebrow controller: the part's root bones are parented to driven link bones (`FSKR_brw_T` → `FSKR_brw_L/R`) in the puppet armature that read the same rig values and live canvas values as the shader, so move / rotate / tilt match the sprite version. Pins follow along.
+- Existing mesh eyebrows are linked automatically on load; also on "눈썹 컨트롤러 갱신", when making / removing a mesh part and when the mirror copy is rebuilt.
+
 ## v1.0.332
 
 - "오버레이 꺼도 표시" now also draws mesh part pins, roots and IK controllers (puppet armatures), using the theme bone colours.

@@ -9661,6 +9661,7 @@ def _fskr_refresh_drivers():
         from . import puppet as _PP8
         _PP8.join_subscribe()
         _PP8.join_request()
+        _PP8.brow_link_request()        # 메시로 만든 눈썹 ↔ 눈썹 컨트롤러
     except Exception as e:
         print("FSKR pin join:", e)
     try:        # 예전에 만든 시선 컨트롤러: 네모 테두리 → 둥근 테두리 (한 번)

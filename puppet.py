@@ -983,6 +983,10 @@ def make_mesh_part(context, s, st, L, res=14):
     # 7) 캔버스에서는 빼기 (eye_build 가 앞뒤 높이도 다시 맞춤)
     L.mesh_on = True
     EY.eye_build(s, st)
+    try:        # 눈썹이면 눈썹 컨트롤러 값을 따라가게
+        brow_link(context, s, st)
+    except Exception as e:
+        print("FSKR brow link:", e)
     return None
 
 
@@ -1157,7 +1161,10 @@ def sync_mirror(context, s, st, L):
             r.head = (h[0], h[1], 0.0)
             r.tail = (t[0], t[1], 0.0)
             r.roll = 0.0
-            r.parent = eb.get(mirror_name(par)) if par else None
+            if par:
+                r.parent = eb.get(mirror_name(par))
+            elif r.parent is None or not r.parent.get("fskr_brw"):
+                r.parent = None         # (눈썹 연결 뼈 아래면 그대로 둠)
             r.use_connect = False
             r.use_deform = dfm
             for k9, v9 in props.items():
@@ -1183,6 +1190,11 @@ def sync_mirror(context, s, st, L):
                 c2.subtarget = mirror_name(c.subtarget)
                 c2.chain_count = c.chain_count
     sync_mirror_mesh(L)
+    try:        # 새로 생긴 대칭 뿌리도 눈썹 컨트롤러에 (이미 이어져 있으면 바로 끝남)
+        if EY.brow_eff(st, L) and brow_link_needed(s, st):
+            brow_link(context, s, st)
+    except Exception as e:
+        print("FSKR brow link:", e)
 
 
 def ensure_mirror(context, s, st, L):
@@ -1522,6 +1534,10 @@ def remove_mesh_part(context, s, st, L):
     L.mesh_ob = ""
     L.mesh_on = False
     EY.eye_build(s, st)
+    try:
+        brow_link(context, s, st)       # (남은 메시 눈썹이 없으면 연결 뼈를 지움)
+    except Exception as e:
+        print("FSKR brow link:", e)
 
 
 # ------------------------------------------------------------------
@@ -2045,6 +2061,264 @@ def join_subscribe():
 _EN.update({"포즈 모드에 핀 같이 보이기": "Show pins in the rig's Pose Mode"})
 _JA.update({"포즈 모드에 핀 같이 보이기": "リグのポーズモードにピンも表示"})
 _ZH.update({"포즈 모드에 핀 같이 보이기": "在绑定的姿态模式中同时显示图钉"})
+
+
+# ------------------------------------------------------------------
+# 눈썹 컨트롤러 → 메시로 만든 눈썹
+# ------------------------------------------------------------------
+# 캔버스에 그리는 눈썹은 셰이더가 옮기고 돌린다 (eye.brw_xf · brw_tilt). 메시로 꺼낸
+# 눈썹은 그 셰이더를 안 거치므로, 같은 값을 뼈로 받는다:
+#   FSKR_brw_T (두 눈썹 사이, 한 덩어리 기울이기)
+#     └ FSKR_brw_L / FSKR_brw_R (그쪽 눈썹 가운데, 이동 · 회전 = 양쪽 + 한쪽)
+#         └ 그 파츠의 뿌리 뼈 (핀은 뿌리 아래라 눈썹과 같이 따라간다)
+# 값은 리그 프로퍼티 + 끄는 중의 캔버스 프로퍼티를 드라이버로 읽는다 (끄는 동안
+# 캐릭터 리그를 건드리지 않는 것은 셰이더 쪽과 같다).
+
+BRW_T = "FSKR_brw_T"
+BRW_HIDE = "FSKR_hidden"
+
+
+def _brw_sd(sd):
+    return "FSKR_brw_" + sd
+
+
+def _brow_roots(st, arm):
+    """눈썹으로 움직일 메시 파츠의 뿌리 뼈들 (원본 + 대칭 복사)."""
+    out = []
+    for L in st.layers:
+        if not mesh_on(L) or part_ob(L) is None or not EY.brow_eff(st, L):
+            continue
+        root = L.get("pp_root", "")
+        for r9 in (root, mirror_name(root)):
+            if r9 and r9 in arm.data.bones and r9 not in out:
+                out.append(r9)
+    return out
+
+
+def _brow_plan(s, st, arm):
+    """→ (뼈 자리 {이름: (x, y)}, 뿌리 → 부모 {뿌리: 이름}) (아마추어 로컬)."""
+    cen = {sd: EY.brow_center(s, st, sd) for sd in ("L", "R")}
+    pos = {_brw_sd(sd): _local_of_uv(arm, *cen[sd]) for sd in ("L", "R")}
+    pos[BRW_T] = _local_of_uv(arm, 0.5, cen["L"][1])
+    par = {}
+    for r9 in _brow_roots(st, arm):
+        hx = arm.data.bones[r9].head_local.x
+        sd = min(("L", "R"), key=lambda q: abs(pos[_brw_sd(q)][0] - hx))
+        par[r9] = _brw_sd(sd)
+    return pos, par
+
+
+def _brow_uptodate(arm, pos, par):
+    bs = arm.data.bones
+    for nm, (x, y) in pos.items():
+        b = bs.get(nm)
+        if b is None or abs(b.head_local.x - x) > 1e-5 or \
+                abs(b.head_local.y - y) > 1e-5:
+            return False
+    for r9, pn in par.items():
+        b = bs.get(r9)
+        if b is None or b.parent is None or b.parent.name != pn:
+            return False
+    return True
+
+
+def _brow_drivers(s, st, arm):
+    rig, mob = s.rig, _canvas(st)
+    if rig is None or mob is None:
+        return
+    for sd in ("B", "L", "R"):          # (eye_build 가 만들지만 순서에 기대지 않게)
+        for ax in EY.BROW_AX:
+            EY._ensure_float(rig, EY.brow_prop(s, st, sd, ax), 0.0,
+                             -180.0 if ax == "r" else -1.0,
+                             180.0 if ax == "r" else 1.0)
+            k9 = "%s_%s_%s" % (EY.BROW_L, sd, ax)
+            if k9 not in mob.keys():
+                mob[k9] = 0.0
+    tp = EY.brow_prop(s, st, "T", "r")
+    EY._ensure_float(rig, tp, 0.0, -180.0, 180.0)
+    tk = "%s_T_r" % EY.BROW_L
+    if tk not in mob.keys():
+        mob[tk] = 0.0
+    hi_r = EY.lash_side_hi(st) == 'R'   # u 가 큰 쪽이 화면 오른쪽
+    B = arm["fskr_B"]
+    det = B[0] * B[3] - B[1] * B[2]
+    j11, j12, j21, j22 = B[3] / det, -B[1] / det, -B[2] / det, B[0] / det
+    sdet = 1.0 if (j11 * j22 - j12 * j21) >= 0 else -1.0   # UV → 로컬의 방향
+    sgx = 1.0 if hi_r else -1.0
+
+    def four(ax, sd, pre):
+        return [(pre + "v", rig, '["%s"]' % EY.brow_prop(s, st, sd, ax)),
+                (pre + "l", mob, '["%s_%s_%s"]' % (EY.BROW_L, sd, ax)),
+                (pre + "b", rig, '["%s"]' % EY.brow_prop(s, st, "B", ax)),
+                (pre + "k", mob, '["%s_B_%s"]' % (EY.BROW_L, ax))]
+    for sd in ("L", "R"):
+        pb = arm.pose.bones.get(_brw_sd(sd))
+        if pb is None:
+            continue
+        pb.rotation_mode = 'XYZ'
+        mx = "%r*(xv+xl+xb+xk)" % sgx
+        my = "(yv+yl+yb+yk)"
+        prs = four("x", sd, "x") + four("y", sd, "y")
+        base = 'pose.bones["%s"].' % pb.name
+        for i9, (a, b) in enumerate(((j11, j12), (j21, j22))):
+            fc = arm.driver_add(base + "location", i9)
+            _drv_fill(fc, "%r*%s+%r*%s" % (a, mx, b, my), prs)
+        sgr = (-1.0 if sd == 'L' else 1.0) * (1.0 if hi_r else -1.0) * sdet
+        fc = arm.driver_add(base + "rotation_euler", 2)
+        _drv_fill(fc, "radians(%r*(rv+rl+rb+rk))" % sgr, four("r", sd, "r"))
+    pb = arm.pose.bones.get(BRW_T)
+    if pb is not None:
+        pb.rotation_mode = 'XYZ'
+        fc = arm.driver_add('pose.bones["%s"].rotation_euler' % BRW_T, 2)
+        _drv_fill(fc, "radians(%r*(v+l))" % ((1.0 if hi_r else -1.0) * sdet),
+                  [("v", rig, '["%s"]' % tp), ("l", mob, '["%s"]' % tk)])
+
+
+def _drv_fill(fc, expr, pairs):
+    d = fc.driver
+    d.type = 'SCRIPTED'
+    for v in list(d.variables):
+        d.variables.remove(v)
+    for vn, idv, dp in pairs:
+        v = d.variables.new()
+        v.name = vn
+        v.targets[0].id = idv
+        v.targets[0].data_path = dp
+    d.expression = expr
+
+
+def _brow_hide(arm):
+    """눈썹 연결용 뼈는 화면에 안 보이게 (숨긴 본 컬렉션)."""
+    try:
+        cols = arm.data.collections
+        c = cols.get(BRW_HIDE) or cols.new(BRW_HIDE)
+        c.is_visible = False
+        if not cols.get("Bones"):       # 컬렉션이 생기면 안 든 뼈가 헷갈리지 않게
+            pass
+        for nm in (BRW_T, _brw_sd("L"), _brw_sd("R")):
+            b = arm.data.bones.get(nm)
+            if b is not None and c.name not in [x.name for x in b.collections]:
+                c.assign(b)
+    except Exception as e:
+        print("FSKR brow bones hide:", e)
+
+
+def brow_link_needed(s, st):
+    arm = puppet_arm(st)
+    if arm is None or s.rig is None:
+        return False
+    try:
+        pos, par = _brow_plan(s, st, arm)
+    except Exception:
+        return False
+    if not par:
+        return any(n in arm.data.bones
+                   for n in (BRW_T, _brw_sd("L"), _brw_sd("R")))
+    return not _brow_uptodate(arm, pos, par)
+
+
+def brow_link(context, s, st):
+    """메시로 만든 눈썹의 뿌리 뼈를 눈썹 컨트롤러 값에 잇는다 (여러 번 불러도
+    됨). 이을 눈썹이 없으면 연결용 뼈를 지운다. → 이은 뿌리 뼈 수"""
+    arm = puppet_arm(st)
+    if arm is None or s.rig is None:
+        return 0
+    pos, par = _brow_plan(s, st, arm)
+    names = (BRW_T, _brw_sd("L"), _brw_sd("R"))
+    if not par:
+        if any(n in arm.data.bones for n in names):
+            ad = arm.animation_data
+            if ad is not None:
+                for fc in list(ad.drivers):
+                    if any(('"%s"' % n) in fc.data_path for n in names):
+                        ad.drivers.remove(fc)
+
+            def rm(eb):
+                for n in names:
+                    b = eb.get(n)
+                    if b is not None:
+                        eb.remove(b)
+            _edit_bones(context, arm, rm)
+        return 0
+    if not _brow_uptodate(arm, pos, par):
+        ln = max(0.01, 0.02 * abs(pos[_brw_sd("L")][0] - pos[_brw_sd("R")][0]))
+
+        def mk(eb):
+            for n in names:
+                b = eb.get(n) or eb.new(n)
+                x, y = pos[n]
+                b.head = (x, y, 0.0)
+                b.tail = (x, y + ln, 0.0)
+                b.roll = 0.0
+                b.use_deform = False
+                b.use_connect = False
+                b["fskr_brw"] = True
+            eb[BRW_T].parent = None
+            for sd in ("L", "R"):
+                eb[_brw_sd(sd)].parent = eb[BRW_T]
+            for r9, pn in par.items():
+                b = eb.get(r9)
+                if b is not None:
+                    b.use_connect = False
+                    b.parent = eb[pn]
+        _edit_bones(context, arm, mk)
+    _brow_hide(arm)
+    _brow_drivers(s, st, arm)
+    arm.update_tag()
+    return len(par)
+
+
+def brow_link_all(context, s):
+    """(파일을 열 때 · 애드온을 켤 때) 아직 안 이어진 메시 눈썹을 잇는다.
+    포즈 모드였다면 끝나고 되돌린다."""
+    todo = [st for st in s.eyes if brow_link_needed(s, st)]
+    if not todo:
+        for st in s.eyes:               # 뼈는 그대로, 드라이버만 맞춤 (가벼움)
+            arm = puppet_arm(st)
+            if arm is not None and BRW_T in arm.data.bones:
+                _brow_drivers(s, st, arm)
+        return 0
+    was_pose = context.mode == 'POSE'
+    act = context.view_layer.objects.active
+    n = 0
+    for st in todo:
+        try:
+            n += brow_link(context, s, st)
+        except Exception as e:
+            print("FSKR brow link:", e)
+    if was_pose:
+        pose_together(context, s, active=act)
+    return n
+
+
+def _brow_tick():
+    try:
+        ctx = bpy.context
+        kw = {}
+        try:
+            win = ctx.window or ctx.window_manager.windows[0]
+            kw["window"] = win
+        except Exception:
+            pass
+        with ctx.temp_override(**kw):
+            c2 = bpy.context
+            if c2.mode not in ('OBJECT', 'POSE'):
+                return 1.0              # 편집 · 페인트 중이면 끝날 때까지 기다림
+            for sc in bpy.data.scenes:
+                s = getattr(sc, "fskr", None)
+                if s is not None and s.rig is not None and sc == c2.scene:
+                    brow_link_all(c2, s)
+    except Exception as e:
+        print("FSKR brow link tick:", e)
+    return None
+
+
+def brow_link_request():
+    try:
+        if not bpy.app.timers.is_registered(_brow_tick):
+            bpy.app.timers.register(_brow_tick, first_interval=0.6)
+    except Exception:
+        pass
 
 
 def puppet_register():
