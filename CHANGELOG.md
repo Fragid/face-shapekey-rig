@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.323
+
+### Changed
+- Eye panel: the blink area is split into two rows. Top: three separate blink rails (left eye, both, right eye). Bottom: three eyelash rotation rails (left, both, right). The "both" rotation handle turns the two eyes by the same amount, keeping any left/right difference.
+- Column colours: left blue, both yellow, right red.
+
 ## v1.0.322
 
 ### Added

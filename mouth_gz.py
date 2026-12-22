@@ -216,25 +216,45 @@ def lrot_deg(t):
 
 
 def blink_follow(s, rig, el, uv):
-    """'양쪽' 손잡이를 끄는 동안 같이 내려가야 하는 좌우 손잡이:
-    [(본 이름, 지금 자리 t, 따라간 자리 t)]. (한쪽 눈 = max(양쪽, 그쪽))"""
+    """끄는 손잡이를 따라 같이 움직여야 하는 다른 손잡이:
+    [(본 이름, 지금 자리 t, 따라간 자리 t)].
+    속눈썹 회전: '양쪽'을 끌면 왼쪽 · 오른쪽이 같은 만큼, 한쪽을 끌면 '양쪽'
+    (= 둘의 평균)이 절반만큼 따라간다."""
     out = []
-    if el["kind"] != "blink" or el.get("side"):
+    if el["kind"] != "lrot":
         return out
     from . import blink as BK
     from . import eye_vp as EV
     st9 = BK.stack_of(s, el["uid"])
     if st9 is None:
         return out
-    for sd in ("L", "R"):
-        hn = EV.hname(st9, sd)
-        pb = rig.pose.bones.get(hn)
+    me = rig.pose.bones.get(el["h"])
+    if me is None:
+        return out
+    dt = float(uv[0]) - max(0.0, min(1.0, -me.location[1] / el["vh"]))
+    for sd, k in ((("L", 1.0), ("R", 1.0)) if not el.get("side")
+                  else (("", 0.5),)):
+        pb = rig.pose.bones.get(EV.rname(st9, sd))
         if pb is None:
             continue
         cur = max(0.0, min(1.0, -pb.location[1] / el["vh"]))
-        new = max(float(uv[0]), BK.value(s, st9, sd))
-        out.append((hn, cur, new))
+        out.append((pb.name, cur, max(0.0, min(1.0, cur + dt * k))))
     return out
+
+
+def lrot_targets(s, st9, el, uv):
+    """회전 손잡이를 uv 자리에 놓았을 때 {'L': 도, 'R': 도} (바뀌는 쪽만).
+    '양쪽'은 지금의 좌우 차이를 그대로 둔 채 둘을 같은 만큼 돌린다."""
+    from . import blink as BK
+    d = lrot_deg(uv[0])
+    if el.get("side"):
+        return {el["side"]: d}
+    d9 = _ELIVE.setdefault(el["h"], {})
+    if "r0" not in d9:
+        d9["r0"] = (BK.rot_value(s, st9, "L"), BK.rot_value(s, st9, "R"))
+    l0, r0 = d9["r0"]
+    dd = d - (l0 + r0) / 2.0
+    return {"L": l0 + dd, "R": r0 + dd}
 
 
 def uv_now(rig, el):
@@ -262,8 +282,10 @@ def uv_now(rig, el):
 def uv_local(el, uv):
     if el["kind"] in ("esz", "ero"):   # ox, oy = 틀 안에서 손잡이의 제자리
         return el["ox"] + uv[0] * el["vh"], el["oy"]
-    if el["kind"] in ("bbase", "lrot"):
+    if el["kind"] == "bbase":
         return el.get("x0", 0.0), -uv[0] * el["vh"]
+    if el["kind"] == "lrot":           # oy = 회전 레일의 위 끝
+        return el.get("x0", 0.0), el.get("oy", 0.0) - uv[0] * el["vh"]
     if el["kind"] == "eps":
         return el["ox"] + uv[0] * el["pm"], el["oy"] + uv[1] * el["pm"]
     if el["kind"] == "grid":
@@ -317,7 +339,7 @@ def uv_clamp(el, x, y, snap=False):
         t = max(0.0, min(1.0, -y / el["vh"]))
         return (round(t * 20.0) / 20.0 if snap else t), 0.0
     if el["kind"] == "lrot":           # 가운데 = 0°, 위 = +, 아래 = −
-        t = max(0.0, min(1.0, -y / el["vh"]))
+        t = max(0.0, min(1.0, -(y - el.get("oy", 0.0)) / el["vh"]))
         if snap:
             t = round(t * 12.0) / 12.0        # Ctrl: 7.5° 단위
         elif abs(t - 0.5) < 0.025 and not el.get("_fine"):
@@ -624,17 +646,20 @@ def live(s, rig, el, uv):
         st9 = BK.stack_of(s, el["uid"])
         if st9 is None:
             return False
-        # 원래 자리의 손잡이는 숨기고 끄는 자리에 따라 그림 ('양쪽'이면 좌우도)
-        drag_hide(rig, el, [el["h"]] + [f[0] for f in
-                                        blink_follow(s, rig, el, uv)])
+        drag_hide(rig, el, [el["h"]])   # 원래 자리는 숨기고 끄는 자리에 따라 그림
         return BK.live(s, st9, el["side"], uv[0])
     if el["kind"] == "lrot":
         from . import blink as BK
         st9 = BK.stack_of(s, el["uid"])
         if st9 is None:
             return False
-        drag_hide(rig, el, [el["h"]])
-        return BK.rot_live(s, st9, el["side"], lrot_deg(uv[0]))
+        # 같이 움직이는 손잡이(양쪽 ↔ 왼쪽 · 오른쪽)도 숨기고 따라 그림
+        drag_hide(rig, el, [el["h"]] + [f[0] for f in
+                                        blink_follow(s, rig, el, uv)])
+        ok = True
+        for sd9, dg9 in lrot_targets(s, st9, el, uv).items():
+            ok = BK.rot_live(s, st9, sd9, dg9) and ok
+        return ok
     it = AT._find(s, el["uid"])
     if it is None:
         return False
@@ -784,9 +809,10 @@ def cancel(s, el):
         return
     if el["kind"] == "lrot":
         from . import blink as BK
+        _ELIVE.pop(el["h"], None)
         st9 = BK.stack_of(s, el["uid"])
         if st9 is not None:
-            BK.rot_live_clear(st9, el["side"])
+            BK.rot_live_clear(st9, el["side"] or None)
         return
     if el["kind"] in ("esz", "eps", "ero"):
         _ELIVE.pop(el["h"], None)
@@ -839,10 +865,16 @@ def commit(s, rig, el, uv):
         st9 = BK.stack_of(s, el["uid"])
         if st9 is None:
             return False
-        ok = BK.rot_commit(s, st9, el["side"], lrot_deg(uv[0]),
-                           key=EV._autokey())
-        rig.pose.bones[el["h"]].location[1] = -float(uv[0]) * el["vh"]
-        EV._LAST.setdefault(st9.uid, {}).pop("r" + el["side"], None)
+        tg9 = lrot_targets(s, st9, el, uv)
+        _ELIVE.pop(el["h"], None)
+        ok = True
+        for sd9, dg9 in tg9.items():
+            ok = BK.rot_commit(s, st9, sd9, dg9, key=EV._autokey()) and ok
+        try:        # 손잡이 셋의 자리를 값에서 다시 맞춤 ('양쪽' = 좌우의 평균)
+            EV._LAST.pop(st9.uid, None)
+            EV._sync(bpy.context.scene, True)
+        except Exception as e:
+            print("FSKR lash handle sync:", e)
         return ok
     if el["kind"] == "bbase":
         from . import blink as BK
@@ -874,18 +906,9 @@ def commit(s, rig, el, uv):
         st9 = BK.stack_of(s, el["uid"])
         if st9 is None:
             return False
-        t9 = float(uv[0])
-        if el["side"]:
-            # 한쪽 눈 손잡이: '양쪽'보다 더 감은 만큼만 그쪽 값이 된다. 양쪽 자리
-            # 까지(또는 그 위로) 올리면 0 = 다시 양쪽을 따라감
-            if t9 <= BK.value(s, st9, "") + 0.005:
-                t9 = 0.0
-        BK.commit(s, st9, el["side"], t9, key=EV._autokey())
-        try:        # 손잡이 셋의 자리를 값에서 다시 맞춤 (좌우 = max(양쪽, 그쪽))
-            EV._LAST.pop(st9.uid, None)
-            EV._sync(bpy.context.scene, True)
-        except Exception as e:
-            print("FSKR blink handle sync:", e)
+        BK.commit(s, st9, el["side"], uv[0], key=EV._autokey())
+        rig.pose.bones[el["h"]].location[1] = -float(uv[0]) * el["vh"]
+        EV.note(st9, el["side"], uv[0])
         return True
     it = AT._find(s, el["uid"])
     if it is None:
@@ -990,8 +1013,8 @@ def ghost_items(rig, el, uv):
             out.append((b, d, b is pb))
         return out
     out.append((pb, d, True))
-    if el["kind"] == "blink" and not el.get("side"):
-        try:                            # '양쪽': 좌우 손잡이도 같이 내려감
+    if el["kind"] == "lrot":
+        try:                            # 같이 움직이는 회전 손잡이
             s9 = bpy.context.scene.fskr
             F3 = frame_matrix(rig, el).to_3x3()
             for hn, cur, new in blink_follow(s9, rig, el, uv):
