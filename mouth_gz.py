@@ -754,8 +754,36 @@ def _sel_set(pb, v):
         pb.bone.select = v
 
 
+def _other_active(context, rig):
+    """활성 오브젝트가 리그가 아닌 다른 아마추어(메시 파츠의 핀)이고 거기에 고른
+    뼈가 있는가 → 그때는 단축키를 블렌더 기본 동작에 넘긴다.
+    (핀 아마추어가 활성이어도 고른 핀이 없으면 우리 손잡이의 단축키로 본다:
+    예전에는 활성 오브젝트만 보고 넘겨서, 핀을 한 번 만진 뒤로는 손잡이의
+    Alt+G · Alt+R · I · R · G 가 전부 먹지 않았다)"""
+    try:
+        act = context.active_object
+        if act is None or act is rig or act.type != 'ARMATURE':
+            return False
+        return any(_sel_get(pb) for pb in act.pose.bones)
+    except Exception:
+        return False
+
+
+def _active_handle(context, rig):
+    """리그의 활성 뼈 (활성 오브젝트가 핀 아마추어여도 리그 쪽 것을 본다)."""
+    try:
+        ab = context.active_pose_bone
+        if ab is not None and ab.id_data is rig:
+            return ab
+        b = rig.data.bones.active
+        return rig.pose.bones.get(b.name) if b is not None else None
+    except Exception:
+        return None
+
+
 def select_handle(rig, name):
-    """손잡이 본 하나만 선택 (활성)."""
+    """손잡이 본 하나만 선택 (활성). 같이 포즈 모드인 다른 아마추어(핀)의 선택은
+    풀고, 리그를 활성 오브젝트로 되돌린다 (단축키가 손잡이에 가도록)."""
     try:
         for pb in rig.pose.bones:
             if pb.name != name and _sel_get(pb):
@@ -764,6 +792,18 @@ def select_handle(rig, name):
         if pb is not None:
             _sel_set(pb, True)
             rig.data.bones.active = pb.bone
+        try:
+            ctx = bpy.context
+            for ob in ctx.objects_in_mode_unique_data:
+                if ob is rig or ob.type != 'ARMATURE':
+                    continue
+                for pb9 in ob.pose.bones:
+                    if _sel_get(pb9):
+                        _sel_set(pb9, False)
+            if rig.mode == 'POSE' and ctx.view_layer.objects.active is not rig:
+                ctx.view_layer.objects.active = rig
+        except Exception as e:
+            print("FSKR handle select (active):", e)
     except Exception as e:
         print("FSKR mouth select:", e)
 
@@ -1408,9 +1448,9 @@ class FSKR_OT_handle_rotate(bpy.types.Operator):
             s = context.scene.fskr
             rig = s.rig
             if context.mode != 'POSE' or getattr(s, "arrange", False) or \
-                    context.active_object is not rig:   # (핀 등 다른 아마추어)
+                    _other_active(context, rig):    # (핀 등 다른 아마추어)
                 return {'PASS_THROUGH'}
-            ab = context.active_pose_bone
+            ab = _active_handle(context, rig)
             if ab is None or ab.id_data is not rig or not _sel_get(ab):
                 return {'PASS_THROUGH'}
             el = grab_element(s, rig, ab.name)
@@ -1495,7 +1535,7 @@ class FSKR_OT_handle_clear(bpy.types.Operator):
             s = context.scene.fskr
             rig = s.rig
             if context.mode != 'POSE' or getattr(s, "arrange", False) or \
-                    context.active_object is not rig:   # (핀 등 다른 아마추어)
+                    _other_active(context, rig):    # (핀 등 다른 아마추어)
                 return {'PASS_THROUGH'}
             els = []
             for pb in rig.pose.bones:
@@ -1604,7 +1644,7 @@ class FSKR_OT_handle_key(bpy.types.Operator):
             s = context.scene.fskr
             rig = s.rig
             if context.mode != 'POSE' or getattr(s, "arrange", False) or \
-                    context.active_object is not rig:   # (핀 등 다른 아마추어)
+                    _other_active(context, rig):    # (핀 등 다른 아마추어)
                 return {'PASS_THROUGH'}
             els = []
             for pb in rig.pose.bones:
@@ -1679,9 +1719,9 @@ class FSKR_OT_mouth_grab(bpy.types.Operator):
             s = context.scene.fskr
             rig = s.rig
             if context.mode != 'POSE' or getattr(s, "arrange", False) or \
-                    context.active_object is not rig:   # (핀 등 다른 아마추어)
+                    _other_active(context, rig):    # (핀 등 다른 아마추어)
                 return {'PASS_THROUGH'}          # 조건이 아니면 일반 G로
-            ab = context.active_pose_bone
+            ab = _active_handle(context, rig)
             if ab is None or ab.id_data is not rig or not _sel_get(ab):
                 return {'PASS_THROUGH'}
             el = grab_element(s, rig, ab.name)

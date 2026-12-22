@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.346
+
+- Controller hotkeys (Alt+G, Alt+R, I, R, G) stopped working once a pin had been touched: the pin armature stayed the active object and the hotkeys were passed to Blender. Clicking a controller ring now makes the rig active again and clears pin selection; with a pin armature active but no pin selected the hotkeys go to the controllers.
+
 ## v1.0.345
 
 - Entering Pose Mode from a pin armature now also brings the character rig (and other pin armatures) into the same pose mode, so the viewport controllers are active either way.
