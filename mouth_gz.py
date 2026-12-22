@@ -133,6 +133,39 @@ def frame_matrix(rig, el):
     return rig.matrix_world @ rig.pose.bones[el["f"]].matrix
 
 
+FINE = 0.1          # Shift: 마우스 이동의 이만큼만 움직임 (미세 조정)
+
+
+def fine_point(st, p, on):
+    """Shift 미세 조정. st = {"a": 누른 순간의 점, "off": 누적 보정}.
+    누르고 있는 동안에는 누른 자리에서 FINE 배만 움직이고, 떼면 그 자리에서
+    이어서 보통 속도로 움직인다 (튀지 않음)."""
+    ox, oy = st.get("off", (0.0, 0.0))
+    if on:
+        if st.get("a") is None:
+            st["a"] = (p[0], p[1])
+        ax, ay = st["a"]
+        q = (ax + (p[0] - ax) * FINE, ay + (p[1] - ay) * FINE)
+        st["last"] = (q[0] - p[0], q[1] - p[1])
+        return q[0] + ox, q[1] + oy
+    if st.get("a") is not None:         # 뗀 순간: 그동안 덜 움직인 만큼을 보정에
+        lx, ly = st.get("last", (0.0, 0.0))
+        ox, oy = ox + lx, oy + ly
+        st["off"] = (ox, oy)
+        st["a"] = None
+    return p[0] + ox, p[1] + oy
+
+
+def fine_el(el, on):
+    """미세 조정 중에는 '근처에 살짝 붙기'를 끈다 (붙으면 미세하게 못 맞춤)."""
+    if not on:
+        return el
+    e2 = dict(el)
+    e2["snap"] = 0.0
+    e2["_fine"] = True
+    return e2
+
+
 _ELIVE = {}         # 감정표현 손잡이: 끌기 전 값 (취소용) · 마지막으로 적은 시각
 
 
@@ -249,7 +282,7 @@ def uv_clamp(el, x, y, snap=False):
         t = max(0.0, min(1.0, (x - el["ox"]) / el["vh"]))
         if snap:
             t = round(t * 24.0) / 24.0        # Ctrl: 15° 단위
-        elif abs(t - 0.5) < 0.03:
+        elif abs(t - 0.5) < 0.03 and not el.get("_fine"):
             t = 0.5                           # 0° 근처는 살짝 붙음
         return t, 0.0
     if el["kind"] == "bbase":
@@ -260,7 +293,7 @@ def uv_clamp(el, x, y, snap=False):
         v = max(-1.0, min(1.0, (y - el["oy"]) / el["pm"]))
         if snap:
             u, v = round(u * 4.0) / 4.0, round(v * 4.0) / 4.0
-        elif abs(u) < 0.06 and abs(v) < 0.06:
+        elif abs(u) < 0.06 and abs(v) < 0.06 and not el.get("_fine"):
             u = v = 0.0                       # 가운데 근처는 살짝 붙음
         return u, v
     if el["kind"] == "blink":
@@ -287,7 +320,8 @@ def uv_clamp(el, x, y, snap=False):
         elif snap:
             t = round(t * (8.0 if k == 9 else 20.0)) / (8.0 if k == 9
                                                         else 20.0)
-        elif abs(t - 0.5) < (0.03 if k == 9 else 0.015) and k in (0, 1, 8, 9):
+        elif abs(t - 0.5) < (0.03 if k == 9 else 0.015) and \
+                k in (0, 1, 8, 9) and not el.get("_fine"):
             t = 0.5                           # 100 % (×1) 근처는 살짝 붙음
         return t, 0.0
     if el["kind"] in ("pad", "gaze", "pos"):
@@ -828,6 +862,102 @@ def grab_element(s, rig, bone_name):
     return next((e for e in elements(s, rig) if e["h"] == bone_name), None)
 
 
+def key_element(s, rig, el):
+    """손잡이가 가리키는 값에 지금 프레임 키를 넣는다. → 넣었는지."""
+    if el["kind"] == "bbase":
+        return False                    # 기준 높이는 설정값 (키 없음)
+    if el["kind"] in ("esz", "eps", "ero"):
+        # 감정표현 슬롯: 켜짐 · 칸 · 크기 · 위치 · 회전을 한꺼번에 (값은 그대로)
+        from . import eye as EY
+        EM, est, k9 = _emo(s, el)
+        L9 = EM.slots(est)[k9] if est is not None else None
+        if L9 is None:
+            return False
+        for p9, c9 in ((EY._p_vis(est, L9), True),
+                       (EY._prop_cell(est, L9), True),
+                       (EY._p_sx(est, L9), False), (EY._p_sy(est, L9), False),
+                       (EY._p_px(est, L9), False), (EY._p_py(est, L9), False),
+                       (EY._p_rot(est, L9), False)):
+            EM._key(rig, p9, c9)
+        return True
+    sc = bpy.context.scene
+    ts = sc.tool_settings
+    a0 = ts.use_keyframe_insert_auto
+    snap = {}
+    for k9 in rig.keys():
+        v9 = rig[k9]
+        if isinstance(v9, (int, float)):
+            snap[k9] = v9
+    ok = False
+    try:
+        # 손을 뗄 때 쓰는 확정 함수는 자동 키가 켜져 있으면 키를 넣는다:
+        # 잠깐 켜고 지금 값을 그대로 확정시키면 값은 그대로, 키만 들어간다
+        ts.use_keyframe_insert_auto = True
+        ok = bool(commit(s, rig, el, uv_now(rig, el)))
+        # 손잡이 범위를 벗어난 값(숫자로 직접 넣은 값)은 확정하면서 범위 안으로
+        # 잘린다: 원래 값으로 되돌리고 그 값으로 키를 다시 넣는다
+        for k9, v9 in snap.items():
+            try:
+                if k9 in rig.keys() and abs(float(rig[k9]) - float(v9)) > 1e-6:
+                    rig[k9] = v9
+                    rig.keyframe_insert('["%s"]' % k9)
+            except Exception:
+                pass
+    finally:
+        ts.use_keyframe_insert_auto = a0
+    return ok
+
+
+class FSKR_OT_handle_key(bpy.types.Operator):
+    bl_idname = "fskr.handle_key"
+    bl_label = "컨트롤러 값에 키 넣기"
+    bl_description = ("뷰포트 컨트롤러의 손잡이를 고르고 I: 그 손잡이의 값에 지금 "
+                      "프레임 키를 넣습니다 (손잡이가 아니면 보통의 I로 넘어감)")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        try:
+            return context.scene.fskr.rig is not None
+        except Exception:
+            return False
+
+    def invoke(self, context, event):
+        try:
+            s = context.scene.fskr
+            rig = s.rig
+            if context.mode != 'POSE' or getattr(s, "arrange", False):
+                return {'PASS_THROUGH'}
+            els = []
+            for pb in rig.pose.bones:
+                if _sel_get(pb) and pb.name.startswith(
+                        ("FP_spr_", "FP_eye_", "FP_eyp_")):
+                    el = grab_element(s, rig, pb.name)
+                    if el is not None:
+                        els.append(el)
+            if not els:
+                return {'PASS_THROUGH'}         # 손잡이가 아니면 보통의 I
+            n = sum(1 for el in els if key_element(s, rig, el))
+            if n:
+                self.report({'INFO'}, _tr_k("키를 넣었습니다 (%d)") % n)
+            else:
+                self.report({'WARNING'}, _tr_k("이 손잡이의 값은 키를 넣지 "
+                                               "않는 설정값입니다"))
+            context.area.tag_redraw()
+            return {'FINISHED'}
+        except Exception as e:
+            print("FSKR handle key:", e)
+            return {'PASS_THROUGH'}
+
+
+def _tr_k(t):
+    try:
+        from .core import _tr
+        return _tr(t)
+    except Exception:
+        return t
+
+
 class FSKR_OT_mouth_grab(bpy.types.Operator):
     bl_idname = "fskr.mouth_grab"
     bl_label = "입 손잡이 이동"
@@ -892,6 +1022,7 @@ class FSKR_OT_mouth_grab(bpy.types.Operator):
             if p is None:
                 return {'PASS_THROUGH'}
             self.off = (x - p[0], y - p[1])
+            self._fine = {}
             _OVERRIDE[el["h"]] = self.uv
             self._dh = bpy.types.SpaceView3D.draw_handler_add(
                 _draw_ring, (rig.name, el, None), 'WINDOW', 'POST_VIEW')
@@ -917,12 +1048,16 @@ class FSKR_OT_mouth_grab(bpy.types.Operator):
             # INBETWEEN_MOUSEMOVE(프레임 사이에 끼어 오는 이동)는 건너뜀: 그것까지
             # 다 처리하면 한 프레임에 여러 번 다시 계산해서 G로 끌 때만 끊겼다
             # (고리를 끄는 쪽은 원래 프레임당 한 번만 옴)
-            if event.type in {'MOUSEMOVE', 'LEFT_CTRL', 'RIGHT_CTRL'}:
+            if event.type in {'MOUSEMOVE', 'LEFT_CTRL', 'RIGHT_CTRL',
+                              'LEFT_SHIFT', 'RIGHT_SHIFT'}:
                 o, d = self._ray(context, event)
                 p = local_from_ray(rig, self.el, o, d)
                 if p is not None:
-                    self.uv = uv_clamp(self.el, p[0] + self.off[0],
-                                       p[1] + self.off[1], event.ctrl)
+                    # Shift = 미세 조정 (마우스의 1/10만 움직임)
+                    q = fine_point(self._fine, p, bool(event.shift))
+                    self.uv = uv_clamp(fine_el(self.el, event.shift),
+                                       q[0] + self.off[0],
+                                       q[1] + self.off[1], event.ctrl)
                     _OVERRIDE[self.el["h"]] = self.uv
                     live(s, rig, self.el, self.uv)
                     ws = values(self.el, self.uv)
@@ -949,7 +1084,7 @@ class FSKR_GT_mouth_handle(bpy.types.Gizmo):
     bl_idname = "FSKR_GT_mouth_handle"
 
     __slots__ = ("el", "uv", "off", "shape_ring", "shape_hit", "drag",
-                 "moved", "m0")
+                 "moved", "m0", "fine")
 
     def setup(self):
         self.shape_ring = self.new_custom_shape('TRIS', _disc(_R * 0.62, _R))
@@ -985,6 +1120,7 @@ class FSKR_GT_mouth_handle(bpy.types.Gizmo):
             o, d = self._ray(context, event)
             p = local_from_ray(rig, self.el, o, d)
             self.off = (x - p[0], y - p[1]) if p is not None else (0.0, 0.0)
+            self.fine = {}
             self.drag = True
             self.moved = False
             self.m0 = (event.mouse_x, event.mouse_y)
@@ -1006,8 +1142,10 @@ class FSKR_GT_mouth_handle(bpy.types.Gizmo):
             o, d = self._ray(context, event)
             p = local_from_ray(rig, self.el, o, d)
             if p is not None:
-                self.uv = uv_clamp(self.el, p[0] + self.off[0],
-                                   p[1] + self.off[1], 'SNAP' in tweak)
+                fn9 = 'PRECISE' in tweak        # Shift = 미세 조정
+                q = fine_point(self.fine, p, fn9)
+                self.uv = uv_clamp(fine_el(self.el, fn9), q[0] + self.off[0],
+                                   q[1] + self.off[1], 'SNAP' in tweak)
                 live(s, rig, self.el, self.uv)
                 self.matrix_basis = handle_matrix(rig, self.el, self.uv)
                 context.area.tag_redraw()
@@ -1120,7 +1258,8 @@ _REG = []
 
 
 def register():
-    for cls in (FSKR_OT_mouth_grab, FSKR_GT_mouth_handle, FSKR_GGT_mouth):
+    for cls in (FSKR_OT_mouth_grab, FSKR_OT_handle_key,
+                FSKR_GT_mouth_handle, FSKR_GGT_mouth):
         try:
             bpy.utils.register_class(cls)
             _REG.append(cls)
@@ -1135,3 +1274,19 @@ def unregister():
             bpy.utils.unregister_class(cls)
         except Exception:
             pass
+
+
+try:
+    from .core import _EN, _JA, _ZH
+    for _k, _e, _j in (
+            ("컨트롤러 값에 키 넣기", "Key the controller value",
+             "コントローラーの値にキーを打つ"),
+            ("키를 넣었습니다 (%d)", "Keys inserted (%d)", "キーを打ちました (%d)"),
+            ("이 손잡이의 값은 키를 넣지 않는 설정값입니다",
+             "This handle is a setting, not a keyable value",
+             "このハンドルは設定値のためキーを打ちません")):
+        _EN.setdefault(_k, _e)
+        _JA.setdefault(_k, _j)
+        _ZH.setdefault(_k, _e)
+except Exception:
+    pass

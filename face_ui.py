@@ -191,7 +191,8 @@ EY.FSKR_Settings.__annotations__["show_canvas_add"] = bpy.props.BoolProperty(
 SPRITE_TABS = (
     ('SETUP', "준비", "① 얼굴 캔버스 · ② 위치 마커 · ③ 스프라이트 시트",
      'MESH_UVSPHERE', 0),
-    ('PARTS', "파츠", "④ 캔버스 레이어 (파츠 배치)", 'IMAGE_DATA', 1),
+    ('PARTS', "파츠", "④ 캔버스 레이어 (파츠 배치) · ⑤ 표정 프리셋",
+     'IMAGE_DATA', 1),
     ('EXPR', "표정", "⑤ 표정 프리셋", 'SHAPEKEY_DATA', 2),
     ('MOUTH', "입", "⑥ 입 시퀀스 · 립싱크", 'SPEAKER', 3),
     ('GAZE', "시선", "시선 (눈동자 이동)", 'ORIENTATION_VIEW', 4),
@@ -2048,8 +2049,10 @@ def _paste(layout, owner, attr="name"):
 def sprite_tab_on(context, tab):
     """스프라이트 방식이고 지금 탭이 tab 인지."""
     s = context.scene.fskr
-    return (getattr(s, "ui_mode", 'DRIVER') == 'SPRITE'
-            and getattr(s, "sprite_tab", 'SETUP') == tab)
+    cur = getattr(s, "sprite_tab", 'SETUP')
+    if cur == 'EXPR':       # 예전 파일이 없어진 '표정' 탭에 머물러 있으면 '파츠'로
+        cur = 'PARTS'
+    return getattr(s, "ui_mode", 'DRIVER') == 'SPRITE' and cur == tab
 
 
 class _SpritePanel:
@@ -3157,7 +3160,7 @@ class FSKR_PT_f4_layers(_SpritePanel, bpy.types.Panel):
 
 
 class FSKR_PT_f5_presets(_SpritePanel, bpy.types.Panel):
-    _tab = 'EXPR'
+    _tab = 'PARTS'          # (1.0.315: '표정' 탭을 없애고 '파츠' 탭 아래로)
     bl_label = "⑤ 표정 프리셋"
     bl_order = 5
 

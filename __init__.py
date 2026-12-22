@@ -246,6 +246,12 @@ def register():
             addon_keymaps.append((km, kmi))
         except Exception as e:
             print("FSKR mouth grab keymap:", e)
+        # 컨트롤러 손잡이를 고르고 I = 그 값에 키 (손잡이가 아니면 보통의 I로 통과)
+        try:
+            kmi = km.keymap_items.new("fskr.handle_key", 'I', 'PRESS')
+            addon_keymaps.append((km, kmi))
+        except Exception as e:
+            print("FSKR handle key keymap:", e)
         # Alt+G/R/S: 몸 본과 함께 선택된 페이스 컨트롤러는 보호
         for ck, cw in (('G', 'LOC'), ('R', 'ROT'), ('S', 'SCALE')):
             kmi = km.keymap_items.new("fskr.pose_clear_guard", ck, 'PRESS',

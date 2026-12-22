@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.315
+
+### Added
+- Shift = fine adjustment while dragging a viewport controller handle (gizmo drag and G-key grab): one tenth of the mouse movement, sticky snapping off while held, no jump on release.
+- I on selected controller handles inserts keys on the values they control (emote slot handles key the whole slot). Passes through to the normal I for other bones.
+
+### Changed
+- The "표정" tab is removed; the expression presets panel now lives at the bottom of the "파츠" tab.
+
 ## v1.0.314
 
 ### Added
