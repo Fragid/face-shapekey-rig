@@ -1210,6 +1210,8 @@ def _add_tag_items(self, context):
     items = []
     if st is not None:
         for i, g in enumerate(st.tags):
+            if g.mouth:             # 입은 '입' 탭의 '입 만들기'로만
+                continue
             items.append((g.uid, g.name, "", i))
     items.append(("__NEW__", _tr("+ 새 태그"), _tr("이름을 정해 새로 만듭니다"),
                   len(items)))
@@ -1247,6 +1249,9 @@ class FSKR_OT_part_add(bpy.types.Operator):
                                     options={'HIDDEN', 'SKIP_SAVE'})
     new_marker: bpy.props.EnumProperty(name="기준 마커",
                                        items=_add_marker_items)
+    # '입' 탭의 '입 만들기'가 쓰는 입 태그 (창의 태그 목록에는 입 태그가 없음)
+    mouth_tag: bpy.props.StringProperty(default="",
+                                        options={'HIDDEN', 'SKIP_SAVE'})
 
     @classmethod
     def poll(cls, context):
@@ -1323,7 +1328,10 @@ class FSKR_OT_part_add(bpy.types.Operator):
             wm = context.window_manager
             self.part_name = wm.fskr_dlg_part
             self.new_name = wm.fskr_dlg_tag
-        if self.tag == "__NEW__" or not self.tag:
+        g = EY.find_tag(st, self.mouth_tag) if self.mouth_tag else None
+        if g is not None:
+            pass
+        elif self.tag == "__NEW__" or not self.tag:
             g = new_tag(st, self.new_name,
                         "" if self.new_marker == "NONE" else self.new_marker)
         else:
@@ -1981,12 +1989,17 @@ class FSKR_UL_face_layers(bpy.types.UIList):
     def filter_items(self, context, data, propname):
         items = getattr(data, propname)
         f = data.tag_filter
+        g9 = EY.find_tag(data, f) if f else None
+        if g9 is None or g9.mouth:      # 없어진 태그 · 입 태그로 걸러 둔 예전 파일
+            f = ""
         flags = []
         pa = getattr(data, "part_set_active", -1)
         mem = EY.part_set_members(data.part_sets[pa]) \
             if 0 <= pa < len(data.part_sets) else None
         for it in items:
             ok = not f or it.tag == f
+            if getattr(it, "kind", 'PART') == 'MOUTH':
+                ok = False          # 입은 '입' 탭에서만 다룸
             if ok and mem is not None and it.lid not in mem:
                 ok = False          # 폴더 보기: 그 폴더의 파츠만
             # 접힌 부모의 자손은 숨김
@@ -2926,10 +2939,11 @@ class FSKR_PT_f4_layers(_SpritePanel, bpy.types.Panel):
         hr.label(text=_tr("태그 (그룹)"), icon='OUTLINER_COLLECTION')
         hr.operator("fskr.tag_base", text="", icon='PRESET')
         hr.operator("fskr.tag_add", text="", icon='ADD')
-        if not len(st.tags):
+        ptags = [g for g in st.tags if not g.mouth]     # 입 태그는 안 보임
+        if not ptags:
             tb.label(text=_tr("+ 로 태그를 만들거나, 파츠를 추가할 때 '새 "
                               "태그'로 바로 만드세요"), icon='INFO')
-        for g in st.tags:
+        for g in ptags:
             r = tb.row(align=True)
             r.prop(g, "expand", text="", emboss=False,
                    icon='TRIA_DOWN' if g.expand else 'TRIA_RIGHT')
@@ -2948,7 +2962,6 @@ class FSKR_PT_f4_layers(_SpritePanel, bpy.types.Panel):
                 rr = gb.row(align=True)
                 rr.prop(g, "sym", toggle=True, icon='MOD_MIRROR')
                 rr.prop(g, "look", toggle=True, icon='ORIENTATION_VIEW')
-                rr.prop(g, "mouth", toggle=True, icon='SPEAKER')
                 gb.prop(g, "over", toggle=True, icon='XRAY')
                 rr = gb.row(align=True)
                 rr.prop(g, "size")
@@ -2957,7 +2970,7 @@ class FSKR_PT_f4_layers(_SpritePanel, bpy.types.Panel):
                 ri = gb.row(align=True)
                 ri.label(text=_tr("키 보간"), icon='IPO_BEZIER')
                 ri.prop(g, "key_interp", expand=True)
-        if len(st.tags):
+        if ptags:
             col.prop(st, "tag_filter_pick", text="")
         # 파츠 폴더 (보이는 파츠 구성 묶음)
         if 0 <= st.part_set_active < len(st.part_sets):
@@ -2975,6 +2988,10 @@ class FSKR_PT_f4_layers(_SpritePanel, bpy.types.Panel):
                           "layers", st, "layer_index", rows=6)
         cc = row.column(align=True)
         cc.operator("fskr.part_add", text="", icon='ADD')
+        # 목록에 안 보이는 입이 골라져 있으면 지우기·순서 버튼은 잠금
+        cc = cc.column(align=True)
+        cc.enabled = not (0 <= st.layer_index < len(st.layers) and
+                          st.layers[st.layer_index].kind == 'MOUTH')
         cc.operator("fskr.eye_layer_remove", text="",
                     icon='REMOVE').uid = st.uid
         cc.operator("fskr.eye_layer_duplicate", text="",
@@ -3036,6 +3053,8 @@ class FSKR_PT_f4_layers(_SpritePanel, bpy.types.Panel):
         kb.prop(st, "autokey", icon='REC', text=_tr("바꾸면 자동 키"))
 
     def _draw_detail(self, context, lay, s, st, L, rig):
+        if getattr(L, "kind", 'PART') == 'MOUTH':
+            return                  # 입은 '입' 탭에서만 다룸 (목록에도 없음)
         col = _step(lay, "", _tr("선택한 파츠: ") + L.name, True,
                     'RENDERLAYERS')
         r = col.row(align=True)
@@ -3052,8 +3071,7 @@ class FSKR_PT_f4_layers(_SpritePanel, bpy.types.Panel):
         if getattr(L, "kind", 'PART') == 'FOLDER':
             self._draw_folder(col, s, st, L, rig)
             return
-        ait9 = EY._layer_atlas(s, L) if L.kind == 'MOUTH' else None
-        if ait9 is not None and AT.is_morph(ait9):
+        if L.kind == 'MOUTH':
             # 입은 ⑥ '입' 탭에서만 다룸 (여기서 건드리면 두 군데가 엇갈림)
             from . import mouth as MO
             nb = col.box().column(align=True)

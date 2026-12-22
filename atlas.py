@@ -4249,8 +4249,8 @@ class FSKR_PT_atlas(bpy.types.Panel):
                             text=_tr("④ 입 파츠에 이 시트 연결"),
                             icon='LINKED').uid = it.uid
             else:
-                wb.label(text=_tr("④에서 + → 이 시트의 입 모양 → '입' 태그로 "
-                                  "입 파츠를 만드세요"), icon='INFO')
+                wb.label(text=_tr("맨 위의 '입 만들기'로 입 파츠를 만드세요"),
+                         icon='INFO')
         stale = _is_stale(it)
         if it.show_settings or stale:
             self._draw_settings(context, box, s, it, stale)
@@ -4265,6 +4265,9 @@ class FSKR_PT_atlas(bpy.types.Panel):
         # 얼굴 캔버스 입: ④ 파츠 속성과 똑같은 모양 (그림·일괄 조절·배치·키)
         from . import eye as EY
         ml = EY.mouth_layers(s, it) if it.method == 'CANVAS' else []
+        if ml:
+            from . import mouth as MO
+            MO.draw_order(col, s, it)       # 파츠 목록에 입이 없으므로 여기서
         if ml and is_morph(it):
             from . import mouth as MO
             MO.draw(col, context, s, rig, it, has_icons)

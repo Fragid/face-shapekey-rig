@@ -2580,7 +2580,7 @@ class FSKR_OT_mouth_create(bpy.types.Operator):
             g = FU.new_tag(st, _tr("입"))
             g.mouth = True
         n0 = len(st.layers)
-        r = bpy.ops.fskr.part_add(sheet=sh.uid, tag=g.uid)
+        r = bpy.ops.fskr.part_add(sheet=sh.uid, mouth_tag=g.uid)
         if 'FINISHED' not in r or len(st.layers) <= n0:
             self.report({'ERROR'}, _tr("입 파츠를 만들지 못했습니다"))
             return {'CANCELLED'}
@@ -2646,6 +2646,74 @@ def draw_start(layout, context, s, first):
     g.active = False
     g.scale_y = 0.8
     g.label(text=_tr("칸마다 입 모양이 하나씩 그려진 이미지 한 장이면 됩니다"))
+
+
+def order_info(s, it):
+    """입 파츠가 그려지는 순서: (스택, 입 레이어, 바로 앞 파츠, 바로 뒤 파츠)."""
+    from . import eye as EY
+    ml = EY.mouth_layers(s, it)
+    if not ml:
+        return None
+    st, L = ml[0]
+    idx = {x.lid: k for k, x in enumerate(st.layers)}
+    P = EY.layer_parent(st, L)
+    sibs = EY.layer_children(st, P) if P is not None else \
+        [x for x in st.layers if EY.layer_parent(st, x) is None]
+    sibs = sorted(sibs, key=lambda n: idx[n.lid])
+    i = next(k for k, x in enumerate(sibs) if x.lid == L.lid)
+    return (st, L, sibs[i - 1] if i > 0 else None,
+            sibs[i + 1] if i + 1 < len(sibs) else None)
+
+
+class FSKR_OT_mouth_order(bpy.types.Operator):
+    bl_idname = "fskr.mouth_order"
+    bl_label = "입 그리는 순서"
+    bl_description = ("입을 다른 파츠보다 앞에 / 뒤에 그립니다 (한 번에 파츠 "
+                      "하나씩 넘어감)")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN'})
+    direction: bpy.props.IntProperty(default=-1, options={'HIDDEN'})
+
+    def execute(self, context):
+        from . import eye as EY
+        s = context.scene.fskr
+        it = AT._find(s, self.uid)
+        o = order_info(s, it) if it is not None else None
+        if o is None:
+            return {'CANCELLED'}
+        st, L = o[0], o[1]
+        if not EY.tree_move(st, L, self.direction):
+            return {'CANCELLED'}
+        EY.eye_build(s, st)
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+def draw_order(col, s, it):
+    """⑥ 입 그리는 순서 (파츠 목록에는 입이 없으므로 여기서 정함)."""
+    o = order_info(s, it)
+    if o is None:
+        return
+    st, L, front, back = o
+    b = col.box().column(align=True)
+    r = b.row(align=True)
+    r.label(text=_tr("그리는 순서"), icon='RENDERLAYERS')
+    sub = r.row(align=True)
+    sub.enabled = front is not None
+    op = sub.operator("fskr.mouth_order", text=_tr("앞으로"), icon='TRIA_UP')
+    op.uid, op.direction = it.uid, -1
+    sub = r.row(align=True)
+    sub.enabled = back is not None
+    op = sub.operator("fskr.mouth_order", text=_tr("뒤로"), icon='TRIA_DOWN')
+    op.uid, op.direction = it.uid, 1
+    g = b.column(align=True)
+    g.active = False
+    g.scale_y = 0.8
+    g.label(text=_tr("바로 앞: %s") % (front.name if front is not None
+                                     else _tr("없음 (맨 앞)")))
+    g.label(text=_tr("바로 뒤: %s") % (back.name if back is not None
+                                     else _tr("없음 (맨 뒤)")))
 
 
 def draw_place(col, s, rig, it):
@@ -2890,6 +2958,7 @@ def draw_mini(b, rig, it):
 
 mouth_classes = (
     FSKR_OT_mouth_from_part, FSKR_OT_mouth_create, FSKR_OT_mouth_place_fix,
+    FSKR_OT_mouth_order,
     FSKR_OT_mouth_pad_slot, FSKR_OT_mouth_ex, FSKR_OT_mouth_bend0,
     FSKR_OT_mouth_setup, FSKR_OT_mouth_set_add, FSKR_OT_mouth_set_remove,
     FSKR_OT_mouth_set_use, FSKR_OT_mouth_extra_add,
@@ -2940,3 +3009,23 @@ def mouth_unregister():
     except Exception:
         pass
     _ALPHA.clear()
+
+
+try:
+    from .core import _EN, _JA, _ZH
+    for _k, _e, _j in (
+            ("입 그리는 순서", "Mouth draw order", "口の描画順"),
+            ("그리는 순서", "Draw order", "描画順"),
+            ("앞으로", "Forward", "前へ"), ("뒤로", "Back", "後ろへ"),
+            ("바로 앞: %s", "In front: %s", "すぐ前: %s"),
+            ("바로 뒤: %s", "Behind: %s", "すぐ後ろ: %s"),
+            ("없음 (맨 앞)", "none (frontmost)", "なし (最前面)"),
+            ("없음 (맨 뒤)", "none (backmost)", "なし (最背面)"),
+            ("맨 위의 '입 만들기'로 입 파츠를 만드세요",
+             "Create the mouth with 'Create mouth' at the top",
+             "上の「口を作る」で口パーツを作ってください")):
+        _EN.setdefault(_k, _e)
+        _JA.setdefault(_k, _j)
+        _ZH.setdefault(_k, _e)
+except Exception:
+    pass

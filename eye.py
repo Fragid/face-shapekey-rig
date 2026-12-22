@@ -1076,8 +1076,9 @@ def tree_normalize(st):
     _apply_order(st, _tree_order(st, lambda n: idx[n.lid]))
 
 
-def tree_move(st, L, direction):
-    """형제끼리 한 칸 이동 (자식이 있으면 묶음째)."""
+def tree_move(st, L, direction, skip_mouth=False):
+    """형제끼리 한 칸 이동 (자식이 있으면 묶음째).
+    skip_mouth: 목록에 안 보이는 입 파츠는 건너뛰고 그다음 것과 자리를 바꿈."""
     idx = {x.lid: k for k, x in enumerate(st.layers)}
     P = layer_parent(st, L)
     sibs = layer_children(st, P) if P is not None else \
@@ -1085,6 +1086,9 @@ def tree_move(st, L, direction):
     sibs.sort(key=lambda n: idx[n.lid])
     i = next(k for k, x in enumerate(sibs) if x.lid == L.lid)
     j = i + direction
+    while skip_mouth and 0 <= j < len(sibs) and \
+            getattr(sibs[j], "kind", 'PART') == 'MOUTH':
+        j += direction
     if not (0 <= j < len(sibs)):
         return False
     key = {x.lid: idx[x.lid] for x in st.layers}
@@ -1513,6 +1517,10 @@ def _layer_tag_items(self, context):
     items = [("NONE", _tr("태그 없음"), "", 0)]
     if st is not None:
         for i, g in enumerate(st.tags):
+            # 입 태그는 파츠 쪽에서 고를 수 없음 (입은 '입' 탭에서만). 이미 그
+            # 태그인 파츠는 지금 값이 보이도록 남김
+            if g.mouth and g.uid != self.tag:
+                continue
             items.append((g.uid, g.name, "", i + 1))
     return _stable_items("elt_%s" % self.lid, items)
 
@@ -1534,6 +1542,8 @@ def _layer_tag_set(self, v):
 def _filter_items(self, context):
     items = [("ALL", _tr("전체"), "", 0)]
     for i, g in enumerate(self.tags):
+        if g.mouth:                 # 입은 파츠 목록에서 다루지 않음
+            continue
         items.append((g.uid, g.name, "", i + 1))
     return _stable_items("eflt_%s" % self.uid, items)
 
@@ -9530,7 +9540,8 @@ class FSKR_OT_eye_layer_move(bpy.types.Operator):
         i = st.layer_index
         if not (0 <= i < len(st.layers)):
             return {'CANCELLED'}
-        if not tree_move(st, st.layers[i], self.direction):
+        if not tree_move(st, st.layers[i], self.direction,
+                         skip_mouth=st.layers[i].kind != 'MOUTH'):
             return {'CANCELLED'}
         eye_build(s, st)
         _redraw_ui(context)

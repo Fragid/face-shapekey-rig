@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.319
+
+### Changed
+- The mouth is no longer handled in the "파츠" tab: mouth tags are hidden from the tag list, the group filter and the add-part dialog, and mouth layers are hidden from the parts list. Existing mouths are untouched.
+- The "입" tab gets a draw-order control for the mouth (forward / back, with the neighbouring parts shown).
+- Moving a part up/down in the parts list skips over the hidden mouth layer.
+
 ## v1.0.318
 
 ### Fixed
