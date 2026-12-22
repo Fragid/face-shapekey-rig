@@ -2597,7 +2597,7 @@ class FSKR_PT_f3_sheets(_SpritePanel, bpy.types.Panel):
 
 class FSKR_PT_f7_gaze(_SpritePanel, bpy.types.Panel):
     bl_idname = "FSKR_PT_gaze_tab"
-    bl_label = "시선 (눈동자 이동)"
+    bl_label = "눈 (깜빡임 · 시선)"
     bl_order = 7
     _tab = 'GAZE'
 
@@ -2612,6 +2612,11 @@ class FSKR_PT_f7_gaze(_SpritePanel, bpy.types.Panel):
             lay.label(text=_tr("먼저 ①에서 얼굴 캔버스를 만드세요"),
                       icon='INFO')
             return
+        try:        # 눈 깜빡임 (기준 높이에서 세로로 감김)
+            from . import blink as BK
+            BK.draw(lay, s, st)
+        except Exception as e:
+            lay.label(text=str(e), icon='ERROR')
         has_pad = EY._gaze_bone(st) is not None
         # 1) 컨트롤러
         from . import mouth as MO
@@ -5759,3 +5764,5 @@ face_classes = face_classes + (FSKR_OT_canvas_target_head,
                                FSKR_OT_face_fix_weights)
 
 face_classes = face_classes + (FSKR_OT_gaze_auto,)
+from . import blink as _BK                    # noqa: E402
+face_classes = face_classes + _BK.classes

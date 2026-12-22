@@ -114,6 +114,11 @@ def elements(s, rig):
                                 "lk": (EY.GAZE_LX + sfx, EY.GAZE_LY + sfx)})
     except Exception as e:
         print("FSKR gaze gizmo:", e)
+    try:        # 눈 깜빡임 슬라이더
+        from . import eye_vp as EV
+        out.extend(EV.gz_elements(s, rig))
+    except Exception as e:
+        print("FSKR eye vp elements:", e)
     return out
 
 
@@ -130,6 +135,8 @@ def frame_matrix(rig, el):
 
 def uv_now(rig, el):
     b = rig.pose.bones[el["h"]]
+    if el["kind"] == "blink":          # 위 = 0(열림), 아래 = 1(닫힘)
+        return (max(0.0, min(1.0, -b.location[1] / el["vh"])), 0.0)
     if el["kind"] == "grid":
         return (float(b.location[0]), float(b.location[1]))
     if el["kind"] in ("tw", "open"):
@@ -144,6 +151,8 @@ def uv_now(rig, el):
 def uv_local(el, uv):
     if el["kind"] == "grid":
         return uv[0], uv[1]
+    if el["kind"] == "blink":
+        return 0.0, -uv[0] * el["vh"]
     if el["kind"] in ("tw", "open"):
         if el.get("ax", 1) == 0:
             return uv[0] * el["vh"], 0.0
@@ -177,6 +186,11 @@ def uv_clamp(el, x, y, snap=False):
     """snap = Ctrl (무조건 가장 가까운 앵커). 평소에는 '앵커 스냅 임계값'
     반경 안에서만 앵커에 붙는다."""
     from .mouth import pad_snap, sld_snap
+    if el["kind"] == "blink":
+        t = max(0.0, min(1.0, -y / el["vh"]))
+        if snap:
+            t = round(t * 10.0) / 10.0        # Ctrl: 10 % 단위
+        return t, 0.0
     if el["kind"] == "grid":       # 항상 칸(또는 '없음') 가운데에 붙음
         from . import atlas_vp as AV
         return AV._grid_loc(el["m"], el["d"],
@@ -221,6 +235,8 @@ def uv_clamp(el, x, y, snap=False):
 def values(el, uv):
     """손잡이 위치 → {입 키: 값}."""
     from . import mouth as MO
+    if el["kind"] == "blink":
+        return {"%": round(float(uv[0]) * 100.0)}
     if el["kind"] == "grid":
         from . import atlas_vp as AV
         i9 = AV._grid_idx(el["m"], el["d"], uv[0], uv[1])
@@ -318,6 +334,10 @@ def live(s, rig, el, uv):
     from . import mouth as MO
     if el["kind"] == "gaze":
         return _gaze_live(s, rig, el, uv)
+    if el["kind"] == "blink":
+        from . import blink as BK
+        st9 = BK.stack_of(s, el["uid"])
+        return st9 is not None and BK.live(s, st9, el["side"], uv[0])
     it = AT._find(s, el["uid"])
     if it is None:
         return False
@@ -455,6 +475,12 @@ def _pos_commit(s, rig, it, el, uv):
 def cancel(s, el):
     from . import atlas as AT
     from . import mouth as MO
+    if el["kind"] == "blink":
+        from . import blink as BK
+        st9 = BK.stack_of(s, el["uid"])
+        if st9 is not None:
+            BK.live_clear(st9, el["side"])
+        return
     if el["kind"] == "grid":
         v0 = _GRID0.pop(el["h"], None)
         if v0 is not None and s.rig is not None:
@@ -488,6 +514,16 @@ def commit(s, rig, el, uv):
     from . import mouth as MO
     if el["kind"] == "gaze":
         return _gaze_commit(s, rig, el, uv)
+    if el["kind"] == "blink":
+        from . import blink as BK
+        from . import eye_vp as EV
+        st9 = BK.stack_of(s, el["uid"])
+        if st9 is None:
+            return False
+        BK.commit(s, st9, el["side"], uv[0], key=EV._autokey())
+        rig.pose.bones[el["h"]].location[1] = -float(uv[0]) * el["vh"]
+        EV.note(st9, el["side"], uv[0])
+        return True
     it = AT._find(s, el["uid"])
     if it is None:
         return False
@@ -605,7 +641,8 @@ def _draw_ring(rig_name, el, opself):
 
 def grab_element(s, rig, bone_name):
     """이 본이 입 패드/슬라이더 손잡이면 그 정보."""
-    if not bone_name or not bone_name.startswith(("FP_spr_", "FP_eye_")):
+    if not bone_name or not bone_name.startswith(("FP_spr_", "FP_eye_",
+                                                  "FP_eyp_")):
         return None
     return next((e for e in elements(s, rig) if e["h"] == bone_name), None)
 

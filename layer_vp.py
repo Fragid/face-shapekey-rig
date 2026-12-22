@@ -792,6 +792,14 @@ def controllers(s, st):
         if nm["f"] in pbs:
             out.append(("layer", L.name or L.lid, pbs.get(nm["f"]),
                         pbs.get(nm["h"])))
+    try:        # 눈 깜빡임 슬라이더
+        from . import eye_vp as EV
+        b9 = EV._base(st)
+        if b9 + "_frame" in pbs:
+            out.append(("blink", _tr("눈 깜빡임"), pbs.get(b9 + "_frame"),
+                        pbs.get(EV.hname(st, ""))))
+    except Exception:
+        pass
     b = PV._base(st)
     if b + "_frame" in pbs:
         out.append(("preset", _tr("표정"), pbs.get(b + "_frame"),
@@ -867,7 +875,7 @@ def _norm_tops(ctl):
 
 
 def layout(context, s, st, _chain=True):
-    """기본 배치: 맨 아래 시선, 그 위 표정 목록, 그 위 파츠 격자, 맨 위 입.
+    """기본 배치: 맨 아래 시선, 그 위 표정 목록, 그 위 파츠 격자, 입, 맨 위 눈.
 
     시선 패드(없으면 FP_root) 왼쪽 아래를 기준으로 왼쪽 맞춤해 위로 쌓는다.
     파츠 격자는 한 줄에 최대 4개씩, 레이어 목록 순서대로 위에서부터.
@@ -890,6 +898,7 @@ def layout(context, s, st, _chain=True):
     pre = [c for c in ctl if c[0] == "preset"]
     grids = [c for c in ctl if c[0] == "layer"]
     mouth = [c for c in ctl if c[0] == "mouth"]
+    blink = [c for c in ctl if c[0] == "blink"]
     # 기준: 패널 바닥(그랩 바·토글·드라이버 방식 컨트롤러)의 윗변
     R, Rinv = _panel_space(rig)
     root = rig.pose.bones.get("FP_root")
@@ -928,7 +937,8 @@ def layout(context, s, st, _chain=True):
         z += (z1 - z0) + _GAP
     rows = [grids[i:i + _ROW_MAX] for i in range(0, len(grids), _ROW_MAX)]
     # 입(시퀀스 목록 + 말하기)은 맨 위 한 줄
-    rows = [[c] for c in mouth] + rows
+    # 얼굴처럼 위에서부터: 눈 패널 → 입 패널 → 파츠 격자 (왼쪽 변을 맞춤)
+    rows = [[c] for c in blink] + [[c] for c in mouth] + rows
     for row in reversed(rows):
         bs = [_bounds(c[2]) for c in row]
         hmax = max(b[3] - b[2] for b in bs)

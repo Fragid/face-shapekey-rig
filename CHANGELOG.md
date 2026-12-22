@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.302
+
+### Added
+- Blink: eye parts squash vertically toward a baseline height (same idea as
+  the mouth's closed/open). Three keyable rig values (both, screen-left eye,
+  screen-right eye), a closed-height setting, a green baseline guide, and a
+  per-part "blinks" switch with automatic picking by name.
+- Eye viewport panel: three vertical sliders (left eye · both · right eye),
+  stacked above the mouth panel. Select a handle and press G; dragging goes
+  through canvas object properties (no rig re-evaluation per step).
+
 ## v1.0.301
 
 ### Fixed

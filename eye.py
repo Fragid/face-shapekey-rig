@@ -253,6 +253,7 @@ def _part_edit_cb(self, context):
 
 
 GAZE_LX, GAZE_LY = "fskr_lgx", "fskr_lgy"   # 끄는 중인 시선 (캔버스 오브젝트)
+BLINK_L = "fskr_lbk"                         # 끄는 중인 깜빡임 (+ _L / _R)
 MOUTH_LX, MOUTH_LY = "fskr_lmx", "fskr_lmy"  # 끄는 중인 입 위치 (캔버스 오브젝트)
 
 
@@ -2260,6 +2261,10 @@ class FSKR_EyeLayer(bpy.types.PropertyGroup):
         set=_mk_pick("cell_link", _link_items)[1],
         description="다른 레이어와 같은 칸 번호를 씁니다 (예: 속눈썹이 흰자의 "
                     "깜빡임 단계를 따라감). 두 시트의 칸 배치가 같아야 합니다")
+    blink: bpy.props.BoolProperty(
+        name="깜빡임에 포함", default=False, update=_rebuild_cb,
+        description="눈 깜빡임 슬라이더를 올리면 이 파츠가 기준선 쪽으로 세로로 "
+                    "눌려 감깁니다 (자식 파츠는 같이 감김)")
     look: bpy.props.BoolProperty(
         name="시선 따라 이동", default=False, update=_rebuild_cb,
         description="시선 패드를 움직이면 이 레이어가 따라 움직입니다 "
@@ -2591,8 +2596,34 @@ def part_set_apply(s, st, idx, key=False):
         pass
 
 
+def _blink_cb(self, context):
+    try:
+        blink_values(self)
+    except Exception as e:
+        print("FSKR blink:", e)
+    _redraw_ui(context)
+
+
 class FSKR_EyeStack(bpy.types.PropertyGroup):
     uid: bpy.props.StringProperty(default="")
+    # ---- 눈 깜빡임 (기준선에서 세로로 감김) ----
+    blink_on: bpy.props.BoolProperty(
+        name="눈 깜빡임", default=False, update=_rebuild_cb,
+        description="깜빡임 슬라이더로 눈 파츠를 기준선 쪽으로 세로로 눌러 "
+                    "감기게 합니다")
+    blink_base: bpy.props.FloatProperty(
+        name="기준 높이", default=0.5, min=0.0, max=1.0, precision=3, step=0.1,
+        update=_blink_cb,
+        description="눈이 감기며 모이는 높이 (캔버스 세로 위치, 0 = 아래 끝, "
+                    "1 = 위 끝). 기준선 보기를 켜고 맞추세요")
+    blink_min: bpy.props.FloatProperty(
+        name="다 감았을 때 높이", default=6.0, min=1.0, max=100.0,
+        subtype='PERCENTAGE', precision=1, update=_blink_cb,
+        description="다 감았을 때 눈의 세로 크기 (뜬 눈 대비 %)")
+    blink_line: bpy.props.BoolProperty(
+        name="기준선 보기", default=False, update=_blink_cb,
+        description="기준 높이를 얼굴 위에 초록 선으로 보여 줍니다 (맞춘 뒤 "
+                    "끄세요. 렌더에도 나옵니다)")
     pkey: bpy.props.StringProperty(default="")   # 표정 프로퍼티 이름
     preset_edit: bpy.props.BoolProperty(default=False)  # 프리셋 편집 중
     name: bpy.props.StringProperty(name="이름", default="눈",
@@ -4160,6 +4191,48 @@ def eye_build(s, st):
 _PLATE_SUFFIX = "_mplate"
 
 
+def blink_prop(s, st, side=""):
+    """깜빡임 리그 프로퍼티 이름. side: '' 양쪽 / 'L' 화면 왼쪽 눈 / 'R' 오른쪽."""
+    first = True
+    try:
+        first = (s.eyes[0].uid == st.uid)
+    except Exception:
+        pass
+    return "Blink" + ("_" + side if side else "") + \
+        ("" if first else "." + st.uid)
+
+
+def blink_eff(lst, L):
+    """이 파츠가 깜빡임에 들어가는가 (자기 또는 부모가 켜져 있으면)."""
+    if getattr(L, "blink", False):
+        return True
+    try:
+        return any(getattr(A, "blink", False)
+                   for A in layer_ancestors(lst, L))
+    except Exception:
+        return False
+
+
+def blink_mats(st):
+    out = []
+    for sfx in ("", _OVER_SUFFIX, _PLATE_SUFFIX):
+        m = bpy.data.materials.get(_MAT_PREFIX + st.uid + sfx)
+        if m is not None and m.node_tree is not None:
+            out.append(m)
+    return out
+
+
+def blink_values(st):
+    """기준 높이·다 감았을 때 높이·기준선 보기를 노드 값으로 (다시 만들지 않음)."""
+    for m in blink_mats(st):
+        for nm, v in (("BLK_base", float(st.blink_base)),
+                      ("BLK_min", max(0.01, float(st.blink_min) / 100.0)),
+                      ("BLK_line", 1.0 if st.blink_line else 0.0)):
+            n = m.node_tree.nodes.get(nm)
+            if n is not None:
+                n.outputs[0].default_value = v
+
+
 def plate_lids(s, st):
     """따로 떼어 낸 입(입 판이 그리는 입) 레이어들의 lid. 판이 실제로 있을 때만."""
     out = set()
@@ -4329,6 +4402,78 @@ def _eye_mat(s, st, over=False, plate=False):
             if _k9 not in mob.keys():
                 mob[_k9] = 0.0
         mob["fskr_lm_ver"] = 1
+
+    # ---- 눈 깜빡임: 기준선(캔버스 세로 위치) 쪽으로 세로로 눌러 감김 ----
+    #   데칼 UV를  v' = base + (v - base) / k  로 바꿔 넣으면 그림이 기준선으로
+    #   k 배 눌린다.  k = 1 - 감김·(1 - 다 감았을 때 높이).  좌우 눈은 u 로 가름.
+    blk_uv = None
+    if getattr(lst, "blink_on", False) and \
+            any(blink_eff(lst, L9) for L9 in lst.layers):
+        bps = {sd: blink_prop(s, lst, sd) for sd in ("", "L", "R")}
+        for p9 in bps.values():
+            _ensure_float(rig, p9, 0.0, 0.0, 1.0)
+        if mob is not None:
+            for sd in ("", "_L", "_R"):
+                if BLINK_L + sd not in mob.keys():
+                    mob[BLINK_L + sd] = 0.0
+        bmn = node('ShaderNodeValue', -2500, -300)
+        bmn.name = bmn.label = "BLK_min"
+        bmn.outputs[0].default_value = max(0.01, lst.blink_min / 100.0)
+        bby = node('ShaderNodeValue', -2500, -400)
+        bby.name = bby.label = "BLK_base"
+        bby.outputs[0].default_value = lst.blink_base
+        b1m = math('SUBTRACT', 1.0, bmn.outputs[0], -2350, -300)
+        binv, bloc = {}, {}
+        for i9, sd in enumerate(("L", "R")):
+            cv9 = node('ShaderNodeValue', -2500, -520 - 220 * i9)
+            cv9.name = cv9.label = "BLK_c_" + sd
+            pr9 = [("b", rig, '["%s"]' % bps[""]),
+                   ("e", rig, '["%s"]' % bps[sd])]
+            ex9 = "max(b,e)"
+            if mob is not None:   # 끄는 중인 값 (리그를 건드리지 않고)
+                pr9 += [("lb", mob, '["%s"]' % BLINK_L),
+                        ("le", mob, '["%s_%s"]' % (BLINK_L, sd))]
+                ex9 = "max(b+lb,e+le)"
+            _drv_vars(cv9.outputs[0], None,
+                      "min(1.0,max(0.0,%s))" % ex9, pr9)
+            k9 = math('SUBTRACT', 1.0,
+                      math('MULTIPLY', cv9.outputs[0], b1m,
+                           -2350, -520 - 220 * i9),
+                      -2250, -520 - 220 * i9)
+            binv[sd] = math('DIVIDE', 1.0, k9, -2150, -520 - 220 * i9)
+            bloc[sd] = math('MULTIPLY', bby.outputs[0],
+                            math('SUBTRACT', 1.0, binv[sd],
+                                 -2050, -580 - 220 * i9),
+                            -1950, -580 - 220 * i9)
+        # u 가 큰 쪽이 화면 오른쪽(+X)인가 (전체 반전 캔버스는 반대)
+        hi9 = 'R'
+        try:
+            pa9 = canvas_uv_point(rig, mob, 0.25, lst.blink_base)
+            pb9 = canvas_uv_point(rig, mob, 0.75, lst.blink_base)
+            if pa9 is not None and pb9 is not None and pb9.x < pa9.x:
+                hi9 = 'L'
+        except Exception:
+            pass
+        if mall:
+            hi9 = 'L' if hi9 == 'R' else 'R'
+        lo9 = 'L' if hi9 == 'R' else 'R'
+        bdi = math('SUBTRACT', binv[hi9], binv[lo9], -1850, -520)
+        bdl = math('SUBTRACT', bloc[hi9], bloc[lo9], -1850, -620)
+
+        def blk_uv(uv, x9, y9):
+            sp9 = node('ShaderNodeSeparateXYZ', x9, y9)
+            link(uv, sp9.inputs[0])
+            sel = math('GREATER_THAN', sp9.outputs[0], 0.5, x9 + 30, y9 + 60)
+            iv = math('ADD', math('MULTIPLY', sel, bdi, x9 + 60, y9 + 60),
+                      binv[lo9], x9 + 90, y9 + 60)
+            lc = math('ADD', math('MULTIPLY', sel, bdl, x9 + 60, y9 + 20),
+                      bloc[lo9], x9 + 90, y9 + 20)
+            vy = math('ADD', math('MULTIPLY', sp9.outputs[1], iv,
+                                  x9 + 120, y9 + 40), lc, x9 + 150, y9 + 40)
+            cb9 = node('ShaderNodeCombineXYZ', x9 + 180, y9)
+            link(sp9.outputs[0], cb9.inputs[0])
+            link(vy, cb9.inputs[1])
+            return cb9.outputs[0]
 
     # 숨긴 파츠도 셰이더에 넣고 '보이기' 값(키 가능)으로 끈다
     # 메시로 꺼낸 파츠는 캔버스에서 그리지 않음 (메시 오브젝트가 그림)
@@ -4585,6 +4730,8 @@ def _eye_mat(s, st, over=False, plate=False):
         if plx is not None and dep:
             luv = vadd(base_uv, vscale(plx, -dep, -1950, y + 100),
                        -1900, y + 100)
+        if blk_uv is not None and blink_eff(lst, L):
+            luv = blk_uv(luv, -2150, y + 220)
         srcs = [luv]
         if sym_built(L):  # 대칭: 데칼 가운데 기준 반대쪽에 하나 더 (그림도 반전)
             sm = node('ShaderNodeMapping', -1900, y - 260,
@@ -5075,6 +5222,25 @@ def _eye_mat(s, st, over=False, plate=False):
             A = math('ADD', a, math('MULTIPLY', A, inv, x + 720, yy - 220),
                      x + 840, yy - 220, clamp=True)
         x += 160
+    if P is not None and blk_uv is not None and not (over or plate):
+        # 기준선 보기: 기준 높이에 초록 선 (BLK_line 이 1일 때만)
+        bln = node('ShaderNodeValue', 1700, -700)
+        bln.name = bln.label = "BLK_line"
+        bln.outputs[0].default_value = 1.0 if lst.blink_line else 0.0
+        bsp = node('ShaderNodeSeparateXYZ', 1700, -800)
+        link(base_uv, bsp.inputs[0])
+        bd9 = math('ABSOLUTE', math('SUBTRACT', bsp.outputs[1],
+                                    nt.nodes["BLK_base"].outputs[0],
+                                    1750, -800), 0.0, 1800, -800)
+        bon = math('MULTIPLY', math('LESS_THAN', bd9, 0.0012, 1850, -800),
+                   bln.outputs[0], 1900, -800)
+        gcol = node('ShaderNodeRGB', 1850, -900)
+        gcol.outputs[0].default_value = (0.1, 1.0, 0.2, 1.0)
+        binv9 = math('SUBTRACT', 1.0, bon, 1950, -800)
+        P = vadd(vscale(P, binv9, 1960, -700),
+                 vscale(gcol.outputs[0], bon, 1960, -900), 1980, -760)
+        A = math('MAXIMUM', math('MULTIPLY', A, binv9, 1960, -620), bon,
+                 1990, -620)
     if P is not None:
         rec = math('DIVIDE', 1.0, math('MAXIMUM', A, _EPS, 1900, -300),
                    2000, -300)
