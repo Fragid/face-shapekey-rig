@@ -399,7 +399,7 @@ def slot_cell(rig, est, k):
 
 
 def slot_of(rig, est, cell):
-    """이 칸을 보여 주고 있는 슬롯 번호 (없으면 -1)."""
+    """이 칸을 보여 주고 있는 (첫) 슬롯 번호 (없으면 -1)."""
     for k in range(SLOTS):
         if slot_cell(rig, est, k) == cell:
             return k
@@ -431,18 +431,37 @@ def slot_set(rig, est, k, cell, key=False):
     return True
 
 
-def toggle(rig, est, cell, key=False):
+def slots_of(rig, est, cell):
+    """이 칸을 보여 주고 있는 슬롯 번호들."""
+    return [k for k in range(SLOTS) if slot_cell(rig, est, k) == cell]
+
+
+def toggle(rig, est, cell, key=False, dup=False):
     """칸을 누름: 켜져 있으면 끄고, 꺼져 있으면 빈 슬롯에 넣어 켠다.
+    dup(Shift+클릭) = 이미 켜진 칸을 빈 슬롯에 하나 더 넣는다 (크기는 같게,
+    자리는 살짝 옆으로). 같은 칸이 여러 슬롯에 있으면 맨 뒤 것부터 꺼진다.
     → "on" / "off" / "full"(슬롯이 다 참) / ""(등록 안 된 칸)."""
     if cell not in cells(est):
         return ""
-    k = slot_of(rig, est, cell)
-    if k >= 0:
-        slot_set(rig, est, k, -1, key)
+    have = slots_of(rig, est, cell)
+    if have and not dup:
+        slot_set(rig, est, have[-1], -1, key)
         return "off"
     for k in range(SLOTS):
         if slots(est)[k] is not None and slot_cell(rig, est, k) < 0:
             slot_set(rig, est, k, cell, key)
+            if have:            # 복사: 원래 것과 같은 크기, 조금 옆자리
+                src = have[-1]
+                Ls, Ld = slots(est)[src], slots(est)[k]
+                for f in (EY._p_sx, EY._p_sy):
+                    rig[f(est, Ld)] = float(rig.get(f(est, Ls), 0.15))
+                px, py = pos(rig, est, src)
+                off = 0.06 if px <= POS_R - 0.07 else -0.06
+                set_pos(rig, est, k, px + off, py, key)
+                if key:
+                    _key(rig, EY._p_sx(est, Ld))
+                    _key(rig, EY._p_sy(est, Ld))
+                rig.update_tag()
             return "on"
     return "full"
 
@@ -659,11 +678,17 @@ class FSKR_OT_emote_setup(bpy.types.Operator):
 class FSKR_OT_emote_toggle(bpy.types.Operator):
     bl_idname = "fskr.emote_toggle"
     bl_label = "감정표현 켜기 / 끄기"
-    bl_description = ("이 칸을 켜거나 끕니다. 동시에 3개까지 켤 수 있습니다 "
-                      "(자동 키가 켜져 있으면 키가 찍힘)")
+    bl_description = ("이 칸을 켜거나 끕니다. 동시에 3개까지 켤 수 있습니다. "
+                      "Shift+클릭 = 이미 켜진 칸을 하나 더 (같은 그림 2~3개). "
+                      "자동 키가 켜져 있으면 키가 찍힙니다")
     bl_options = {'REGISTER', 'UNDO'}
     uid: bpy.props.StringProperty(options={'SKIP_SAVE'})
     cell: bpy.props.IntProperty(default=-1, options={'SKIP_SAVE'})
+    dup: bpy.props.BoolProperty(default=False, options={'SKIP_SAVE'})
+
+    def invoke(self, context, event):
+        self.dup = bool(event.shift)    # Shift + 클릭 = 같은 칸을 하나 더
+        return self.execute(context)
 
     def execute(self, context):
         s = context.scene.fskr
@@ -671,7 +696,7 @@ class FSKR_OT_emote_toggle(bpy.types.Operator):
         if est is None or s.rig is None:
             return {'CANCELLED'}
         key = bool(context.scene.tool_settings.use_keyframe_insert_auto)
-        r = toggle(s.rig, est, int(self.cell), key)
+        r = toggle(s.rig, est, int(self.cell), key, dup=self.dup)
         if r == "full":
             self.report({'WARNING'}, _tr("동시에 %d개까지입니다. 하나를 먼저 끄세요")
                         % SLOTS)
@@ -891,12 +916,14 @@ def draw(lay, s):
     fl = col.grid_flow(columns=min(8, max(3, gd["cols"])), row_major=True,
                        even_columns=True, align=True)
     for num, cell in enumerate(gd["cells"], 1):
-        k = slot_of(rig, est, cell) if rig is not None else -1
+        ks = slots_of(rig, est, cell) if rig is not None else []
+        k = ks[0] if ks else -1
         cc = fl.column(align=True)
         if icons.get(cell):
             cc.template_icon(icon_value=icons[cell], scale=2.0)
         op = cc.operator("fskr.emote_toggle", depress=k >= 0,
-                         text=("%d ●%d" % (num, k + 1)) if k >= 0
+                         text=("%d " % num) + "".join(
+                             "●%d" % (q + 1) for q in ks) if ks
                          else "%d" % num)
         op.uid, op.cell = est.uid, cell
     g = col.column(align=True)

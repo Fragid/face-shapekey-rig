@@ -31,7 +31,7 @@ BOT = 0.070         # 레일 아래 끝 ~ 틀 아랫변 ('닫힘'·이름 자리
 _GRID_COLOR = (0.62, 0.80, 1.00)
 _SEL_COLOR = (1.00, 0.86, 0.10)
 _SEL_WIRE = 2.5
-VER = 8             # 8: 켜진 슬롯의 패드·슬라이더만 보이고 틀도 그만큼만 늘어남
+VER = 9             # 9: 위치 패드 하나에 손잡이 3개, 그 아래 크기 슬라이더 3줄
 RWS = 0.085         # 슬롯의 크기 슬라이더 길이
 HMAX = 0.30         # 레일(=감정표현 격자) 최대 높이
 GRID_WMAX = 0.30    # 감정표현 격자의 최대 폭
@@ -140,29 +140,31 @@ def emo_geo(s, wm=0.0):
         k = HMAX / (rows * ch)
         cw, ch = cw * k, ch * k
     hh = max(H, rows * ch)              # 깜빡임 레일 길이 = 격자 높이
-    # 오른쪽: 슬롯마다 한 칸씩 가로로 나란히 — 큰 위치 패드, 바로 아래 크기 슬라이더
-    gap_r, gap_c, mar, sgap = 0.05, 0.035, 0.03, 0.04
-    # 패드 위 = 격자 위, 슬라이더 = 격자 아래에 맞도록 패드 크기를 정함
-    ep = max(0.05, min(0.13, (hh - sgap) / 2.0))     # 위치 패드 반지름
-    xr = xg0 + cols * cw + gap_r        # 첫 패드의 왼쪽 변
-    x1 = xr + EM.SLOTS * 2 * ep + (EM.SLOTS - 1) * gap_c + mar
+    # 오른쪽: 위치 패드 하나 (손잡이는 슬롯마다 하나씩 같은 패드 안에),
+    # 그 아래 크기 슬라이더가 슬롯 수만큼 세로로
+    gap_r, mar, sgap, sst = 0.065, 0.03, 0.035, 0.034
+    # 패드 위 = 격자 위, 맨 아래 슬라이더 = 격자 아래에 맞도록 패드 크기를 정함
+    ep = max(0.05, min(0.13, (hh - sgap - (EM.SLOTS - 1) * sst) / 2.0))
+    xr = xg0 + cols * cw + gap_r        # 패드의 왼쪽 변
+    x1 = xr + 2 * ep + mar
     xb = xg0 + cols * cw + 0.03         # 슬롯이 하나도 안 켜졌을 때의 오른쪽 변
-    return {"wm": 0.0, "xb": round(xb, 5), "mar": mar, "H": round(hh, 5), "est": est.uid, "cols": cols,
+    return {"wm": 0.0, "xb": round(xb, 5), "mar": mar,
+            "H": round(hh, 5), "est": est.uid, "cols": cols,
             "rows": rows, "cw": round(cw, 5), "ch": round(ch, 5),
             "xg0": round(xg0, 5), "xr": round(xr, 5), "ep": round(ep, 5),
-            "gc": gap_c, "sg": sgap, "n": EM.SLOTS, "lay": 2,
+            "sg": sgap, "st": sst, "n": EM.SLOTS, "lay": 3,
             "cells": list(gd["cells"]), "img": gd["image"],
             "x1": round(x1, 5)}
 
 
-def pad_c(g, k):
-    """슬롯 k의 위치 패드 가운데 (틀 좌표)."""
-    return (g["xr"] + g["ep"] + k * (2 * g["ep"] + g["gc"]), -g["ep"])
+def pad_c(g, k=0):
+    """위치 패드 가운데 (틀 좌표). 슬롯이 모두 같은 패드를 씀."""
+    return (g["xr"] + g["ep"], -g["ep"])
 
 
 def sl_o(g, k):
-    """슬롯 k의 크기 슬라이더 왼쪽 끝 (패드 바로 아래, 패드와 같은 폭)."""
-    return (g["xr"] + k * (2 * g["ep"] + g["gc"]), -2 * g["ep"] - g["sg"])
+    """슬롯 k의 크기 슬라이더 왼쪽 끝 (패드 아래에 차례로, 패드와 같은 폭)."""
+    return (g["xr"], -2 * g["ep"] - g["sg"] - k * g["st"])
 
 
 def sl_w(g):
@@ -170,10 +172,8 @@ def sl_w(g):
 
 
 def ext_x(g, j):
-    """슬롯이 j번까지 켜졌을 때 틀의 오른쪽 변 (j = 0 이면 격자 바로 옆)."""
-    if j <= 0:
-        return g["xb"]
-    return pad_c(g, j - 1)[0] + g["ep"] + g["mar"]
+    """틀의 오른쪽 변: 하나도 안 켜졌으면(j = 0) 격자 바로 옆, 아니면 패드 옆."""
+    return g["xb"] if j <= 0 else g["x1"]
 
 
 def _lines_obj(coll, name, segs):
@@ -185,20 +185,17 @@ def _lines_obj(coll, name, segs):
     return _mesh_obj(coll, name, v, e)
 
 
-def _slot_widget(coll, uid, g):
-    """슬롯 하나의 위치 패드 + 크기 슬라이더 (원점 = 패드 가운데)."""
-    ep, sg = g["ep"], g["sg"]
-    sg9 = [((-ep, -ep), (ep, -ep)), ((ep, -ep), (ep, ep)),
-           ((ep, ep), (-ep, ep)), ((-ep, ep), (-ep, -ep)),
-           ((-0.008, 0.0), (0.008, 0.0)), ((0.0, -0.008), (0.0, 0.008))]
-    ys = -ep - sg
-    sg9.append(((-ep, ys), (ep, ys)))
+def _slot_widget(coll, uid, g, k):
+    """슬롯 k의 크기 슬라이더 (원점 = 패드 가운데)."""
+    ep = g["ep"]
+    ys = sl_o(g, k)[1] - pad_c(g)[1]
+    sg9 = [((-ep, ys), (ep, ys))]
     for t in (0.0, 0.25, 0.5, 0.75, 1.0):
-        h9 = 0.009 if t in (0.0, 1.0) else 0.005
+        h9 = 0.008 if t in (0.0, 1.0) else 0.004
         x = -ep + 2 * ep * t
         sg9.append(((x, ys - h9), (x, ys + h9)))
-    return _lines_obj(coll, "WGT_FP_eyp_%s_slot_%d" % (
-        uid, int(round(ep * 1e4)) * 1000 + int(round(sg * 1e3))), sg9)
+    return _lines_obj(coll, "WGT_FP_eyp_%s_slot%d_%d_%d" % (
+        uid, k, int(round(ep * 1e4)), int(round(-ys * 1e4))), sg9)
 
 
 def _ext_widget(coll, uid, g, j):
@@ -208,6 +205,14 @@ def _ext_widget(coll, uid, g, j):
     sg9 = [((x1, TOP), (x1, -H - BOT))]
     if x1 > x0 + 1e-6:
         sg9 += [((x0, TOP), (x1, TOP)), ((x0, -H - BOT), (x1, -H - BOT))]
+    if j >= 1:          # 위치 패드 (하나라도 켜졌을 때)
+        (px, py), ep = pad_c(g), g["ep"]
+        sg9 += [((px - ep, py - ep), (px + ep, py - ep)),
+                ((px + ep, py - ep), (px + ep, py + ep)),
+                ((px + ep, py + ep), (px - ep, py + ep)),
+                ((px - ep, py + ep), (px - ep, py - ep)),
+                ((px - 0.008, py), (px + 0.008, py)),
+                ((px, py - 0.008), (px, py + 0.008))]
     return _lines_obj(coll, "WGT_FP_eyp_%s_ext%d_%d_%d" % (
         uid, j, int(round(x1 * 1e4)), int(round(H * 1e4))), sg9)
 
@@ -425,7 +430,7 @@ def build(context, s, st):
         tex9 = (" and (t<%s)" % (TGL / 2)) if tv is not None else ""
         for k in range(g["n"]):             # 슬롯 칸: 켜졌을 때만
             sb9 = pbs["%s_s%d" % (base, k)]
-            _bone_setup(rig, sb9, _slot_widget(coll, st.uid, g),
+            _bone_setup(rig, sb9, _slot_widget(coll, st.uid, g, k),
                         (1.0, 1.0, 1.0))
             set_vcol(sb9, fcol9)
             rig.data.bones[sb9.name].hide_select = True
@@ -468,7 +473,10 @@ def build(context, s, st):
                 rig.data.bones[hb9.name].hide_select = arr
             # 켜진 칸 테두리: 슬롯의 칸 번호를 따라 그 칸으로 가고, 꺼지면 안 보임
             mb = pbs["%s_k%d" % (base, k)]
-            _bone_setup(rig, mb, _sel_widget(coll), (cw * 0.9, ch * 0.9, 1.0))
+            # 같은 칸을 여러 슬롯이 쓸 수 있으므로 안쪽으로 겹겹이 (크기를 달리)
+            ins9 = 0.92 - 0.15 * k
+            _bone_setup(rig, mb, _sel_widget(coll),
+                        (cw * ins9, ch * ins9, 1.0))
             if hasattr(mb, "custom_shape_wire_width"):
                 mb.custom_shape_wire_width = 3.5
             set_vcol(mb, col9)
@@ -522,22 +530,27 @@ def build(context, s, st):
                     src=[("감정표현", True)])
         ob.data.align_x = 'CENTER'
         for k in range(g["n"]):
-            px9, _py9 = pad_c(g, k)
             xs9, ys9 = sl_o(g, k)
-            for nm9, tx9, tr9, pos9, sz9 in (
-                    ("n", "%d" % (k + 1), False, (px9, 0.02, 0.0), 0.014),
-                    ("z", "크기", True, (px9, ys9 - 0.03, 0.0), 0.0105)):
+            px9 = pad_c(g)[0]
+            for nm9, tx9, tr9, pos9, sz9, cl9 in (
+                    ("n", "%d" % (k + 1), False,
+                     (xs9 - 0.022, ys9 - 0.006, 0.0), 0.013, True),
+                    ("t", "위치", True, (px9, 0.02, 0.0), 0.0115, False),
+                    ("z", "크기", True, (px9, -g["H"] - 0.032, 0.0),
+                     0.0105, False)):
                 ob = _label(context, rig, "%s_%s%d" % (_lbl(st), nm9, k), "",
                             sz9, "%s_s%d" % (base, k), at(pos9),
-                            src=[(tx9, tr9)])     # 슬롯 칸과 같이 보이고 숨음
+                            src=[(tx9, tr9)])     # 슬롯이 켜졌을 때만 보임
                 ob.data.align_x = 'CENTER'
-                try:
-                    ob.color = tuple(EM.SLOT_COLORS[k]) + (1.0,)
-                except Exception:
-                    pass
+                if cl9:
+                    try:
+                        ob.color = tuple(EM.SLOT_COLORS[k]) + (1.0,)
+                    except Exception:
+                        pass
         ob = _label(context, rig, _lbl(st) + "_gh", "", 0.0095, fname,
                     at((g["xg0"] + Wg / 2.0, -Hg - 0.03, 0.0)),
-                    src=[("칸을 누르면 켜짐 · 다시 누르면 꺼짐 · 3개까지", True)])
+                    src=[("누르면 켜짐 · 다시 누르면 꺼짐 · Shift+클릭 = 하나 더",
+                          True)])
         ob.data.align_x = 'CENTER'
         # 시트 그림 (이미지 엠프티) + 등록 안 된 칸을 가리는 어두운 판
         img = bpy.data.images.get(g["img"])
@@ -682,7 +695,7 @@ def _sync_emote(s, rig, st, m, from_frame):
     """감정표현 슬롯: 크기 · 위치 손잡이 ↔ 값."""
     from . import emote as EM
     g = m.get("emo")
-    if not g or g.get("lay") != 2:
+    if not g or g.get("lay") != 3:
         return
     est = EM.stack(s, g["est"])
     if est is None or not EM.grid(est):
@@ -792,7 +805,7 @@ def gz_elements(s, rig):
         m9 = _meta(rig, st) or {}
         H = float(m9.get("H") or globals()["H"])
         g9 = m9.get("emo")
-        if g9 and g9.get("lay") == 2:    # 감정표현 슬롯: 크기 · 위치 손잡이
+        if g9 and g9.get("lay") == 3:    # 감정표현 슬롯: 크기 · 위치 손잡이
             b9 = _base(st)
             for k in range(g9["n"]):
                 for kind, nm, (ox, y9) in (
@@ -843,7 +856,7 @@ def _msg_clear():
     return 0.5
 
 
-def cell_click(context, s, st, cell):
+def cell_click(context, s, st, cell, dup=False):
     """칸을 누름: 켜져 있으면 끄고, 꺼져 있으면 빈 슬롯에 넣어 켠다 (3개까지).
     → "on" / "off" / "full" / ""."""
     from . import emote as EM
@@ -855,7 +868,7 @@ def cell_click(context, s, st, cell):
     est = EM.stack(s, g["est"])
     if est is None:
         return ""
-    act = EM.toggle(rig, est, cell, _autokey())
+    act = EM.toggle(rig, est, cell, _autokey(), dup=dup)
     if act == "full":       # 슬롯이 다 참: 아래 상태 줄에 잠깐 알림
         try:
             import time
@@ -883,12 +896,13 @@ class FSKR_GT_emote_grid(bpy.types.Gizmo):
     누르면 그 칸을 켜고 끈다. (칸마다 하나씩 만든다)"""
     bl_idname = "FSKR_GT_emote_grid"
 
-    __slots__ = ("uid", "cell", "shape")
+    __slots__ = ("uid", "cell", "shape", "dup")
 
     def setup(self):
         self.shape = self.new_custom_shape('TRIS', _QUAD)
         self.uid = ""
         self.cell = -1
+        self.dup = False
 
     def draw(self, context):
         if self.is_highlight:       # 마우스를 올린 칸만 살짝 밝아짐
@@ -898,6 +912,7 @@ class FSKR_GT_emote_grid(bpy.types.Gizmo):
         self.draw_custom_shape(self.shape, select_id=select_id)
 
     def invoke(self, context, event):
+        self.dup = bool(event.shift)    # Shift + 클릭 = 같은 칸을 하나 더
         return {'RUNNING_MODAL'}
 
     def modal(self, context, event, tweak):
@@ -911,7 +926,8 @@ class FSKR_GT_emote_grid(bpy.types.Gizmo):
             st = BK.stack_of(s, self.uid)
             if st is None:
                 return
-            if cell_click(context, s, st, self.cell) in ("on", "off"):
+            if cell_click(context, s, st, self.cell,
+                          getattr(self, "dup", False)) in ("on", "off"):
                 try:
                     bpy.ops.ed.undo_push(message="Emote")
                 except Exception:
@@ -1108,9 +1124,9 @@ _T = (
     ("눈 · 감정표현", "Eyes · emotes", "目 · 感情表現"),
     ("표시", "Show", "表示"), ("크기", "Size", "サイズ"), ("위치", "Position", "位置"),
     ("끔", "Off", "オフ"), ("켬", "On", "オン"),
-    ("칸을 누르면 켜짐 · 다시 누르면 꺼짐 · 3개까지",
-     "Click a cell to switch it on · click again to switch off · up to 3",
-     "マスをクリックでオン · もう一度でオフ · 3 個まで"),
+    ("누르면 켜짐 · 다시 누르면 꺼짐 · Shift+클릭 = 하나 더",
+     "Click = on · click again = off · Shift+click = one more of the same",
+     "クリックでオン · もう一度でオフ · Shift+クリック = 同じものをもう 1 つ"),
     ("바뀐 내용이 있습니다: 갱신을 한 번 눌러 주세요",
      "Something changed: press Update once", "変更があります: 更新を一度押してください"),
     ("새 버전입니다: 갱신을 한 번 눌러 주세요", "New version: press Update once",

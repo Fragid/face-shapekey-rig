@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.313
+
+### Changed
+- Emote slots share one position pad (one coloured handle per slot that is on); the size sliders are stacked below it, one per slot that is on. The panel no longer grows sideways per slot.
+- Shift+click on a cell that is already on puts the same cell into the next free slot (same size, slightly offset). A plain click switches the last duplicate off. Slot borders on the grid are nested so duplicates stay visible.
+
+### Fixed
+- G-key grab of panel handles processed every in-between mouse event, re-evaluating several times per frame; only regular mouse-move events are handled now.
+
 ## v1.0.312
 
 ### Changed

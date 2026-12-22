@@ -844,8 +844,10 @@ class FSKR_OT_mouth_grab(bpy.types.Operator):
                 self._end(context)
                 commit(s, rig, self.el, self.uv)
                 return {'FINISHED'}
-            if event.type in {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE',
-                              'LEFT_CTRL', 'RIGHT_CTRL'}:
+            # INBETWEEN_MOUSEMOVE(프레임 사이에 끼어 오는 이동)는 건너뜀: 그것까지
+            # 다 처리하면 한 프레임에 여러 번 다시 계산해서 G로 끌 때만 끊겼다
+            # (고리를 끄는 쪽은 원래 프레임당 한 번만 옴)
+            if event.type in {'MOUSEMOVE', 'LEFT_CTRL', 'RIGHT_CTRL'}:
                 o, d = self._ray(context, event)
                 p = local_from_ray(rig, self.el, o, d)
                 if p is not None:
