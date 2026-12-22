@@ -198,6 +198,32 @@ def remove(context, rig, st):
     _LAST.pop(st.uid, None)
 
 
+LIFT = 3.6          # 메시 눈썹일 때 컨트롤러를 올리는 높이 (고리 반지름 u 의 배수)
+
+
+def mesh_brow(st):
+    """눈썹(또는 그 자식 파츠)을 메시로 만들어 두었는가."""
+    try:
+        return any(getattr(L, "mesh_on", False) and EY.brow_eff(st, L)
+                   for L in st.layers)
+    except Exception:
+        return False
+
+
+def lift_wanted(st, u):
+    return LIFT * u if mesh_brow(st) else 0.0
+
+
+def lift_stale(rig, st):
+    """컨트롤러 높이가 지금 상태(메시 눈썹인지)와 안 맞는가."""
+    m = _meta(rig, st)
+    if not m or int(m.get("v", 0)) != VER:
+        return False
+    g = m.get("g") or {}
+    u = float(g.get("u", 0.0))
+    return abs(float(g.get("lift", 0.0)) - lift_wanted(st, u)) > 1e-6
+
+
 def geometry(s, st):
     """컨트롤러의 자리와 치수 (레스트 공간, 실제 길이). 캔버스가 없으면 None."""
     rig = s.rig
@@ -234,6 +260,10 @@ def geometry(s, st):
         y = gf.head_local.y
         z_min = gf.head_local.z + 1.6 * u + 0.5 * u + 1.6 * u
     z = max(bz, z_min) if z_min is not None else bz
+    # 눈썹을 메시로 만들었으면 눈썹 위에 핀이 놓인다 → 고리가 핀을 가리지 않게
+    # 컨트롤러를 눈썹 위로 올린다 (고리 바깥 원의 아래 끝이 눈썹 위에 오게)
+    lift = lift_wanted(st, u)
+    z += lift
     half = max(half or 0.0, 3.2 * u)    # 고리 셋이 겹치지 않게
     rm = 3.0 * u
     try:                                # 이동 범위: 손잡이가 간 만큼 눈썹도 가게
@@ -248,7 +278,7 @@ def geometry(s, st):
             rm = min(max(EY.BROW_R * sum(ks) / len(ks), 2.0 * u), 12.0 * u)
     except Exception as e:
         print("FSKR brow range:", e)
-    return {"u": u, "half": half,
+    return {"u": u, "half": half, "lift": lift,
             "rm": rm,                   # 이동 범위 (한쪽) = 눈썹이 BROW_R 만큼 간 거리
             "pos": [cx, y, z]}
 

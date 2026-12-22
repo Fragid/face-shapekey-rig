@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.336
+
+- When the eyebrow is a mesh part, the eyebrow controller is lifted above the eyebrow (3.6 ring radii) so its rings no longer cover the pins and root on the eyebrow. Applied automatically on load, on "메시로 만들기" and reverted on "메시 해제"; values and keys are untouched.
+- Old pin colours (theme / dark navy root) are upgraded when entering Pose Mode.
+
 ## v1.0.335
 
 - Mesh part pins, roots and IK targets get their own viewport gizmos: press and drag moves the bone directly (Shift = fine, click = select, auto-key inserts a location key). Only the pin bone changes while dragging, so the character rig is not re-evaluated.

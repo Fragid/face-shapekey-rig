@@ -989,6 +989,7 @@ def make_mesh_part(context, s, st, L, res=14):
     EY.eye_build(s, st)
     try:        # 눈썹이면 눈썹 컨트롤러 값을 따라가게
         brow_link(context, s, st)
+        brow_ctl_refit(context, s, st)  # 컨트롤러는 눈썹 위로 (핀을 안 가리게)
     except Exception as e:
         print("FSKR brow link:", e)
     return None
@@ -1542,6 +1543,7 @@ def remove_mesh_part(context, s, st, L):
     EY.eye_build(s, st)
     try:
         brow_link(context, s, st)       # (남은 메시 눈썹이 없으면 연결 뼈를 지움)
+        brow_ctl_refit(context, s, st)  # 컨트롤러는 다시 눈썹 자리로
     except Exception as e:
         print("FSKR brow link:", e)
 
@@ -2050,10 +2052,15 @@ def join_check(s):
     """(뷰포트를 그릴 때 부름) 리그는 포즈 모드인데 핀 아마추어가 빠져 있으면
     넣어 달라고 예약한다. 모드 알림이 안 오는 경우의 보험."""
     try:
-        if not getattr(s, "pins_in_pose", True):
-            return
         rig = s.rig
         if rig is None or rig.mode != 'POSE':
+            return
+        for a in pose_arms(s):          # 예전 색(테마 · 남색)인 핀이 남아 있으면
+            if any(_pin_kind(pb.bone) and pb.color.palette != 'CUSTOM'
+                   for pb in a.pose.bones):
+                brow_link_request()     # (거기서 색도 같이 고침)
+                break
+        if not getattr(s, "pins_in_pose", True):
             return
         act = bpy.context.view_layer.objects.active
         for a in pose_arms(s):
@@ -2291,6 +2298,29 @@ def brow_link(context, s, st):
     return len(par)
 
 
+def brow_ctl_refit(context, s, st=None):
+    """눈썹을 메시로 만들었는지에 따라 눈썹 컨트롤러 높이를 다시 맞춘다
+    (맞으면 아무것도 안 함). 포즈 모드였다면 되돌린다. → 다시 만든 수"""
+    from . import brow as BR
+    rig = s.rig
+    n = 0
+    if rig is None:
+        return 0
+    for st9 in ([st] if st is not None else list(s.eyes)):
+        if not (BR.exists(rig, st9) and BR.lift_stale(rig, st9)):
+            continue
+        was_pose = context.mode == 'POSE'
+        act = context.view_layer.objects.active
+        err = BR.build(context, s, st9)
+        if err:
+            print("FSKR brow controller refit:", err)
+        else:
+            n += 1
+        if was_pose:
+            pose_together(context, s, active=act)
+    return n
+
+
 def brow_link_all(context, s):
     """(파일을 열 때 · 애드온을 켤 때) 아직 안 이어진 메시 눈썹을 잇는다.
     포즈 모드였다면 끝나고 되돌린다."""
@@ -2301,6 +2331,10 @@ def brow_link_all(context, s):
                 apply_shapes(arm9)
         except Exception as e:
             print("FSKR pin colours:", e)
+    try:        # 메시 눈썹이면 눈썹 컨트롤러를 눈썹 위로 (핀을 가리지 않게)
+        brow_ctl_refit(context, s)
+    except Exception as e:
+        print("FSKR brow controller refit:", e)
     todo = [st for st in s.eyes if brow_link_needed(s, st)]
     if not todo:
         for st in s.eyes:               # 뼈는 그대로, 드라이버만 맞춤 (가벼움)
