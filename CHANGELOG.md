@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.343
+
+- Pins (and visible roots) get a curved two-way arrow gizmo above them: dragging it rotates the bone in the picture plane around the pin (Ctrl = 5° steps, Shift = fine, auto-key inserts a rotation key). R still works.
+
 ## v1.0.342
 
 - Mesh tab: thumbnail is view-only again (reverts the interactive cell picker from 1.0.341).

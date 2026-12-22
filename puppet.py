@@ -2083,12 +2083,12 @@ def join_subscribe():
 
 
 _EN.update({"포즈 모드에 핀 같이 보이기": "Show pins in the rig's Pose Mode"})
-_EN.update({"핀은 포즈 모드에서 바로 끌어 움직입니다 (Shift = 미세하게)":
-            "Drag pins directly in Pose Mode (Shift = fine)"})
-_JA.update({"핀은 포즈 모드에서 바로 끌어 움직입니다 (Shift = 미세하게)":
-            "ピンはポーズモードで直接ドラッグして動かします（Shift = 微調整）"})
-_ZH.update({"핀은 포즈 모드에서 바로 끌어 움직입니다 (Shift = 미세하게)":
-            "在姿态模式中直接拖动图钉（Shift = 微调）"})
+_EN.update({"핀은 바로 끌어 움직이고, 위의 둥근 화살표나 R 로 돌립니다 (Shift = 미세하게)":
+            "Drag pins to move; use the curved arrow above or R to rotate (Shift = fine)"})
+_JA.update({"핀은 바로 끌어 움직이고, 위의 둥근 화살표나 R 로 돌립니다 (Shift = 미세하게)":
+            "ピンは直接ドラッグで移動、上の丸い矢印か R で回転（Shift = 微調整）"})
+_ZH.update({"핀은 바로 끌어 움직이고, 위의 둥근 화살표나 R 로 돌립니다 (Shift = 미세하게)":
+            "直接拖动图钉移动，用上方的弧形箭头或 R 旋转（Shift = 微调）"})
 _JA.update({"포즈 모드에 핀 같이 보이기": "リグのポーズモードにピンも表示"})
 _ZH.update({"포즈 모드에 핀 같이 보이기": "在绑定的姿态模式中同时显示图钉"})
 
@@ -2662,6 +2662,201 @@ class FSKR_GT_pin(bpy.types.Gizmo):
             print("FSKR pin gizmo exit:", e)
 
 
+def _pin_arc(hit=False, r=1.5, span=40.0):
+    """핀 위쪽의 둥근 양방향 화살표 (핀 모양 단위: 핀 원의 반지름 = 0.6).
+    hit = 누르기 쉬운 넓은 띠."""
+    import math as m
+    out = []
+    if hit:
+        r0, r1, sp, n = r - 0.36, r + 0.42, span + 16.0, 12
+    else:
+        r0, r1, sp, n = r - 0.075, r + 0.075, span - 9.0, 12
+    a0, a1 = m.radians(90.0 - sp), m.radians(90.0 + sp)
+    for i in range(n):
+        t0 = a0 + (a1 - a0) * i / n
+        t1 = a0 + (a1 - a0) * (i + 1) / n
+        p0 = (r0 * m.cos(t0), r0 * m.sin(t0), 0.0)
+        p1 = (r1 * m.cos(t0), r1 * m.sin(t0), 0.0)
+        p2 = (r1 * m.cos(t1), r1 * m.sin(t1), 0.0)
+        p3 = (r0 * m.cos(t1), r0 * m.sin(t1), 0.0)
+        out += [p0, p1, p2, p0, p2, p3]
+    if not hit:                         # 양 끝의 화살촉
+        hw = 0.26
+        for sg in (-1.0, 1.0):
+            tb = m.radians(90.0 + sg * (span - 9.0))
+            tt = m.radians(90.0 + sg * (span + 9.0))
+            out += [((r - hw) * m.cos(tb), (r - hw) * m.sin(tb), 0.0),
+                    ((r + hw) * m.cos(tb), (r + hw) * m.sin(tb), 0.0),
+                    (r * m.cos(tt), r * m.sin(tt), 0.0)]
+    return out
+
+
+def pin_rot_get(pb):
+    """지금 회전 (기준 틀 안에서의 쿼터니언)."""
+    if pb.rotation_mode == 'QUATERNION':
+        return pb.rotation_quaternion.copy()
+    if pb.rotation_mode == 'AXIS_ANGLE':
+        from mathutils import Quaternion
+        a = pb.rotation_axis_angle
+        return Quaternion((a[1], a[2], a[3]), a[0])
+    return pb.rotation_euler.to_quaternion()
+
+
+def pin_rot_set(pb, q):
+    if pb.rotation_mode == 'QUATERNION':
+        pb.rotation_quaternion = q
+    elif pb.rotation_mode == 'AXIS_ANGLE':
+        ax, an = q.to_axis_angle()
+        pb.rotation_axis_angle = (an, ax.x, ax.y, ax.z)
+    else:
+        pb.rotation_euler = q.to_euler(pb.rotation_mode)
+
+
+def pin_rotate(pb, frame3_inv, q0, ang):
+    """끌기 시작 때의 회전 q0 에서, 그림 평면 안에서(핀 자리를 중심으로) ang
+    라디안만큼. + = 화면에서 반시계 (아마추어의 +Z 둘레)."""
+    from mathutils import Quaternion
+    ax = (frame3_inv @ Vector((0.0, 0.0, 1.0))).normalized()
+    pin_rot_set(pb, Quaternion(ax, ang) @ q0)
+
+
+def pin_key_rot(arm, pb):
+    try:
+        if bpy.context.scene.tool_settings.use_keyframe_insert_auto:
+            path = {'QUATERNION': "rotation_quaternion",
+                    'AXIS_ANGLE': "rotation_axis_angle"}.get(
+                        pb.rotation_mode, "rotation_euler")
+            pb.keyframe_insert(path, group=pb.name)
+            return True
+    except Exception as e:
+        print("FSKR pin key:", e)
+    return False
+
+
+class FSKR_GT_pin_arc(bpy.types.Gizmo):
+    """핀 위의 둥근 화살표: 끌면 그 핀이 돈다 (R 키와 같은 회전)."""
+    bl_idname = "FSKR_GT_pin_arc"
+
+    __slots__ = ("arm_name", "bone", "kind", "shape_arc", "shape_hit", "drag",
+                 "moved", "m0", "q0", "finv", "a_last", "acc")
+
+    def setup(self):
+        self.shape_arc = self.new_custom_shape('TRIS', _pin_arc(False))
+        self.shape_hit = self.new_custom_shape('TRIS', _pin_arc(True))
+        self.arm_name = ""
+        self.bone = ""
+        self.kind = "fskr_pin"
+        self.drag = False
+        self.moved = False
+        self.m0 = (0, 0)
+        self.q0 = None
+        self.finv = None
+        self.a_last = None
+        self.acc = 0.0
+
+    def _pb(self):
+        arm = bpy.data.objects.get(self.arm_name)
+        if arm is None:
+            return None, None
+        return arm, arm.pose.bones.get(self.bone)
+
+    def draw(self, context):
+        self.draw_custom_shape(self.shape_arc)
+
+    def draw_select(self, context, select_id):
+        self.draw_custom_shape(self.shape_hit, select_id=select_id)
+
+    def _angle(self, context, event, arm, pb):
+        import math as m
+        p = _plane_hit(context, arm, (event.mouse_region_x,
+                                      event.mouse_region_y))
+        if p is None:
+            return None
+        c = pb.matrix.translation
+        dx, dy = p[0] - c.x, p[1] - c.y
+        if abs(dx) + abs(dy) < 1e-9:
+            return None
+        return m.atan2(dy, dx)
+
+    def invoke(self, context, event):
+        try:
+            arm, pb = self._pb()
+            if pb is None:
+                return {'CANCELLED'}
+            self.q0 = pin_rot_get(pb)
+            self.finv = pin_frame(pb).to_3x3().inverted()
+            self.a_last = self._angle(context, event, arm, pb)
+            self.acc = 0.0
+            self.drag = True
+            self.moved = False
+            self.m0 = (event.mouse_x, event.mouse_y)
+        except Exception as e:
+            print("FSKR pin arc invoke:", e)
+            return {'CANCELLED'}
+        return {'RUNNING_MODAL'}
+
+    def modal(self, context, event, tweak):
+        import math as m
+        try:
+            arm, pb = self._pb()
+            if pb is None:
+                return {'CANCELLED'}
+            if not self.moved:
+                if abs(event.mouse_x - self.m0[0]) + \
+                        abs(event.mouse_y - self.m0[1]) < 4:
+                    return {'RUNNING_MODAL'}
+                self.moved = True
+            a = self._angle(context, event, arm, pb)
+            if a is not None and self.a_last is not None:
+                d = a - self.a_last
+                while d > m.pi:
+                    d -= 2 * m.pi
+                while d < -m.pi:
+                    d += 2 * m.pi
+                self.acc += d * (0.1 if 'PRECISE' in tweak else 1.0)
+                ang = self.acc
+                if 'SNAP' in tweak:                 # Ctrl = 5도 단위
+                    st5 = m.radians(5.0)
+                    ang = round(ang / st5) * st5
+                pin_rotate(pb, self.finv, self.q0, ang)
+                try:
+                    context.area.header_text_set(
+                        "%s: %+.1f°" % (_tr("회전"), m.degrees(ang)))
+                except Exception:
+                    pass
+            if a is not None:
+                self.a_last = a
+            context.area.tag_redraw()
+        except Exception as e:
+            print("FSKR pin arc modal:", e)
+        return {'RUNNING_MODAL'}
+
+    def exit(self, context, cancel_):
+        self.drag = False
+        try:
+            context.area.header_text_set(None)
+        except Exception:
+            pass
+        try:
+            arm, pb = self._pb()
+            if pb is None:
+                return
+            if cancel_:
+                if self.q0 is not None:
+                    pin_rot_set(pb, self.q0)
+                return
+            pin_select(context.scene.fskr, arm, pb.name)
+            if not self.moved:
+                return
+            pin_key_rot(arm, pb)
+            try:
+                bpy.ops.ed.undo_push(message="Rotate pin")
+            except Exception:
+                pass
+        except Exception as e:
+            print("FSKR pin arc exit:", e)
+
+
 class FSKR_GGT_pins(bpy.types.GizmoGroup):
     bl_idname = "FSKR_GGT_pins"
     bl_label = "Face Rig: mesh part pins"
@@ -2692,6 +2887,18 @@ class FSKR_GGT_pins(bpy.types.GizmoGroup):
             gz.alpha = 0.0                  # 평소에는 뼈 모양만 보임
             gz.color_highlight = (1.0, 1.0, 1.0)
             gz.alpha_highlight = 0.9        # 마우스를 올리면 가는 흰 테
+            gz.use_draw_scale = False
+            gz.use_draw_modal = True
+            gz.scale_basis = 1.0
+        for arm, name, kind in items:       # 둥근 화살표 = 회전 (핀 · 뿌리)
+            if kind == "fskr_ik":
+                continue
+            gz = self.gizmos.new(FSKR_GT_pin_arc.bl_idname)
+            gz.arm_name, gz.bone, gz.kind = arm.name, name, kind
+            gz.color = PIN_COL[kind][0]
+            gz.alpha = 0.95
+            gz.color_highlight = (1.0, 1.0, 1.0)
+            gz.alpha_highlight = 1.0
             gz.use_draw_scale = False
             gz.use_draw_modal = True
             gz.scale_basis = 1.0
@@ -3239,7 +3446,7 @@ def draw_mesh_box(layout, s, st, L):
     r.prop(s, "pins_in_pose", text=_tr("포즈 모드에 핀 같이 보이기"))
     h9 = b.row()
     h9.active = False
-    h9.label(text=_tr("핀은 포즈 모드에서 바로 끌어 움직입니다 (Shift = 미세하게)"),
+    h9.label(text=_tr("핀은 바로 끌어 움직이고, 위의 둥근 화살표나 R 로 돌립니다 (Shift = 미세하게)"),
              icon='INFO')
     r = b.row()
     r.scale_y = 1.4
@@ -3269,7 +3476,7 @@ def draw_mesh_box(layout, s, st, L):
     op.uid, op.lid = st.uid, L.lid
 
 
-puppet_classes = (FSKR_GT_pin, FSKR_GGT_pins, FSKR_OT_mesh_make, FSKR_OT_mesh_remove,
+puppet_classes = (FSKR_GT_pin, FSKR_GT_pin_arc, FSKR_GGT_pins, FSKR_OT_mesh_make, FSKR_OT_mesh_remove,
                   FSKR_OT_mesh_weights, FSKR_OT_mesh_mode, FSKR_OT_mesh_pin,
                   FSKR_OT_mesh_ik, FSKR_OT_mesh_edit_guard,
                   FSKR_OT_mesh_weight_smooth, FSKR_OT_mesh_mirror_pose,
