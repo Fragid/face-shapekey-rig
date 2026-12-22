@@ -2217,20 +2217,44 @@ def _drv_fill(fc, expr, pairs):
     d.expression = expr
 
 
-def _brow_hide(arm):
-    """눈썹 연결용 뼈는 화면에 안 보이게 (숨긴 본 컬렉션)."""
+def _brow_hide(arm, s=None, st=None):
+    """눈썹 연결용 뼈는 화면에 안 보이게 (숨긴 본 컬렉션).
+    눈썹 컨트롤러가 있으면 그 눈썹의 뿌리 뼈(네모)도 숨긴다: 눈썹 전체를
+    옮기고 돌리는 것은 컨트롤러가 하므로 같은 기능이 둘이 된다."""
     try:
         cols = arm.data.collections
         c = cols.get(BRW_HIDE) or cols.new(BRW_HIDE)
         c.is_visible = False
-        if not cols.get("Bones"):       # 컬렉션이 생기면 안 든 뼈가 헷갈리지 않게
-            pass
-        for nm in (BRW_T, _brw_sd("L"), _brw_sd("R")):
+        hide = {BRW_T, _brw_sd("L"), _brw_sd("R")}
+        ctl = False
+        if s is not None and st is not None:
+            from . import brow as BR
+            ctl = BR.exists(s.rig, st)
+        for b in arm.data.bones:
+            if b.get("fskr_root"):
+                linked = b.parent is not None and bool(b.parent.get("fskr_brw"))
+                if linked and ctl:
+                    hide.add(b.name)
+                elif c.name in [x.name for x in b.collections]:
+                    c.unassign(b)       # 컨트롤러가 없어졌으면 다시 보이게
+        for nm in hide:
             b = arm.data.bones.get(nm)
             if b is not None and c.name not in [x.name for x in b.collections]:
                 c.assign(b)
     except Exception as e:
         print("FSKR brow bones hide:", e)
+
+
+def _bone_shown(pb):
+    """숨긴 본 컬렉션에 든 뼈가 아닌가."""
+    try:
+        cols = pb.bone.collections
+        if len(cols):
+            return any(getattr(c, "is_visible_effectively", c.is_visible)
+                       for c in cols)
+    except Exception:
+        pass
+    return True
 
 
 def brow_link_needed(s, st):
@@ -2292,7 +2316,7 @@ def brow_link(context, s, st):
                     b.use_connect = False
                     b.parent = eb[pn]
         _edit_bones(context, arm, mk)
-    _brow_hide(arm)
+    _brow_hide(arm, s, st)
     _brow_drivers(s, st, arm)
     arm.update_tag()
     return len(par)
@@ -2341,6 +2365,7 @@ def brow_link_all(context, s):
             arm = puppet_arm(st)
             if arm is not None and BRW_T in arm.data.bones:
                 _brow_drivers(s, st, arm)
+                _brow_hide(arm, s, st)
         return 0
     was_pose = context.mode == 'POSE'
     act = context.view_layer.objects.active
@@ -2425,7 +2450,7 @@ def pin_items(s):
                 continue
             for pb in arm.pose.bones:
                 k = _pin_kind(pb.bone)
-                if k is None or _pin_locked(arm, pb):
+                if k is None or _pin_locked(arm, pb) or not _bone_shown(pb):
                     continue
                 out.append((arm, pb.name, k))
     except Exception as e:

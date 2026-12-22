@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.338
+
+- Mesh eyebrows: the root (square) handle is hidden while the eyebrow controller exists, since the controller already moves and rotates the whole eyebrow. It comes back if the controller is removed; roots of other mesh parts are unchanged.
+
 ## v1.0.337
 
 - Pin gizmo hover highlight is now a thin outline following the bone shape (circle for pins, square for roots) instead of a fat white ring that looked like a leftover controller ring.

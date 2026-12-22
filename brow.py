@@ -196,6 +196,13 @@ def remove(context, rig, st):
         elif prev is not None and prev is not rig:
             context.view_layer.objects.active = prev
     _LAST.pop(st.uid, None)
+    try:        # 메시 눈썹의 뿌리 뼈: 컨트롤러가 없어졌으니 다시 보이게
+        from . import puppet as PP
+        arm9 = PP.puppet_arm(st)
+        if arm9 is not None and PP.BRW_T in arm9.data.bones:
+            PP._brow_hide(arm9, context.scene.fskr, st)
+    except Exception as e:
+        print("FSKR brow root show:", e)
 
 
 LIFT = 3.6          # 메시 눈썹일 때 컨트롤러를 올리는 높이 (고리 반지름 u 의 배수)
