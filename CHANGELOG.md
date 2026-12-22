@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.317
+
+### Fixed
+- Gaze controller: the original frame and eye handles are hidden while dragging (through a temporary hidden bone collection, which does not re-evaluate the character), so only the copy that follows the drag is visible.
+
 ## v1.0.316
 
 ### Fixed

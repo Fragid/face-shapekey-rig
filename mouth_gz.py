@@ -410,10 +410,60 @@ def _gaze_ob(s, rig, el, build=True):
     return ob
 
 
+_HIDE_COL = "FSKR_drag_hide"
+_HID = {}           # 리그 이름 -> 끄는 동안 숨긴 본 이름들
+
+
+def drag_show(rig):
+    """끄는 동안 숨겨 둔 원래 손잡이를 다시 보이게."""
+    if rig is None:
+        return
+    _HID.pop(rig.name, None)
+    try:
+        arm = rig.data
+        c = arm.collections.get(_HIDE_COL)
+        if c is not None:
+            for b in list(c.bones):
+                c.unassign(b)
+            arm.collections.remove(c)
+    except Exception as e:
+        print("FSKR drag show:", e)
+
+
+def drag_hide(rig, el):
+    """끄는 동안 원래 자리의 손잡이(와 딸린 것)를 숨긴다. 끄는 자리에는
+    ghost_draw 가 따라 그린다. 숨긴 본 묶음에 잠깐 넣는 방식 — 본을 옮기거나
+    본 자체를 숨기면 캐릭터 전체가 다시 계산되지만 이건 그렇지 않다."""
+    if rig is None or _HID.get(rig.name) is not None:
+        return
+    try:
+        arm = rig.data
+        old = arm.collections.get(_HIDE_COL)
+        if old is not None:                 # 지난번에 남은 것
+            drag_show(rig)
+        names = []
+        todo = [rig.pose.bones[el["h"]]]
+        while todo:
+            b = todo.pop()
+            todo.extend(b.children)
+            if len(b.bone.collections) == 0:    # 다른 묶음에 있으면 못 숨김
+                names.append(b.name)
+        _HID[rig.name] = names
+        if not names:
+            return
+        c = arm.collections.new(_HIDE_COL)
+        c.is_visible = False
+        for n in names:
+            c.assign(arm.bones[n])
+    except Exception as e:
+        print("FSKR drag hide:", e)
+
+
 def _gaze_live(s, rig, el, uv):
     ob = _gaze_ob(s, rig, el)
     if ob is None:
         return False
+    drag_hide(rig, el)          # 원래 자리의 테두리 · 손잡이는 끄는 동안 숨김
     kx, ky = el["lk"]
     b = rig.pose.bones[el["h"]]
     x, y = uv_local(el, uv)
@@ -426,6 +476,7 @@ def _gaze_live(s, rig, el, uv):
 
 
 def _gaze_clear(s, rig, el):
+    drag_show(rig)
     ob = bpy.data.objects.get(el.get("target") or "")
     if ob is None:
         return
@@ -835,8 +886,6 @@ def ghost_lines(rig, el, uv):
         return out
     W = rig.matrix_world
     d = handle_matrix(rig, el, uv).translation - (W @ pb.matrix).translation
-    if d.length < 1e-9:
-        return out
     T = Matrix.Translation(d)
     todo = [pb]
     while todo:
