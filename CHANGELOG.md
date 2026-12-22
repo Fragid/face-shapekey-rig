@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.342
+
+- Mesh tab: thumbnail is view-only again (reverts the interactive cell picker from 1.0.341).
+
 ## v1.0.341
 
 - Mesh tab: the thumbnail is now the same interactive cell picker as in the parts tab (icon view popup, previous / next, cell dropdown, key button).
