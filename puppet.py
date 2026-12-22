@@ -3013,6 +3013,9 @@ class FSKR_GGT_pins(bpy.types.GizmoGroup):
             if s.rig is None or context.mode != 'POSE' or \
                     getattr(s, "arrange", False):
                 return False
+            from .mouth_gz import overlays_hidden
+            if overlays_hidden(context, s):
+                return False            # 오버레이를 끄면 핀 고리 · 화살표도 숨김
             return bool(pose_arms(s))
         except Exception:
             return False

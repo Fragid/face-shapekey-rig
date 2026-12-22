@@ -785,6 +785,9 @@ class FSKR_GGT_preset(bpy.types.GizmoGroup):
                 return False
             if not getattr(s, "mouth_gizmo", True):
                 return False
+            from .mouth_gz import overlays_hidden
+            if overlays_hidden(context, s):
+                return False            # 오버레이를 끄면 같이 숨김
             if rig not in context.objects_in_mode_unique_data and \
                     context.active_object is not rig:
                 return False

@@ -754,6 +754,19 @@ def _sel_set(pb, v):
         pb.bone.select = v
 
 
+def overlays_hidden(context, s):
+    """이 뷰포트의 오버레이가 꺼져 있고 '오버레이 꺼도 표시'도 꺼져 있는가.
+    그때는 컨트롤러 뼈가 안 보이므로 고리 · 화살표(기즈모)도 같이 숨긴다.
+    (기즈모는 블렌더가 오버레이와 따로 그려서, 뼈만 사라지고 고리는 남았었다)"""
+    try:
+        sd = context.space_data
+        return (sd is not None and sd.type == 'VIEW_3D'
+                and not sd.overlay.show_overlays
+                and not getattr(s, "show_no_overlay", False))
+    except Exception:
+        return False
+
+
 def _other_active(context, rig):
     """활성 오브젝트가 리그가 아닌 다른 아마추어(메시 파츠의 핀)이고 거기에 고른
     뼈가 있는가 → 그때는 단축키를 블렌더 기본 동작에 넘긴다.
@@ -2132,6 +2145,8 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
             if rig is None or context.mode != 'POSE':
                 return False
             if not getattr(s, "mouth_gizmo", True):
+                return False
+            if overlays_hidden(context, s):
                 return False
             if rig not in context.objects_in_mode_unique_data and \
                     context.active_object is not rig:

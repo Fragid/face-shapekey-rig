@@ -2418,7 +2418,15 @@ def _labels_apply():
     try:
         scene = bpy.context.scene
         for ob in bpy.data.objects:
-            if not (ob.name.startswith("FPLBL") and ob.type == 'FONT'):
+            # 글자 + 컨트롤러 패널의 그림 판(입 격자 · 눈 판): 둘 다 실제
+            # 오브젝트라 오버레이를 꺼도 남는다
+            is_lbl = ob.name.startswith("FPLBL") and ob.type == 'FONT'
+            nm9 = ob.name.split(".")[0]
+            is_plate = ob.type == 'MESH' and (
+                ob.name.startswith("FSKR_MouthPlate_")
+                or nm9.endswith("_mplate")
+                or (nm9.startswith("FPSPR_") and nm9.endswith("_cv")))
+            if not (is_lbl or is_plate):
                 continue
             # 드라이버로 보이기를 정하는 글자는 드라이버에 조건을 더하고,
             # 아닌 글자는 직접 숨김

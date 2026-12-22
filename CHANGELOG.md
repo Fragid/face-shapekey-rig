@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.348
+
+- With viewport overlays off and "오버레이 꺼도 표시" off, controller gizmos (rings, arrows, arcs, pin handles, emote grid, preset rows) and the panel sheet meshes are now hidden too; previously only bones and labels disappeared.
+
 ## v1.0.347
 
 - Mesh parts were cut off when moved past the edge of the face canvas (points with no canvas surface under them were deleted). The stick node group now finds the nearest canvas point in UV space and extends flat from there, so the part continues past the edge. Geometry inside the canvas is unchanged; existing node groups are upgraded on load.
