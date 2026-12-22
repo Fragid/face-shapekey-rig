@@ -844,7 +844,20 @@ def fix_edge_bleed(img):
     return int(hole.sum())
 
 
+def _op_stack(op, context):
+    """시트 오퍼레이터가 다룰 캔버스: stack을 주면 그 캔버스(감정표현 Plane 등),
+    안 주면 지금 고른 캔버스."""
+    s = context.scene.fskr
+    uid = getattr(op, "stack", "")
+    if uid:
+        st = EY._find(s, uid)
+        if st is not None:
+            return st
+    return _canvas(s)
+
+
 class FSKR_OT_sheet_fix_edges(bpy.types.Operator):
+    stack: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
     bl_idname = "fskr.sheet_fix_edges"
     bl_label = "가장자리 흰 선 제거"
     bl_description = ("파츠 가장자리에 얇은 흰 선이 보일 때. 투명한 곳에 숨어 "
@@ -856,7 +869,7 @@ class FSKR_OT_sheet_fix_edges(bpy.types.Operator):
 
     def execute(self, context):
         s = context.scene.fskr
-        st = _canvas(s)
+        st = _op_stack(self, context)
         sh = next((x for x in st.sheets if x.uid == self.uid), None) \
             if st else None
         img = bpy.data.images.get(sh.image) if sh and sh.image else None
@@ -868,6 +881,7 @@ class FSKR_OT_sheet_fix_edges(bpy.types.Operator):
 
 
 class FSKR_OT_sheet_add(bpy.types.Operator):
+    stack: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
     bl_idname = "fskr.sheet_add"
     bl_label = "시트 추가"
     bl_description = ("격자로 그린 스프라이트 시트 이미지를 불러와 행·열로 "
@@ -885,7 +899,7 @@ class FSKR_OT_sheet_add(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return _canvas(context.scene.fskr) is not None
+        return len(context.scene.fskr.eyes) > 0
 
     def invoke(self, context, event):
         context.window_manager.fileselect_add(self)
@@ -899,7 +913,7 @@ class FSKR_OT_sheet_add(bpy.types.Operator):
 
     def execute(self, context):
         import os
-        st = _canvas(context.scene.fskr)
+        st = _op_stack(self, context)
         path = bpy.path.abspath(self.filepath) if self.filepath else ""
         path = os.path.normpath(path) if path else ""
         if not path or not os.path.isfile(path):
@@ -939,6 +953,7 @@ class FSKR_OT_sheet_add(bpy.types.Operator):
 
 
 class FSKR_OT_sheet_remove(bpy.types.Operator):
+    stack: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
     bl_idname = "fskr.sheet_remove"
     bl_label = "시트 삭제"
     bl_description = "시트를 목록에서 뺍니다 (이미 배치한 파츠는 그대로)"
@@ -947,7 +962,7 @@ class FSKR_OT_sheet_remove(bpy.types.Operator):
     uid: bpy.props.StringProperty(options={'HIDDEN'})
 
     def execute(self, context):
-        st = _canvas(context.scene.fskr)
+        st = _op_stack(self, context)
         i = next((k for k, x in enumerate(st.sheets) if x.uid == self.uid),
                  -1)
         if i < 0:
@@ -987,6 +1002,7 @@ def _sheet_refresh(context, s, st, sh, lays, ats):
 
 
 class FSKR_OT_sheet_reload(bpy.types.Operator):
+    stack: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
     bl_idname = "fskr.sheet_reload"
     bl_label = "이미지 다시 불러오기"
     bl_description = ("디스크의 시트 이미지 파일을 다시 읽습니다 "
@@ -997,7 +1013,7 @@ class FSKR_OT_sheet_reload(bpy.types.Operator):
 
     def execute(self, context):
         s = context.scene.fskr
-        st = _canvas(s)
+        st = _op_stack(self, context)
         sh = next((x for x in st.sheets if x.uid == self.uid), None) \
             if st else None
         img = bpy.data.images.get(sh.image) if sh and sh.image else None
@@ -1022,6 +1038,7 @@ class FSKR_OT_sheet_reload(bpy.types.Operator):
 
 
 class FSKR_OT_sheet_replace(bpy.types.Operator):
+    stack: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
     bl_idname = "fskr.sheet_replace"
     bl_label = "다른 파일로 바꾸기"
     bl_description = ("이 시트의 이미지를 다른 파일로 바꿉니다. 이 시트에서 "
@@ -1039,7 +1056,7 @@ class FSKR_OT_sheet_replace(bpy.types.Operator):
                                 max=64)
 
     def invoke(self, context, event):
-        st = _canvas(context.scene.fskr)
+        st = _op_stack(self, context)
         sh = next((x for x in st.sheets if x.uid == self.uid), None) \
             if st else None
         if sh is None:
@@ -1062,7 +1079,7 @@ class FSKR_OT_sheet_replace(bpy.types.Operator):
     def execute(self, context):
         import os
         s = context.scene.fskr
-        st = _canvas(s)
+        st = _op_stack(self, context)
         sh = next((x for x in st.sheets if x.uid == self.uid), None) \
             if st else None
         if sh is None:
@@ -1111,6 +1128,7 @@ class FSKR_OT_sheet_replace(bpy.types.Operator):
 
 
 class FSKR_OT_sheet_slice(bpy.types.Operator):
+    stack: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
     bl_idname = "fskr.sheet_slice"
     bl_label = "다시 자르기"
     bl_description = "행·열을 바꾼 뒤 칸을 다시 잘라 파츠 번호를 매깁니다"
@@ -1119,7 +1137,7 @@ class FSKR_OT_sheet_slice(bpy.types.Operator):
     uid: bpy.props.StringProperty(options={'HIDDEN'})
 
     def execute(self, context):
-        st = _canvas(context.scene.fskr)
+        st = _op_stack(self, context)
         sh = next((x for x in st.sheets if x.uid == self.uid), None)
         if sh is None:
             return {'CANCELLED'}
@@ -2532,6 +2550,63 @@ class FSKR_PT_f2_markers(_SpritePanel, bpy.types.Panel):
         col.prop(st, "show_markers", toggle=True, icon='HIDE_OFF')
 
 
+def _draw_sheets(col, st, stack="", emote=None):
+    """시트 목록 (이름 · 행열 · 다시 자르기 · 칸 미리보기).
+    stack = 지금 고른 캔버스가 아닌 캔버스의 uid, emote = (s, est)면 감정표현
+    등록 줄을 같이 그림."""
+    def op_(lay, idname, **kw):
+        o = lay.operator(idname, **kw)
+        o.stack = stack
+        return o
+    for sh in st.sheets:
+        b = col.box()
+        hr = b.row(align=True)
+        hr.prop(sh, "expand", text="", emboss=False,
+                icon='TRIA_DOWN' if sh.expand else 'TRIA_RIGHT')
+        hr.prop(sh, "name", text="")
+        _paste(hr, sh)
+        ready = _sheet_ready(st, sh)
+        n = len(sheet_parts(st, sh)) if ready else 0
+        hr.label(text=_tr("파츠 %d개") % n if ready else "…")
+        op_(hr, "fskr.sheet_remove", text="", icon='X').uid = sh.uid
+        if sh.expand or not ready:
+            r = b.row(align=True)
+            op_(r, "fskr.sheet_reload", text=_tr("다시 불러오기"),
+                       icon='FILE_REFRESH').uid = sh.uid
+            op_(r, "fskr.sheet_replace", text=_tr("다른 파일로"),
+                       icon='FILEBROWSER').uid = sh.uid
+            imgx = bpy.data.images.get(sh.image)
+            r = b.row(align=True)
+            op_(r, "fskr.sheet_fix_edges", icon='BRUSH_DATA',
+                       text=_tr("가장자리 흰 선 제거") + (
+                           _tr(" (적용됨)") if imgx is not None and
+                           imgx.get("fskr_bleed_fixed") else "")
+                       ).uid = sh.uid
+        if not ready:
+            _sheet_request(st, sh)
+            b.label(text=_tr("칸을 잘라 파츠 번호를 매기는 중…"),
+                    icon='TIME')
+            continue
+        if not sh.expand:
+            continue
+        r = b.row(align=True)
+        r.prop(sh, "cols")
+        r.prop(sh, "rows")
+        op_(r, "fskr.sheet_slice", text="", icon='FILE_REFRESH') \
+            .uid = sh.uid
+        if emote is not None:
+            try:
+                from . import emote as EM
+                EM.draw_sheet_row(b, emote[0], emote[1], sh)
+            except Exception as e:
+                b.label(text=str(e), icon='ERROR')
+        g = b.grid_flow(columns=6, even_columns=True, align=True)
+        for num, idx, rr, cc, icon in sheet_parts(st, sh):
+            cell = g.column(align=True)
+            cell.template_icon(icon_value=icon, scale=2.4)
+            cell.label(text="%d" % num)
+
+
 class FSKR_PT_f3_sheets(_SpritePanel, bpy.types.Panel):
     bl_label = "③ 스프라이트 시트"
     bl_order = 3
@@ -2552,47 +2627,12 @@ class FSKR_PT_f3_sheets(_SpritePanel, bpy.types.Panel):
         r = col.row()
         r.scale_y = 1.3
         r.operator("fskr.sheet_add", icon='FILEBROWSER')
-        for sh in st.sheets:
-            b = col.box()
-            hr = b.row(align=True)
-            hr.prop(sh, "expand", text="", emboss=False,
-                    icon='TRIA_DOWN' if sh.expand else 'TRIA_RIGHT')
-            hr.prop(sh, "name", text="")
-            _paste(hr, sh)
-            ready = _sheet_ready(st, sh)
-            n = len(sheet_parts(st, sh)) if ready else 0
-            hr.label(text=_tr("파츠 %d개") % n if ready else "…")
-            hr.operator("fskr.sheet_remove", text="", icon='X').uid = sh.uid
-            if sh.expand or not ready:
-                r = b.row(align=True)
-                r.operator("fskr.sheet_reload", text=_tr("다시 불러오기"),
-                           icon='FILE_REFRESH').uid = sh.uid
-                r.operator("fskr.sheet_replace", text=_tr("다른 파일로"),
-                           icon='FILEBROWSER').uid = sh.uid
-                imgx = bpy.data.images.get(sh.image)
-                r = b.row(align=True)
-                r.operator("fskr.sheet_fix_edges", icon='BRUSH_DATA',
-                           text=_tr("가장자리 흰 선 제거") + (
-                               _tr(" (적용됨)") if imgx is not None and
-                               imgx.get("fskr_bleed_fixed") else "")
-                           ).uid = sh.uid
-            if not ready:
-                _sheet_request(st, sh)
-                b.label(text=_tr("칸을 잘라 파츠 번호를 매기는 중…"),
-                        icon='TIME')
-                continue
-            if not sh.expand:
-                continue
-            r = b.row(align=True)
-            r.prop(sh, "cols")
-            r.prop(sh, "rows")
-            r.operator("fskr.sheet_slice", text="", icon='FILE_REFRESH') \
-                .uid = sh.uid
-            g = b.grid_flow(columns=6, even_columns=True, align=True)
-            for num, idx, rr, cc, icon in sheet_parts(st, sh):
-                cell = g.column(align=True)
-                cell.template_icon(icon_value=icon, scale=2.4)
-                cell.label(text="%d" % num)
+        _draw_sheets(col, st)
+        try:        # 감정표현 시트 (감정표현 Plane에 올리는 시트)
+            from . import emote as EM
+            EM.draw_prepare(lay, s)
+        except Exception as e:
+            lay.label(text=str(e), icon='ERROR')
 
 
 class FSKR_PT_f7_gaze(_SpritePanel, bpy.types.Panel):

@@ -70,6 +70,57 @@ def filled_cells(img, cols, rows):
         return list(range(cols * rows))
 
 
+def sheet_cells(est, sh, img=None):
+    """[(번호, 칸)] — 준비 탭 ③에서 자른 것과 같은 칸·같은 번호."""
+    cols, rows = max(1, int(sh.cols)), max(1, int(sh.rows))
+    try:
+        from . import atlas as AT
+        from . import face_ui as FU
+        if not FU._sheet_ready(est, sh):
+            AT._thumbs_build(FU._sheet_duck(est, sh))
+        if FU._sheet_ready(est, sh):
+            return [(num, idx) for num, idx, _r, _c, _i
+                    in FU.sheet_parts(est, sh)]
+    except Exception as e:
+        print("FSKR emote sheet cells:", e)
+    img = img or bpy.data.images.get(sh.image)
+    if img is None:
+        return []
+    return list(enumerate(filled_cells(img, cols, rows), 1))
+
+
+def sheet_state(est, sh):
+    """(등록된 감정표현 수, 칸 나눔이 등록 때와 달라졌는지)."""
+    ls = [L for L in est.layers if L.get("emo") and L.get("sheet") == sh.uid]
+    diff = any(int(L.cols) != int(sh.cols) or int(L.rows) != int(sh.rows)
+               for L in ls)
+    return len(ls), diff
+
+
+def unregister_sheet(s, est, sh):
+    """이 시트로 등록한 감정표현 파츠를 전부 뺌 (다시 등록하기 전)."""
+    rig = s.rig
+    EY._MUTE_REBUILD["on"] = True
+    n = 0
+    try:
+        for i in range(len(est.layers) - 1, -1, -1):
+            L = est.layers[i]
+            if not (L.get("emo") and L.get("sheet") == sh.uid):
+                continue
+            if rig is not None:
+                for p in (EY._prop_cell(est, L), EY._p_vis(est, L)):
+                    if p in rig.keys():
+                        if p == EY._p_vis(est, L):
+                            rig[p] = 0.0
+                        else:
+                            del rig[p]
+            est.layers.remove(i)
+            n += 1
+    finally:
+        EY._MUTE_REBUILD["on"] = False
+    return n
+
+
 # ---- 값 ----
 
 def p_vis(est, L):
@@ -169,7 +220,7 @@ def register_sheet(s, est, sh):
     n = 0
     EY._MUTE_REBUILD["on"] = True
     try:
-        for num, idx in enumerate(filled_cells(img, cols, rows), 1):
+        for num, idx in sheet_cells(est, sh, img):
             if idx in have:
                 continue
             L = est.layers.add()
@@ -265,6 +316,7 @@ class FSKR_OT_emote_setup(bpy.types.Operator):
     bl_options = {'REGISTER', 'UNDO'}
     uid: bpy.props.StringProperty(options={'SKIP_SAVE'})
     sheet: bpy.props.StringProperty(options={'SKIP_SAVE'})
+    redo: bpy.props.BoolProperty(default=False, options={'SKIP_SAVE'})
 
     def execute(self, context):
         s = context.scene.fskr
@@ -273,7 +325,10 @@ class FSKR_OT_emote_setup(bpy.types.Operator):
             if est is not None else None
         if sh is None:
             return {'CANCELLED'}
+        gone = unregister_sheet(s, est, sh) if self.redo else 0
         n = register_sheet(s, est, sh)
+        if gone and not n:
+            EY.eye_build(s, est)
         self.report({'INFO'}, _tr("감정표현 %d개를 등록했습니다") % n)
         _after_change(context, s, est)
         return {'FINISHED'}
@@ -375,6 +430,31 @@ class FSKR_OT_emote_fix_gaze(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class FSKR_OT_emote_vp(bpy.types.Operator):
+    bl_idname = "fskr.emote_vp"
+    bl_label = "눈 · 감정표현 뷰포트 컨트롤러 만들기"
+    bl_description = ("입 패널 위에 눈 · 감정표현 패널을 만듭니다. 눈 깜빡임이 "
+                      "꺼져 있으면 먼저 켭니다 (눈 파츠를 이름으로 골라 넣음)")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        from . import blink as BK
+        s = context.scene.fskr
+        fst = next((e for e in s.eyes if not e.get("fx")), None)
+        if fst is None or s.rig is None:
+            return {'CANCELLED'}
+        uid = fst.uid
+        drop_fx_gaze(context, s)
+        if not BK.ready(s, fst):
+            r = bpy.ops.fskr.blink_setup(uid=uid, off=False)
+            if 'FINISHED' not in r:
+                self.report({'WARNING'}, _tr("눈 깜빡임을 켜지 못했습니다"))
+                return {'CANCELLED'}
+        r = bpy.ops.fskr.eye_vp(uid=uid, off=False)
+        _redraw_ui(context)
+        return {'FINISHED'} if 'FINISHED' in r else {'CANCELLED'}
+
+
 def _after_change(context, s, est):
     """등록이 바뀌면: 눈 패널(뷰포트)이 있으면 다시 만들어 격자를 넣음."""
     try:
@@ -416,20 +496,11 @@ def draw(lay, s):
                      icon='ADD')
         return
     ls = layers(est)
-    r = col.row(align=True)
-    r.operator("fskr.emote_sheet", text=_tr("감정표현 시트 불러오기"),
-               icon='FILEBROWSER').uid = est.uid
-    for sh in est.sheets:
-        if any(L.get("sheet") == sh.uid for L in ls.values()):
-            continue
-        op = col.operator("fskr.emote_setup", icon='IMPORT',
-                          text=_tr("'%s' 시트를 감정표현으로 등록") % sh.name)
-        op.uid, op.sheet = est.uid, sh.uid
     if not ls:
         g = col.column(align=True)
-        g.active = False
         g.scale_y = 0.85
-        g.label(text=_tr("시트의 그림 있는 칸마다 감정표현이 하나씩 등록됩니다"))
+        g.label(text=_tr("감정표현 시트는 준비 탭에서 불러옵니다"), icon='INFO')
+        g.label(text=_tr("준비 → ③ 스프라이트 시트 → 감정표현 시트"), icon='DOT')
         if rig is not None:
             from . import emote_plate as EP
             EP.draw(lay, s, est)
@@ -446,16 +517,15 @@ def draw(lay, s):
                     op = w.operator("fskr.eye_vp", icon='FILE_REFRESH',
                                     text=_tr("뷰포트 컨트롤러 갱신 (감정표현 넣기)"))
                     op.uid, op.off = fst.uid, False
-            elif BK.ready(s, fst):
-                op = col.operator("fskr.eye_vp", icon='ARMATURE_DATA',
-                                  text=_tr("뷰포트 컨트롤러 만들기"))
-                op.uid, op.off = fst.uid, False
             else:
-                g = col.column(align=True)
-                g.active = False
-                g.scale_y = 0.85
-                g.label(text=_tr("뷰포트 컨트롤러는 눈 패널에 같이 들어갑니다: "
-                                 "위에서 눈 깜빡임을 먼저 켜세요"), icon='INFO')
+                r = col.row()
+                r.scale_y = 1.3
+                r.operator("fskr.emote_vp", icon='ARMATURE_DATA')
+                if not BK.ready(s, fst):
+                    g = col.column(align=True)
+                    g.active = False
+                    g.scale_y = 0.8
+                    g.label(text=_tr("눈 깜빡임도 같이 켜집니다 (같은 패널에 들어감)"))
     except Exception as e:
         col.label(text=str(e), icon='ERROR')
     col.separator(factor=0.5)
@@ -488,7 +558,47 @@ def draw(lay, s):
             lay.label(text=str(e), icon='ERROR')
 
 
-classes = (FSKR_OT_emote_fix_gaze, FSKR_OT_emote_sheet, FSKR_OT_emote_setup, FSKR_OT_emote_toggle,
+def draw_sheet_row(b, s, est, sh):
+    """준비 탭: 시트 한 장의 감정표현 등록 줄."""
+    n, diff = sheet_state(est, sh)
+    r = b.row(align=True)
+    r.scale_y = 1.2
+    if not n:
+        r.alert = True
+        op = r.operator("fskr.emote_setup", icon='IMPORT',
+                        text=_tr("이 칸 나눔으로 감정표현 등록"))
+        op.uid, op.sheet, op.redo = est.uid, sh.uid, False
+    else:
+        r.alert = diff
+        op = r.operator("fskr.emote_setup", icon='FILE_REFRESH',
+                        text=(_tr("칸 나눔이 바뀌었습니다: 감정표현 다시 등록")
+                              if diff else
+                              _tr("감정표현 %d개 등록됨 · 다시 등록") % n))
+        op.uid, op.sheet, op.redo = est.uid, sh.uid, True
+
+
+def draw_prepare(lay, s):
+    """준비 탭 ③ 아래: 감정표현 시트 (감정표현 Plane에 올리는 시트)."""
+    from .face_ui import _draw_sheets, _guide, _step
+    est = host(s)
+    col = _step(lay, "", _tr("감정표현 시트"),
+                est is not None and bool(layers(est)), 'SHADERFX')
+    if est is None:
+        _guide(col, [_tr("감정표현은 얼굴 앞의 '감정표현 Plane'에 그립니다")])
+        col.operator("fskr.fx_canvas", text=_tr("감정표현 Plane 만들기"),
+                     icon='ADD')
+        return
+    _guide(col, [_tr("시트를 불러와 열·행을 맞춘 뒤 '감정표현 등록'을 누르세요"),
+                 _tr("그림이 있는 칸마다 감정표현이 하나씩 생깁니다 (번호 = 아래 번호)")])
+    r = col.row()
+    r.scale_y = 1.3
+    op = r.operator("fskr.sheet_add", icon='FILEBROWSER',
+                    text=_tr("감정표현 시트 불러오기"))
+    op.stack = est.uid
+    _draw_sheets(col, est, est.uid, (s, est))
+
+
+classes = (FSKR_OT_emote_fix_gaze, FSKR_OT_emote_vp, FSKR_OT_emote_sheet, FSKR_OT_emote_setup, FSKR_OT_emote_toggle,
            FSKR_OT_emote_clear)
 
 _T = (
@@ -515,6 +625,31 @@ _T = (
     ("감정표현 켜기 / 끄기", "Toggle emote", "感情表現のオン/オフ"),
     ("감정표현 전부 끄기", "Turn all emotes off", "感情表現をすべてオフ"),
     ("회전", "Rotation", "回転"),
+    ("감정표현 시트", "Emote sheet", "感情表現シート"),
+    ("감정표현 시트는 준비 탭에서 불러옵니다", "Load the emote sheet in the Prepare tab",
+     "感情表現シートは準備タブで読み込みます"),
+    ("준비 → ③ 스프라이트 시트 → 감정표현 시트",
+     "Prepare → ③ Sprite sheets → Emote sheet",
+     "準備 → ③ スプライトシート → 感情表現シート"),
+    ("시트를 불러와 열·행을 맞춘 뒤 '감정표현 등록'을 누르세요",
+     "Load the sheet, set columns/rows, then press 'Register emotes'",
+     "シートを読み込み、列・行を合わせてから登録を押してください"),
+    ("그림이 있는 칸마다 감정표현이 하나씩 생깁니다 (번호 = 아래 번호)",
+     "Each non-empty cell becomes one emote (number = the number below)",
+     "絵があるマスごとに感情表現ができます（番号 = 下の番号）"),
+    ("이 칸 나눔으로 감정표현 등록", "Register emotes with this grid",
+     "この分割で感情表現を登録"),
+    ("칸 나눔이 바뀌었습니다: 감정표현 다시 등록",
+     "Grid changed: register emotes again", "分割が変わりました: 再登録"),
+    ("감정표현 %d개 등록됨 · 다시 등록", "%d emotes registered · register again",
+     "感情表現 %d 個登録済み · 再登録"),
+    ("눈 · 감정표현 뷰포트 컨트롤러 만들기", "Create eye · emote viewport controller",
+     "目 · 感情表現ビューポートコントローラーを作成"),
+    ("눈 깜빡임도 같이 켜집니다 (같은 패널에 들어감)",
+     "Blink is enabled too (same panel)", "まばたきも有効になります（同じパネル）"),
+    ("눈 깜빡임을 켜지 못했습니다", "Could not enable blink",
+     "まばたきを有効にできませんでした"),
+    ("감정표현 Plane 만들기", "Create emote plane", "感情表現プレーンを作成"),
     ("Plane에 잘못 생긴 시선 타깃 지우기", "Remove the stray gaze target of the plane",
      "プレーンに誤って付いた視線ターゲットを削除"),
     ("Plane용 시선 타깃이 얼굴 것과 겹쳐 있습니다",

@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.305
+
+### Changed
+- Emote plane side turning no longer uses rig bones. It is done with a few empties parented to the head bone, and the side slider writes to an empty while dragging and to the rig value (`Emote_Side`) 0.35 s after release. Moving the plane no longer re-evaluates the whole character (headless: 196 ms → 2.5 ms per step on the test file). The pencil now edits the plane object itself.
+- Emote sheets are loaded in the Prepare tab (③ sprite sheets → Emote sheet) with the same slicing UI as face sheets; emotes are registered from the sliced cells and can be re-registered after changing the grid.
+- Sheet operators accept a target canvas, so the emote plane's sheets can be edited without making it the current canvas.
+
+### Added
+- One button creates the eye · emote viewport panel (enables blink first if needed).
+
 ## v1.0.304
 
 ### Fixed

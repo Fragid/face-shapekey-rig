@@ -2612,6 +2612,22 @@ def _eside_cb(self, context):
         print("FSKR emote plate:", e)
 
 
+def _eside_get(self):
+    try:
+        from . import emote_plate as EP
+        return EP.slider_get(self)
+    except Exception:
+        return 0.0
+
+
+def _eside_set(self, v):
+    try:
+        from . import emote_plate as EP
+        EP.slider_set(self, v)
+    except Exception as e:
+        print("FSKR emote plate:", e)
+
+
 class FSKR_EyeStack(bpy.types.PropertyGroup):
     uid: bpy.props.StringProperty(default="")
     # ---- 눈 깜빡임 (기준선에서 세로로 감김) ----
@@ -2732,6 +2748,12 @@ class FSKR_EyeStack(bpy.types.PropertyGroup):
         poll=lambda s_, o_: o_.type == 'CAMERA',
         update=lambda s_, c_: _eside_cb(s_, c_),
         description="감정표현 Plane 자동 모드가 따라갈 카메라")
+    eside_val: bpy.props.FloatProperty(
+        name="옆으로", min=-1.0, max=1.0, soft_min=-1.0, soft_max=1.0,
+        get=lambda s_: _eside_get(s_), set=lambda s_, v_: _eside_set(s_, v_),
+        description="감정표현 Plane을 옆으로 (−1 화면 왼쪽 … +1 오른쪽). 끄는 "
+                    "동안에는 Plane만 움직이고, 손을 떼면 리그 값 Emote_Side에 "
+                    "적힙니다 (자동 키가 켜져 있으면 키)")
     eside_a0: bpy.props.FloatProperty(
         name="돌기 시작", default=40.0, min=0.0, max=89.0,
         update=lambda s_, c_: _eside_cb(s_, c_),
