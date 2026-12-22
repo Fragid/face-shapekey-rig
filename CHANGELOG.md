@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.303
+
+### Added
+- Emotes (`emote.py`): load an emote sheet onto the emote plane; every non-empty cell becomes one emote part (off by default). Several can be on at once; each has its own on/off (constant keys), size and position.
+- Eye viewport panel now carries an emote section (only after emotes are registered): sheet grid with a pick cursor, green markers on cells that are on, Show (off/on), Size and Position handles for the picked cell. The panel's right edge lines up with the mouth panel.
+- Emote plane side turning (`emote_plate.py`): orbit the plane around the head's vertical axis, manual slider (`Emote_Side`) or automatic by camera (`Emote_SideAuto`), with per-side stored poses via the pencil button, like the mouth plate.
+
+### Changed
+- Eye tab renamed to "눈 · 감정표현 · 시선".
+
 ## v1.0.302
 
 ### Added

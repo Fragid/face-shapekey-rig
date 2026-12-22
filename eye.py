@@ -2604,6 +2604,14 @@ def _blink_cb(self, context):
     _redraw_ui(context)
 
 
+def _eside_cb(self, context):
+    try:
+        from . import emote_plate as EP
+        EP.on_setting(self, context)
+    except Exception as e:
+        print("FSKR emote plate:", e)
+
+
 class FSKR_EyeStack(bpy.types.PropertyGroup):
     uid: bpy.props.StringProperty(default="")
     # ---- 눈 깜빡임 (기준선에서 세로로 감김) ----
@@ -2719,6 +2727,24 @@ class FSKR_EyeStack(bpy.types.PropertyGroup):
         update=lambda s_, c_: fx_billboard_apply(s_, c_),
         description="감정표현 Plane: 켜면 면이 항상 활성 카메라 정면을 봅니다 "
                     "(위치는 머리를 따라감). 끄면 머리 정면에 고정")
+    eside_cam: bpy.props.PointerProperty(
+        name="카메라", type=bpy.types.Object,
+        poll=lambda s_, o_: o_.type == 'CAMERA',
+        update=lambda s_, c_: _eside_cb(s_, c_),
+        description="감정표현 Plane 자동 모드가 따라갈 카메라")
+    eside_a0: bpy.props.FloatProperty(
+        name="돌기 시작", default=40.0, min=0.0, max=89.0,
+        update=lambda s_, c_: _eside_cb(s_, c_),
+        description="자동: 카메라가 정면에서 이 각도(도)만큼 옆으로 가면 "
+                    "Plane이 돌기 시작")
+    eside_a1: bpy.props.FloatProperty(
+        name="다 돌아감", default=55.0, min=1.0, max=90.0,
+        update=lambda s_, c_: _eside_cb(s_, c_),
+        description="자동: 이 각도(도)부터는 Plane이 카메라를 똑바로 봄")
+    eside_ang: bpy.props.FloatProperty(
+        name="±1일 때 도는 각도", default=90.0, min=0.0, max=180.0,
+        update=lambda s_, c_: _eside_cb(s_, c_),
+        description="수동: '옆으로'가 −1 / +1일 때 머리 둘레로 도는 각도(도)")
     vp_autolayout: bpy.props.BoolProperty(
         name="자동 정렬", default=True,
         description="컨트롤러가 생기거나 크기가 바뀌면 기본 배치로 다시 "

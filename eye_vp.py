@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""눈 뷰포트 컨트롤러: 깜빡임 슬라이더 3개 (왼쪽 눈 · 양쪽 · 오른쪽 눈).
+"""눈 · 감정표현 뷰포트 컨트롤러.
+
+왼쪽: 깜빡임 슬라이더 3개 (왼쪽 눈 · 양쪽 · 오른쪽 눈).
+오른쪽 (감정표현을 등록한 뒤에만): 감정표현 시트 격자 + 고른 칸의 표시(끔/켬) ·
+크기 · 위치. 켜진 칸에는 초록 점이 붙는다 (여러 개 동시에 켤 수 있음).
 
 세로 슬라이더, 위 = 열림(0), 아래 = 닫힘(1). 화면에서 보는 순서대로 놓는다
 (왼쪽 슬라이더 = 화면 왼쪽 눈). 시선은 얼굴 앞 타깃이 따로 있으므로 넣지 않는다.
@@ -27,7 +31,13 @@ BOT = 0.070         # 레일 아래 끝 ~ 틀 아랫변 ('닫힘'·이름 자리
 _GRID_COLOR = (0.62, 0.80, 1.00)
 _SEL_COLOR = (1.00, 0.86, 0.10)
 _SEL_WIRE = 2.5
-VER = 1
+VER = 2
+GRID_WMAX = 0.36    # 감정표현 격자의 최대 폭
+GAPX = 0.03         # 깜빡임 칸과 감정표현 격자 사이
+RW = 0.11           # 감정표현 오른쪽 열의 슬라이더 길이
+TGW = 0.05          # 표시(끔/켬) 슬라이더 길이
+EPAD = 0.04         # 위치 패드 반지름
+_ON_COLOR = (0.35, 1.00, 0.45)
 
 # 화면에서 보는 순서 (왼쪽 → 오른쪽)
 ORDER = (("L", -DX, "왼쪽 눈"), ("", 0.0, "양쪽"), ("R", DX, "오른쪽 눈"))
@@ -69,29 +79,129 @@ def _meta(rig, st):
 
 def stale(rig, st):
     m = _meta(rig, st)
-    return m is not None and int(m.get("v", 0)) != VER
+    if m is None:
+        return False
+    if int(m.get("v", 0)) != VER:
+        return True
+    try:
+        e0 = m.get("emo") or None
+        return e0 != emo_geo(bpy.context.scene.fskr,
+                             (e0 or {}).get("wm", 0.0))
+    except Exception:
+        return False
 
 
-def _frame_widget(coll):
-    """틀 + 레일 3개 (10 % 눈금, 0·50·100 % 는 길게). 원점 = 가운데 레일 위 끝."""
+def _img_name(st):
+    return "FPSPR_eyp_" + st.uid
+
+
+def _mouth_w(s, st):
+    """입 패널의 폭 (눈 패널 틀 배율 기준). 없으면 0."""
+    try:
+        from .layer_vp import _bounds, controllers
+        rig = s.rig
+        fb = rig.pose.bones.get(_base(st) + "_frame")
+        sc = fb.scale[0] if fb is not None and fb.scale[0] > 1e-6 else 1.0
+        w = 0.0
+        for c in controllers(s, st):
+            if c[0] == "mouth":
+                b = _bounds(c[2])
+                w = max(w, (b[1] - b[0]) / sc)
+        return round(w, 4)
+    except Exception:
+        return 0.0
+
+
+def emo_geo(s, wm=0.0):
+    """감정표현 칸의 배치 (틀 원점 기준). 등록된 감정표현이 없으면 None.
+    wm = 입 패널 폭: 그보다 좁으면 오른쪽 변을 입 패널에 맞춤."""
+    from . import emote as EM
+    est = EM.host(s)
+    ls = EM.layers(est) if est is not None else {}
+    if not ls:
+        return None
+    L0 = ls[sorted(ls)[0]]
+    cols, rows = max(1, int(L0.cols)), max(1, int(L0.rows))
+    img = bpy.data.images.get(L0.image)
+    asp = 1.0
+    try:
+        if img is not None and img.size[0] and img.size[1]:
+            asp = (img.size[0] / cols) / (img.size[1] / rows)
+    except Exception:
+        pass
+    ch = H / rows                       # 격자 높이 = 깜빡임 레일 길이
+    cw = ch * asp                       # 칸 비율은 시트 그대로
+    if cols * cw > GRID_WMAX:           # 너무 넓으면 통째로 줄임
+        k = GRID_WMAX / (cols * cw)
+        cw, ch = cw * k, ch * k
+    xg0 = DX + PADX + GAPX              # 격자 왼쪽 변
+    over = (xg0 + cols * cw + 0.06 + RW + 0.025 + DX + PADX) - wm
+    if wm and 0.0 < over < cols * cw * 0.35:   # 입 패널보다 조금 넓으면 격자를 줄임
+        k = (cols * cw - over) / (cols * cw)
+        cw, ch = cw * k, ch * k
+    xr = xg0 + cols * cw + 0.06         # 오른쪽 열 레일 시작
+    x1 = xr + RW + 0.025
+    if wm and 0.0 <= wm - (x1 + DX + PADX) < 0.5:  # 입 패널과 오른쪽 변 맞춤
+        x1 = wm - DX - PADX
+        xr = x1 - RW - 0.025
+    return {"wm": wm, "est": est.uid, "cols": cols, "rows": rows, "cw": round(cw, 5),
+            "ch": round(ch, 5), "xg0": round(xg0, 5), "xr": round(xr, 5),
+            "cells": sorted(ls), "img": L0.image, "x1": round(x1, 5)}
+
+
+def _frame_widget(coll, uid, g):
+    """틀 + 깜빡임 레일 3개 (+ 감정표현 격자·레일·패드). 원점 = 가운데 레일 위 끝."""
     from .atlas_vp import _mesh_obj
     v, e = [], []
 
     def line(a, b):
-        v.extend([a, b])
+        v.extend([(a[0], a[1], 0.0), (b[0], b[1], 0.0)])
         e.append((len(v) - 2, len(v) - 1))
-    x0, x1 = -DX - PADX, DX + PADX
-    y1, y0 = TOP, -H - BOT
-    for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)),
-                 ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
-        line((a[0], a[1], 0.0), (b[0], b[1], 0.0))
+
+    def rect(x0, y0, x1, y1):
+        line((x0, y0), (x1, y0))
+        line((x1, y0), (x1, y1))
+        line((x1, y1), (x0, y1))
+        line((x0, y1), (x0, y0))
+    x0 = -DX - PADX
+    x1 = g["x1"] if g else DX + PADX
+    rect(x0, -H - BOT, x1, TOP)
     for _sd, x, _nm in ORDER:
-        line((x, 0.0, 0.0), (x, -H, 0.0))
+        line((x, 0.0), (x, -H))
         for i in range(11):
             w = 0.016 if i in (0, 10) else 0.012 if i == 5 else 0.006
             y = -H * i / 10.0
-            line((x - w, y, 0.0), (x + w, y, 0.0))
-    return _mesh_obj(coll, "WGT_FP_eyp_frame_v%d" % VER, v, e)
+            line((x - w, y), (x + w, y))
+    if g:
+        cw, ch, xg = g["cw"], g["ch"], g["xg0"]
+        for c in range(g["cols"] + 1):
+            line((xg + c * cw, 0.0), (xg + c * cw, -g["rows"] * ch))
+        for r in range(g["rows"] + 1):
+            line((xg, -r * ch), (xg + g["cols"] * cw, -r * ch))
+        ok = set(g["cells"])
+        for r in range(g["rows"]):
+            for c in range(g["cols"]):
+                if r * g["cols"] + c in ok:
+                    continue
+                cx, cy = xg + (c + 0.5) * cw, -(r + 0.5) * ch
+                m = 0.3
+                line((cx - cw * m, cy - ch * m), (cx + cw * m, cy + ch * m))
+                line((cx - cw * m, cy + ch * m), (cx + cw * m, cy - ch * m))
+        xr = g["xr"]
+        for y, w in ((EMO_Y["tg"], TGW), (EMO_Y["sz"], RW)):
+            line((xr, y), (xr + w, y))
+            for t in ((0.0, 1.0) if w == TGW else (0.0, 0.5, 1.0)):
+                line((xr + w * t, y - 0.009), (xr + w * t, y + 0.009))
+        px, py = xr + RW / 2.0, EMO_Y["ps"]
+        rect(px - EPAD, py - EPAD, px + EPAD, py + EPAD)
+        line((px - 0.008, py), (px + 0.008, py))
+        line((px, py - 0.008), (px, py + 0.008))
+    sig = "%d" % (abs(hash(json.dumps(g, sort_keys=True))) % 10**8) if g \
+        else "0"
+    return _mesh_obj(coll, "WGT_FP_eyp_%s_v%d_%s" % (uid, VER, sig), v, e)
+
+
+EMO_Y = {"tg": -0.022, "sz": -0.078, "ps": -0.155}
 
 
 def remove(context, rig, st):
@@ -100,8 +210,12 @@ def remove(context, rig, st):
     from .atlas_vp import _remove_fcurves
     base = _base(st)
     for ob in list(bpy.data.objects):
-        if _own(ob.name, _lbl(st)):
+        if _own(ob.name, _lbl(st)) or ob.name in (_img_name(st),
+                                                  _img_name(st) + "_cv"):
+            me9 = ob.data if ob.type == 'MESH' else None
             bpy.data.objects.remove(ob)
+            if me9 is not None and me9.users == 0:
+                bpy.data.meshes.remove(me9)
     bones = [b.name for b in rig.data.bones if _own(b.name, base)]
     ad = rig.animation_data
     if ad is not None:
@@ -133,9 +247,12 @@ def remove(context, rig, st):
 
 def build(context, s, st):
     """눈 컨트롤러를 (다시) 만든다. 다시 만들 땐 자리·색을 유지."""
-    from .atlas_vp import (_bone_setup, _drv, _hide_bone, _label, _limit,
-                           _none_widget, _sel_widget, _widget_coll)
+    from .atlas_vp import (_bone_setup, _cover_mat, _drv, _hide_bone, _label,
+                           _limit, _none_widget, _ring_widget, _sel_widget,
+                           _widget_coll)
     from .layer_vp import _cur_col, set_vcol
+    from mathutils import Matrix
+    from . import emote as EM
     rig = s.rig
     if rig is None:
         return _tr("리그를 먼저 지정하세요")
@@ -159,12 +276,15 @@ def build(context, s, st):
     _ensure_root(context, s, rig)
     origin = keep[0] if keep is not None else \
         _next_position(rig, H + TOP + BOT + 0.05)
+    g = emo_geo(s, _mouth_w(s, st))   # 감정표현을 등록했을 때만 오른쪽 칸
+    est = EM.stack(s, g["est"]) if g else None
+    els = EM.layers(est) if est is not None else {}
     bpy.ops.object.mode_set(mode='EDIT')
     eb = rig.data.edit_bones
 
-    def new(name, parent, dx=0.0):
+    def new(name, parent, dx=0.0, dz=0.0):
         b = eb.new(name)
-        b.head = origin + Vector((dx, 0.0, 0.0))
+        b.head = origin + Vector((dx, 0.0, dz))
         b.tail = b.head + Vector((0, 0, 0.02))
         b.roll = 0.0
         b.use_deform = False
@@ -174,12 +294,24 @@ def build(context, s, st):
     for sd, x, _nm in ORDER:
         new(hname(st, sd) + "_sel", fname, x)
         new(hname(st, sd), fname, x)
+    if g:
+        cx0, cz0 = g["xg0"] + g["cw"] / 2.0, -g["ch"] / 2.0
+        for cell in g["cells"]:        # 켜진 칸 표시 (칸 오른쪽 위 구석)
+            c9, r9 = cell % g["cols"], cell // g["cols"]
+            new("%s_m%d" % (base, cell), fname,
+                g["xg0"] + (c9 + 0.82) * g["cw"], -(r9 + 0.2) * g["ch"])
+        new(base + "_emc_sel", fname, cx0, cz0)
+        new(base + "_emc", fname, cx0, cz0)
+        new(base + "_emt_sel", fname, g["xr"], EMO_Y["tg"])
+        new(base + "_emt", fname, g["xr"], EMO_Y["tg"])
+        new(base + "_ems", fname, g["xr"], EMO_Y["sz"])
+        new(base + "_emp", fname, g["xr"] + RW / 2.0, EMO_Y["ps"])
     bpy.ops.object.mode_set(mode='OBJECT')
 
     coll = _widget_coll(context)
     pbs = rig.pose.bones
     fb = pbs[fname]
-    _bone_setup(rig, fb, _frame_widget(coll), (1.0, 1.0, 1.0))
+    _bone_setup(rig, fb, _frame_widget(coll, st.uid, g), (1.0, 1.0, 1.0))
     if hasattr(fb, "custom_shape_wire_width"):
         fb.custom_shape_wire_width = 1.5
     set_vcol(fb, keep[3] if keep else _GRID_COLOR)
@@ -210,10 +342,69 @@ def build(context, s, st):
                      "t<%s" % (TGL / 2), tv)
         rig.data.bones[hn].hide_select = arr
         _hide_bone(rig, hn + "_sel")
+    if g:
+        cw, ch = g["cw"], g["ch"]
+        hcol = keep[4] if keep else _SEL_COLOR
+
+        def handle(nm, shape, scale, xr9, yr9, sel=None):
+            hb9 = pbs[nm]
+            _bone_setup(rig, hb9, shape, scale)
+            if hasattr(hb9, "custom_shape_wire_width"):
+                hb9.custom_shape_wire_width = _SEL_WIRE
+            hb9.location = (0.0, 0.0, 0.0)
+            _limit(hb9, xr9, yr9)
+            kids = []
+            if sel is not None:
+                sb9 = pbs[nm + "_sel"]
+                _bone_setup(rig, sb9, _none_widget(coll), (1.0, 1.0, 1.0))
+                hb9.custom_shape_transform = sb9
+                _drv(rig, 'pose.bones["%s"].location' % (nm + "_sel"), sel,
+                     {"x": (rig, 'pose.bones["%s"].location[0]' % nm),
+                      "y": (rig, 'pose.bones["%s"].location[1]' % nm)})
+                _hide_bone(rig, nm + "_sel")
+                kids = [nm + "_sel"]
+            set_vcol(hb9, hcol, kids)
+            if tv is not None:
+                for n9 in [nm] + kids:
+                    _drv(rig, 'pose.bones["%s"].scale' % n9,
+                         "t<%s" % (TGL / 2), tv)
+            rig.data.bones[nm].hide_select = arr
+        # 고르는 칸 (격자 위의 노란 테두리): 칸 가운데에 딱 붙음
+        handle(base + "_emc", _sel_widget(coll), (cw, ch, 1.0),
+               (0.0, (g["cols"] - 1) * cw), (-(g["rows"] - 1) * ch, 0.0),
+               ["min(max(floor(x/%r+0.5),0),%d)*%r" % (cw, g["cols"] - 1, cw),
+                "-min(max(floor(-y/%r+0.5),0),%d)*%r"
+                % (ch, g["rows"] - 1, ch), "0.0"])
+        # 표시: 끔(왼쪽) / 켬(오른쪽)
+        handle(base + "_emt", _ring_widget(coll), (0.022, 0.022, 1.0),
+               (0.0, TGW), (0.0, 0.0),
+               ["%r*(x>%r)" % (TGW, TGW / 2.0), "0.0", "0.0"])
+        handle(base + "_ems", _ring_widget(coll), (0.022, 0.022, 1.0),
+               (0.0, RW), (0.0, 0.0))
+        handle(base + "_emp", _ring_widget(coll), (0.022, 0.022, 1.0),
+               (-EPAD, EPAD), (-EPAD, EPAD))
+        # 켜진 칸 표시: 그 감정표현의 '보이기' 값이 1일 때만 보임
+        for cell in g["cells"]:
+            mb = pbs["%s_m%d" % (base, cell)]
+            r9 = min(cw, ch) * 0.26
+            _bone_setup(rig, mb, _ring_widget(coll, 12), (r9, r9, 1.0))
+            if hasattr(mb, "custom_shape_wire_width"):
+                mb.custom_shape_wire_width = 3.0
+            set_vcol(mb, _ON_COLOR)
+            L9 = els.get(cell)
+            if L9 is not None:
+                vv = {"v": (rig, '["%s"]' % EM.p_vis(est, L9))}
+                ex9 = "v>0.5"
+                if tv is not None:
+                    vv["t"] = tv["t"]
+                    ex9 = "(v>0.5) and (t<%s)" % (TGL / 2)
+                _drv(rig, 'pose.bones["%s"].scale' % mb.name, ex9, vv)
+            rig.data.bones[mb.name].hide_select = True
     if keep is not None:
         fb.location = keep[1]
         fb.scale = keep[2]
-    fb["fskr_eyp"] = json.dumps({"v": VER, "uid": st.uid, "H": H})
+    fb["fskr_eyp"] = json.dumps({"v": VER, "uid": st.uid, "H": H,
+                                 "emo": g})
     fb["fskr_spr_top"] = TOP
     rig.data.bones[fname].hide_select = not arr
     try:
@@ -229,8 +420,76 @@ def build(context, s, st):
     def at(local):
         return rmw @ (fmw @ Vector(local))
 
-    _label(context, rig, _lbl(st), "", 0.018, fname,
-           at((0.0, TOP + 0.016, 0.0)), src=[("눈 깜빡임", True)])
+    xmid = ((g["x1"] if g else DX + PADX) + (-DX - PADX)) / 2.0
+    ob = _label(context, rig, _lbl(st), "", 0.018, fname,
+                at((xmid, TOP + 0.016, 0.0)),
+                src=[("눈 · 감정표현" if g else "눈 깜빡임", True)])
+    ob.data.align_x = 'CENTER'
+    if g:
+        cw, ch = g["cw"], g["ch"]
+        Wg, Hg = g["cols"] * cw, g["rows"] * ch
+        ob = _label(context, rig, _lbl(st) + "_gt", "", 0.012, fname,
+                    at((g["xg0"] + Wg / 2.0, 0.022, 0.0)),
+                    src=[("감정표현", True)])
+        ob.data.align_x = 'CENTER'
+        for k9, tx9 in (("tg", "표시"), ("sz", "크기"), ("ps", "위치")):
+            ob = _label(context, rig, "%s_r%s" % (_lbl(st), k9), "", 0.0115,
+                        fname, at((g["xr"] - 0.05, EMO_Y[k9] - 0.005, 0.0)),
+                        src=[(tx9, True)])
+            ob.data.align_x = 'LEFT'
+        for k9, (tx9, dx9) in enumerate((("끔", 0.0), ("켬", TGW))):
+            ob = _label(context, rig, "%s_t%d" % (_lbl(st), k9), "", 0.009,
+                        fname, at((g["xr"] + dx9, EMO_Y["tg"] + 0.016, 0.0)),
+                        src=[(tx9, True)])
+            ob.data.align_x = 'CENTER'
+        # 시트 그림 (이미지 엠프티) + 등록 안 된 칸을 가리는 어두운 판
+        img = bpy.data.images.get(g["img"])
+        if img is not None:
+            emp = bpy.data.objects.new(_img_name(st), None)
+            emp.empty_display_type = 'IMAGE'
+            emp.data = img
+            emp.empty_display_size = max(Wg, Hg)
+            emp.empty_image_offset = (-0.5, -0.5)
+            emp.use_empty_image_alpha = True
+            emp.color = (1.0, 1.0, 1.0, 1.0)
+            emp.hide_render = True
+            emp.hide_select = True
+            context.scene.collection.objects.link(emp)
+            emp.parent = rig
+            emp.parent_type = 'BONE'
+            emp.parent_bone = fname
+            context.view_layer.update()
+            emp.matrix_world = fmw @ Matrix.Translation(
+                (g["xg0"] + Wg / 2.0, -Hg / 2.0, -0.002))
+            if tv is not None:
+                _drv(emp, "hide_viewport", "t>%s" % (TGL / 2), tv)
+            ok = set(g["cells"])
+            cvs, cfs = [], []
+            for r9 in range(g["rows"]):
+                for c9 in range(g["cols"]):
+                    if r9 * g["cols"] + c9 in ok:
+                        continue
+                    xa, ya = g["xg0"] + c9 * cw, -r9 * ch
+                    b9 = len(cvs)
+                    cvs += [(xa, ya - ch, 0.0), (xa + cw, ya - ch, 0.0),
+                            (xa + cw, ya, 0.0), (xa, ya, 0.0)]
+                    cfs.append((b9, b9 + 1, b9 + 2, b9 + 3))
+            if cfs:
+                cme = bpy.data.meshes.new(_img_name(st) + "_cv")
+                cme.from_pydata(cvs, [], cfs)
+                cme.materials.append(_cover_mat())
+                cob = bpy.data.objects.new(_img_name(st) + "_cv", cme)
+                cob.hide_render = True
+                cob.hide_select = True
+                cob.color = (0.13, 0.13, 0.13, 1.0)
+                context.scene.collection.objects.link(cob)
+                cob.parent = rig
+                cob.parent_type = 'BONE'
+                cob.parent_bone = fname
+                context.view_layer.update()
+                cob.matrix_world = fmw @ Matrix.Translation((0, 0, -0.001))
+                if tv is not None:
+                    _drv(cob, "hide_viewport", "t>%s" % (TGL / 2), tv)
     for i, (tx, yy) in enumerate((("열림", 0.022), ("닫힘", -H - 0.034))):
         ob = _label(context, rig, "%s_e%d" % (_lbl(st), i), "", 0.012, fname,
                     at((0.0, yy, 0.0)), src=[(tx, True)])
@@ -304,6 +563,104 @@ def _sync_one(scene, s, rig, st, from_frame):
                 rig.update_tag()
                 cur = raw
         last[sd] = (cur, raw)
+    try:
+        _sync_emote(s, rig, st, m, from_frame)
+    except Exception as e:
+        print("FSKR emote vp sync:", e)
+
+
+def _sync_emote(s, rig, st, m, from_frame):
+    """감정표현 칸: 고르기 · 표시 · 크기 · 위치."""
+    from . import emote as EM
+    g = m.get("emo")
+    if not g:
+        return
+    est = EM.stack(s, g["est"])
+    ls = EM.layers(est) if est is not None else {}
+    if not ls:
+        return
+    base = _base(st)
+    pbs = rig.pose.bones
+    last = _LAST.setdefault(st.uid, {})
+    key = _autokey()
+    cw, ch, cols, rows = g["cw"], g["ch"], g["cols"], g["rows"]
+    hc = pbs.get(base + "_emc")
+    if hc is None:
+        return
+
+    def cell_of(b):
+        c = max(0, min(cols - 1, int(round(b.location[0] / cw))))
+        r = max(0, min(rows - 1, int(round(-b.location[1] / ch))))
+        return r * cols + c
+
+    def put(b, cell):
+        b.location[0] = (cell % cols) * cw
+        b.location[1] = -(cell // cols) * ch
+    pk = EM.pick(est)
+    hcell = cell_of(hc)
+    if from_frame or "ec" not in last or last.get("ep") != pk:
+        if hcell != pk:
+            put(hc, pk)
+            hcell = pk
+    elif last["ec"] != hcell:                 # 사용자가 다른 칸으로 옮김
+        if hcell in ls:
+            pk = hcell
+            est["emo_pick"] = int(pk)
+        else:                                 # 등록 안 된 칸: 되돌림
+            put(hc, pk)
+            hcell = pk
+    last["ec"], last["ep"] = hcell, pk
+    L = ls.get(pk)
+    if L is None:
+        return
+    # 표시 (끔/켬)
+    ht = pbs.get(base + "_emt")
+    if ht is not None:
+        cur = 1 if EM.is_on(rig, est, L) else 0
+        raw = 1 if ht.location[0] > TGW / 2.0 else 0
+        prev = last.get("et")
+        if from_frame or prev is None or prev[0] != (pk, cur):
+            if raw != cur or abs(ht.location[0] - cur * TGW) > 1e-6:
+                ht.location[0] = cur * TGW
+                raw = cur
+        elif prev[1] != raw:
+            EM.set_on(rig, est, L, bool(raw), key)
+            cur = raw
+        last["et"] = ((pk, cur), raw)
+    # 크기
+    hs = pbs.get(base + "_ems")
+    if hs is not None:
+        cur = round(EM.size(rig, est, L), 5)
+        raw = round(max(0.0, min(1.0, hs.location[0] / RW)), 4)
+        prev = last.get("es")
+        if from_frame or prev is None or prev[0] != (pk, cur):
+            t = round(max(0.0, min(1.0, cur / EM.SIZE_MAX)), 4)
+            if raw != t:
+                hs.location[0] = t * RW
+                raw = t
+        elif prev[1] != raw:
+            EM.set_size(rig, est, L, max(0.01, raw * EM.SIZE_MAX), key)
+            cur = round(EM.size(rig, est, L), 5)
+        last["es"] = ((pk, cur), raw)
+    # 위치
+    hp = pbs.get(base + "_emp")
+    if hp is not None:
+        px, py = EM.pos(rig, est, L)
+        cur = (round(px, 5), round(py, 5))
+        raw = (round(max(-1.0, min(1.0, hp.location[0] / EPAD)), 4),
+               round(max(-1.0, min(1.0, hp.location[1] / EPAD)), 4))
+        prev = last.get("epo")
+        if from_frame or prev is None or prev[0] != (pk, cur):
+            t = (round(max(-1.0, min(1.0, cur[0] / EM.POS_R)), 4),
+                 round(max(-1.0, min(1.0, cur[1] / EM.POS_R)), 4))
+            if raw != t:
+                hp.location[0], hp.location[1] = t[0] * EPAD, t[1] * EPAD
+                raw = t
+        elif prev[1] != raw:
+            EM.set_pos(rig, est, L, raw[0] * EM.POS_R, raw[1] * EM.POS_R, key)
+            px, py = EM.pos(rig, est, L)
+            cur = (round(px, 5), round(py, 5))
+        last["epo"] = ((pk, cur), raw)
 
 
 def _sync(scene, from_frame=False):
@@ -421,7 +778,7 @@ def draw(col, s, st):
         if stale(rig, st):
             w = col.row()
             w.alert = True
-            w.label(text=_tr("새 버전입니다: 갱신을 한 번 눌러 주세요"),
+            w.label(text=_tr("바뀐 내용이 있습니다: 갱신을 한 번 눌러 주세요"),
                     icon='ERROR')
     else:
         op = r.operator("fskr.eye_vp", text=_tr("뷰포트 컨트롤러 만들기"),
@@ -453,6 +810,11 @@ _T = (
     ("먼저 눈 깜빡임을 켜세요", "Enable blink first", "先にまばたきを有効にしてください"),
     ("왼쪽 눈", "Left eye", "左目"), ("오른쪽 눈", "Right eye", "右目"),
     ("양쪽", "Both", "両目"),
+    ("눈 · 감정표현", "Eyes · emotes", "目 · 感情表現"),
+    ("표시", "Show", "表示"), ("크기", "Size", "サイズ"), ("위치", "Position", "位置"),
+    ("끔", "Off", "オフ"), ("켬", "On", "オン"),
+    ("바뀐 내용이 있습니다: 갱신을 한 번 눌러 주세요",
+     "Something changed: press Update once", "変更があります: 更新を一度押してください"),
     ("새 버전입니다: 갱신을 한 번 눌러 주세요", "New version: press Update once",
      "新バージョン: 更新を一度押してください"),
 )

@@ -2597,7 +2597,7 @@ class FSKR_PT_f3_sheets(_SpritePanel, bpy.types.Panel):
 
 class FSKR_PT_f7_gaze(_SpritePanel, bpy.types.Panel):
     bl_idname = "FSKR_PT_gaze_tab"
-    bl_label = "눈 (깜빡임 · 시선)"
+    bl_label = "눈 · 감정표현 · 시선"
     bl_order = 7
     _tab = 'GAZE'
 
@@ -2615,6 +2615,11 @@ class FSKR_PT_f7_gaze(_SpritePanel, bpy.types.Panel):
         try:        # 눈 깜빡임 (기준 높이에서 세로로 감김)
             from . import blink as BK
             BK.draw(lay, s, st)
+        except Exception as e:
+            lay.label(text=str(e), icon='ERROR')
+        try:        # 감정표현 (감정표현 Plane 위에, 여러 개 동시에)
+            from . import emote as EM
+            EM.draw(lay, s)
         except Exception as e:
             lay.label(text=str(e), icon='ERROR')
         has_pad = EY._gaze_bone(st) is not None
@@ -5765,4 +5770,6 @@ face_classes = face_classes + (FSKR_OT_canvas_target_head,
 
 face_classes = face_classes + (FSKR_OT_gaze_auto,)
 from . import blink as _BK                    # noqa: E402
-face_classes = face_classes + _BK.classes
+from . import emote as _EM                    # noqa: E402
+from . import emote_plate as _EP              # noqa: E402
+face_classes = face_classes + _BK.classes + _EM.classes + _EP.classes
