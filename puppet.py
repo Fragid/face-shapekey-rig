@@ -1622,15 +1622,58 @@ def recompute_weights(arm, ob, L):
         thr = -np.sort(-W, axis=1)[:, 3:4]
         W[W < thr] = 0.0
     W /= W.sum(1, keepdims=True)
+    if len(names) > 1:
+        # 뼈 사이를 넓게 풀어 준다: 핀 하나를 움직이면 옆 핀 자리까지 조금 같이
+        # 따라와서 파츠가 꺾이지 않고 휘어진다. (예전에는 4번만 풀어서 핀 근처가
+        # 거의 그 핀 것만이었고, 쓸 만하게 하려면 '웨이트 부드럽게'를 여러 번
+        # 눌러야 했다)
+        W = _spread_weights(W, co, segs, me)
     groups = [ob.vertex_groups.new(name=nm) for nm in names]
     for j, g in enumerate(groups):
         for i in range(len(co)):
             if W[i, j] > 1e-4:
                 g.add([i], float(W[i, j]), 'REPLACE')
-    if len(names) > 1:
-        smooth_weights(ob, 0.5, 4)   # 뼈 사이를 부드럽게 이어 줌
     if part_ob_r(L) is not None:
         sync_mirror_mesh(L)
+
+
+SPREAD_TARGET = 0.20    # 옆 핀 자리에서 이 핀의 웨이트가 이만큼 될 때까지 푼다
+SPREAD_MAX = 400
+
+
+def _spread_weights(W, co, segs, me):
+    """웨이트를 메시 위에서 퍼뜨린다 (라플라시안). 메시가 촘촘하든 성기든 결과가
+    비슷하게: '가장 가까운 옆 핀 자리에서의 웨이트'가 SPREAD_TARGET 이 될 때까지."""
+    import numpy as np
+    ed = np.array([e.vertices[:] for e in me.edges], dtype=np.int64)
+    nv, ng = W.shape
+    if not len(ed) or ng < 2:
+        return W
+    deg = np.zeros(nv)
+    np.add.at(deg, ed[:, 0], 1)
+    np.add.at(deg, ed[:, 1], 1)
+    deg = np.maximum(deg, 1)
+    heads = np.array([h for h, _t in segs], dtype=float)
+    # 핀마다: 그 핀에 가장 가까운 점, 가장 가까운 다른 핀
+    vnear = [int(np.argmin(((co - heads[j]) ** 2).sum(1))) for j in range(ng)]
+    pairs = []
+    for j in range(ng):
+        d = ((heads - heads[j]) ** 2).sum(1)
+        d[j] = np.inf
+        k = int(np.argmin(d))
+        if np.isfinite(d[k]) and vnear[k] != vnear[j]:
+            pairs.append((vnear[k], j))
+    if not pairs:
+        return W
+    for _ in range(SPREAD_MAX):
+        if np.mean([W[v, j] for v, j in pairs]) >= SPREAD_TARGET:
+            break
+        S = np.zeros_like(W)
+        np.add.at(S, ed[:, 0], W[ed[:, 1]])
+        np.add.at(S, ed[:, 1], W[ed[:, 0]])
+        W = 0.5 * W + 0.5 * (S / deg[:, None])
+    tot = W.sum(1, keepdims=True)
+    return np.where(tot > 1e-9, W / np.maximum(tot, 1e-9), W)
 
 
 def remove_mesh_part(context, s, st, L):

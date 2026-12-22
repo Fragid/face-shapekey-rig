@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.349
+
+- Automatic pin weights are spread much wider from the start: Laplacian smoothing now runs until a pin's weight at its nearest neighbouring pin averages 0.2 (was a fixed 4 passes), which makes the result independent of mesh density. Existing weights are untouched until weights are recomputed.
+
 ## v1.0.348
 
 - With viewport overlays off and "오버레이 꺼도 표시" off, controller gizmos (rings, arrows, arcs, pin handles, emote grid, preset rows) and the panel sheet meshes are now hidden too; previously only bones and labels disappeared.
