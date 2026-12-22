@@ -412,6 +412,7 @@ def _gaze_ob(s, rig, el, build=True):
 
 _HIDE_COL = "FSKR_drag_hide"
 _HID = {}           # 리그 이름 -> 끄는 동안 숨긴 본 이름들
+_HSEL = {}          # 리그 이름 -> (숨긴 본의 선택 여부, 활성 본 이름)
 
 
 def drag_show(rig):
@@ -419,6 +420,7 @@ def drag_show(rig):
     if rig is None:
         return
     _HID.pop(rig.name, None)
+    keep = _HSEL.pop(rig.name, None)
     try:
         arm = rig.data
         c = arm.collections.get(_HIDE_COL)
@@ -426,6 +428,16 @@ def drag_show(rig):
             for b in list(c.bones):
                 c.unassign(b)
             arm.collections.remove(c)
+        if keep is not None:
+            # 숨기는 동안 블렌더가 선택을 풀어 버린다: 끌기 전 선택 그대로 되돌림
+            sel, act = keep
+            for n, v in sel.items():
+                pb = rig.pose.bones.get(n)
+                if pb is not None and _sel_get(pb) != v:
+                    _sel_set(pb, v)
+            if act and act in arm.bones and (
+                    arm.bones.active is None or arm.bones.active.name != act):
+                arm.bones.active = arm.bones[act]
     except Exception as e:
         print("FSKR drag show:", e)
 
@@ -451,6 +463,9 @@ def drag_hide(rig, el):
         _HID[rig.name] = names
         if not names:
             return
+        _HSEL[rig.name] = (
+            {n: _sel_get(rig.pose.bones[n]) for n in names},
+            arm.bones.active.name if arm.bones.active is not None else "")
         c = arm.collections.new(_HIDE_COL)
         c.is_visible = False
         for n in names:
@@ -1357,6 +1372,7 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
                 self._rebuild(els)
             arr = bool(getattr(s, "arrange", False))
             by = {e["h"]: e for e in els}
+            hid9 = set(_HID.get(rig.name) or ())
             for gz in self.gizmos:
                 el = by.get(gz.el["h"]) if gz.el else None
                 if el is None:
@@ -1372,6 +1388,9 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
                 except Exception:
                     pass
                 ov = _OVERRIDE.get(el["h"])
+                if ov is None and el["h"] in hid9:
+                    gz.hide = True          # 끌려가는 손잡이에 딸린 고리: 원래
+                    continue                # 자리에 남지 않게 (따라 그린 게 보임)
                 if ov is not None:            # G로 끄는 중: 고리가 따라감
                     gz.hide = False
                     gz.matrix_basis = handle_matrix(rig, el, ov)

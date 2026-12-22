@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.318
+
+### Fixed
+- Gaze controller: the thick rings of the left/right eye handles no longer stay at the old position while the main handle is dragged.
+- The selection (and active bone) from before the drag is restored when the drag ends.
+
 ## v1.0.317
 
 ### Fixed
