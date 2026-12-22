@@ -793,42 +793,25 @@ _QUAD = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, -1.0, 0.0),
 
 
 class FSKR_GT_emote_grid(bpy.types.Gizmo):
-    """감정표현 격자 전체를 덮는 보이지 않는 판: 누른 칸을 켜고 끈다."""
+    """감정표현 격자의 칸 하나를 덮는 판: 마우스를 올리면 그 칸만 밝아지고,
+    누르면 그 칸을 켜고 끈다. (칸마다 하나씩 만든다)"""
     bl_idname = "FSKR_GT_emote_grid"
 
-    __slots__ = ("uid", "shape", "hit")
+    __slots__ = ("uid", "cell", "shape")
 
     def setup(self):
         self.shape = self.new_custom_shape('TRIS', _QUAD)
         self.uid = ""
-        self.hit = None
+        self.cell = -1
 
     def draw(self, context):
-        if self.is_highlight:       # 마우스를 올리면 살짝 밝아짐 (누를 수 있음)
+        if self.is_highlight:       # 마우스를 올린 칸만 살짝 밝아짐
             self.draw_custom_shape(self.shape)
 
     def draw_select(self, context, select_id):
         self.draw_custom_shape(self.shape, select_id=select_id)
 
     def invoke(self, context, event):
-        try:
-            from bpy_extras import view3d_utils as V
-            from mathutils.geometry import intersect_line_plane
-            s = context.scene.fskr
-            rig = s.rig
-            st = BK.stack_of(s, self.uid)
-            fb = rig.pose.bones.get(_base(st) + "_frame")
-            M = rig.matrix_world @ fb.matrix
-            co = (event.mouse_region_x, event.mouse_region_y)
-            reg, rv = context.region, context.region_data
-            o = V.region_2d_to_origin_3d(reg, rv, co)
-            d = V.region_2d_to_vector_3d(reg, rv, co)
-            n = (M.to_3x3() @ Vector((0.0, 0.0, 1.0))).normalized()
-            hit = intersect_line_plane(o, o + d, M.translation, n)
-            self.hit = (M.inverted() @ hit) if hit is not None else None
-        except Exception as e:
-            print("FSKR emote grid invoke:", e)
-            self.hit = None
         return {'RUNNING_MODAL'}
 
     def modal(self, context, event, tweak):
@@ -836,15 +819,13 @@ class FSKR_GT_emote_grid(bpy.types.Gizmo):
 
     def exit(self, context, cancel_):
         try:
-            if cancel_ or self.hit is None:
+            if cancel_ or self.cell < 0:
                 return
             s = context.scene.fskr
             st = BK.stack_of(s, self.uid)
-            g = (_meta(s.rig, st) or {}).get("emo")
-            if not g:
+            if st is None:
                 return
-            cell = cell_at(g, self.hit.x, self.hit.y)
-            if cell_click(context, s, st, cell) in ("on", "off"):
+            if cell_click(context, s, st, self.cell) in ("on", "off"):
                 try:
                     bpy.ops.ed.undo_push(message="Emote")
                 except Exception:
@@ -895,38 +876,46 @@ class FSKR_GGT_emote(bpy.types.GizmoGroup):
             s = context.scene.fskr
             rig = s.rig
             sts = self._stacks(s, rig)
-            sig = tuple(st.uid for st, _g in sts)
+            sig = tuple((st.uid, g["cols"], g["rows"], tuple(g["cells"]))
+                        for st, g in sts)
             if sig != self.sig:
                 self.gizmos.clear()
-                for st, _g in sts:
-                    gz = self.gizmos.new(FSKR_GT_emote_grid.bl_idname)
-                    gz.uid = st.uid
-                    gz.color = (1.0, 1.0, 1.0)
-                    gz.alpha = 0.0
-                    gz.color_highlight = (1.0, 1.0, 1.0)
-                    gz.alpha_highlight = 0.07
-                    gz.use_draw_scale = False
-                    gz.scale_basis = 1.0
+                for st, g in sts:
+                    for cell in g["cells"]:     # 칸마다 하나
+                        gz = self.gizmos.new(FSKR_GT_emote_grid.bl_idname)
+                        gz.uid = st.uid
+                        gz.cell = int(cell)
+                        gz.color = (1.0, 1.0, 1.0)
+                        gz.alpha = 0.0
+                        gz.color_highlight = (1.0, 1.0, 1.0)
+                        gz.alpha_highlight = 0.18
+                        gz.use_draw_scale = False
+                        gz.scale_basis = 1.0
                 self.sig = sig
             arr = bool(getattr(s, "arrange", False))
             by = {st.uid: (st, g) for st, g in sts}
+            hidden = False
+            tg = rig.pose.bones.get("FP_toggle")
+            if tg is not None and tg.location[0] > TGL / 2:
+                hidden = True
+            mats = {}
             for gz in self.gizmos:
                 st, g = by.get(gz.uid, (None, None))
-                fb = rig.pose.bones.get(_base(st) + "_frame") if st else None
-                if fb is None:
+                if st is None:
                     gz.hide = True
                     continue
-                hidden = False
-                tg = rig.pose.bones.get("FP_toggle")
-                if tg is not None and tg.location[0] > TGL / 2:
-                    hidden = True
-                gz.hide = hidden or arr
+                if gz.uid not in mats:
+                    fb = rig.pose.bones.get(_base(st) + "_frame")
+                    mats[gz.uid] = (rig.matrix_world @ fb.matrix) \
+                        if fb is not None else None
+                M = mats[gz.uid]
+                gz.hide = hidden or arr or M is None
                 if gz.hide:
                     continue
-                M = rig.matrix_world @ fb.matrix
+                c9, r9 = gz.cell % g["cols"], gz.cell // g["cols"]
                 gz.matrix_basis = M @ Matrix.Translation(
-                    (g["xg0"], 0.0, 0.0)) @ Matrix.Diagonal(
-                    (g["cols"] * g["cw"], g["rows"] * g["ch"], 1.0, 1.0))
+                    (g["xg0"] + c9 * g["cw"], -r9 * g["ch"], 0.0)) \
+                    @ Matrix.Diagonal((g["cw"], g["ch"], 1.0, 1.0))
         except Exception as e:
             print("FSKR emote gizmo:", e)
 

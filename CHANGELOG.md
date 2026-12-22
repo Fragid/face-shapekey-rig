@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.310
+
+### Changed
+- Emote grid: hovering highlights only the hovered cell instead of the whole grid (one click gizmo per registered cell).
+
 ## v1.0.309
 
 ### Changed
