@@ -823,6 +823,83 @@ def commit(s, rig, el, uv):
 _OVERRIDE = {}      # 손잡이 본 이름 -> 끄는 중인 위치 (uv): 고리를 여기 그림
 
 
+def ghost_lines(rig, el, uv):
+    """시선 손잡이를 끄는 중: 손잡이와 거기 딸린 것(테두리 · 좌우 손잡이)을
+    지금 끄는 자리에 그릴 선들. → [(점들, 색, 굵기)]
+
+    본은 손을 뗄 때 한 번만 옮긴다 (본을 옮기면 그때마다 캐릭터 전체가 다시
+    계산됨). 그래서 끄는 동안에는 본 모양을 화면에만 따라 그려 준다."""
+    out = []
+    pb = rig.pose.bones.get(el["h"])
+    if pb is None:
+        return out
+    W = rig.matrix_world
+    d = handle_matrix(rig, el, uv).translation - (W @ pb.matrix).translation
+    if d.length < 1e-9:
+        return out
+    T = Matrix.Translation(d)
+    todo = [pb]
+    while todo:
+        b = todo.pop()
+        todo.extend(b.children)
+        ob = b.custom_shape
+        if ob is None or getattr(ob, "type", "") != 'MESH':
+            continue
+        try:
+            base = (b.custom_shape_transform or b).matrix
+            sc = Vector(b.custom_shape_scale_xyz)
+            if b.use_custom_shape_bone_size:
+                sc = sc * b.bone.length
+            M = (T @ W @ base
+                 @ Matrix.Translation(b.custom_shape_translation)
+                 @ b.custom_shape_rotation_euler.to_matrix().to_4x4()
+                 @ Matrix.Diagonal((sc[0], sc[1], sc[2], 1.0)))
+            if (W @ base).to_scale().x < 1e-5:
+                continue                        # 숨겨 둔 손잡이
+            me = ob.data
+            vs = [M @ v.co for v in me.vertices]
+            pts = []
+            for e in me.edges:
+                pts.append(vs[e.vertices[0]])
+                pts.append(vs[e.vertices[1]])
+            if not pts:
+                continue
+            col = (1.0, 1.0, 1.0, 1.0)
+            if b.color.palette == 'CUSTOM':
+                c = b.color.custom.select if b is pb else b.color.custom.normal
+                col = (c[0], c[1], c[2], 1.0)
+            w = max(1.5, float(getattr(b, "custom_shape_wire_width", 1.0)))
+            out.append((pts, col, w))
+        except Exception as e:
+            print("FSKR ghost:", e)
+    return out
+
+
+def ghost_draw(rig, el, uv):
+    if el.get("kind") != "gaze" or uv is None:
+        return
+    try:
+        import gpu
+        from gpu_extras.batch import batch_for_shader
+        ls = ghost_lines(rig, el, uv)
+        if not ls:
+            return
+        sh = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
+        gpu.state.blend_set('ALPHA')
+        gpu.state.depth_test_set('NONE')
+        sh.bind()
+        vp = gpu.state.viewport_get()
+        sh.uniform_float("viewportSize", (vp[2], vp[3]))
+        for pts, col, w in ls:
+            bt = batch_for_shader(sh, 'LINES', {"pos": pts})
+            sh.uniform_float("lineWidth", w)
+            sh.uniform_float("color", col)
+            bt.draw(sh)
+        gpu.state.blend_set('NONE')
+    except Exception as e:
+        print("FSKR ghost draw:", e)
+
+
 def _draw_ring(rig_name, el, opself):
     """끄는 중인 손잡이 자리의 고리 (기즈모 표시가 꺼져 있어도 보이게)."""
     try:
@@ -832,6 +909,7 @@ def _draw_ring(rig_name, el, opself):
         uv = _OVERRIDE.get(el["h"])
         if rig is None or uv is None:
             return
+        ghost_draw(rig, el, uv)             # 시선: 테두리 · 좌우 손잡이도 따라옴
         M = handle_matrix(rig, el, uv)
         n = 32
         pts = []
@@ -1097,6 +1175,11 @@ class FSKR_GT_mouth_handle(bpy.types.Gizmo):
         self.m0 = (0, 0)
 
     def draw(self, context):
+        if self.drag and self.el and self.el.get("kind") == "gaze":
+            try:                # 끄는 중: 테두리 · 좌우 손잡이도 따라 그림
+                ghost_draw(context.scene.fskr.rig, self.el, self.uv)
+            except Exception as e:
+                print("FSKR ghost gizmo:", e)
         self.draw_custom_shape(self.shape_ring)
 
     def draw_select(self, context, select_id):

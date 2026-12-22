@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.316
+
+### Fixed
+- Gaze controller: while dragging (G grab or gizmo drag) the frame and the left/right eye handles now follow the dragged position on screen. The bones are still moved once on release to avoid re-evaluating the character on every step.
+
 ## v1.0.315
 
 ### Added
