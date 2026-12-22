@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.351
+
+- New "입 주변 캔버스 펴기" (flatten canvas around the mouth) in the mouth tab: a geometry-nodes modifier on the face canvas lays the canvas at and below the mouth onto a plane touching the mouth, so a wide-open mouth is no longer cut where the canvas curls under the chin. Strength 0 keeps the wrapped shape, 1 is flat; range and lift sliders. The plane is derived from the live canvas shape (follows head turns); where the face is in front of the plane the surface is kept.
+
 ## v1.0.350
 
 - Alt+G / Alt+R now reset the eye panel sliders: blink rails go to open, lash rotation rails go to 0° (the "both" rotation handle zeroes left and right).
