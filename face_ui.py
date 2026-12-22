@@ -2612,6 +2612,8 @@ class FSKR_PT_f7_gaze(_SpritePanel, bpy.types.Panel):
             lay.label(text=_tr("먼저 ①에서 얼굴 캔버스를 만드세요"),
                       icon='INFO')
             return
+        if st.get("fx"):    # 감정표현 Plane이 골라져 있어도 눈은 얼굴 캔버스 것
+            st = next((e for e in s.eyes if not e.get("fx")), st)
         try:        # 눈 깜빡임 (기준 높이에서 세로로 감김)
             from . import blink as BK
             BK.draw(lay, s, st)

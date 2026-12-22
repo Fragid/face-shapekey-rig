@@ -373,6 +373,12 @@ class FSKR_OT_emote_side(bpy.types.Operator):
         est = _stack(s, self.uid)
         if est is None:
             return {'CANCELLED'}
+        try:
+            from .emote import drop_fx_gaze
+            drop_fx_gaze(context, s)
+        except Exception as e:
+            print("FSKR emote gaze cleanup:", e)
+        est = _stack(s, self.uid)
         err = remove(context, s, est) if self.off else build(context, s, est)
         if err:
             self.report({'WARNING'}, err)

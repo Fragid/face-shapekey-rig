@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.304
+
+### Fixed
+- Creating an emote plane no longer builds a gaze target for the plane (it overlapped the face's gaze target, so grabbing it moved nothing).
+- The eye tab always shows the face canvas's blink and gaze settings, even when the emote plane is the current canvas ("no parts follow the gaze" was shown for the plane).
+- Stray plane gaze targets from 1.0.303 and earlier are removed by a button in the emote box, and automatically by the emote sheet / side-turn operators.
+
 ## v1.0.303
 
 ### Added

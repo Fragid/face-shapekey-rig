@@ -5495,6 +5495,10 @@ def _pad_build(context, s, st):
     rig = s.rig
     base = _pad_name(st)
     keep = None
+    if st.get("fx"):        # 감정표현 Plane에는 눈이 없음: 시선 타깃을 안 만듦
+        if base in rig.data.bones:
+            _pad_remove(context, rig, st)
+        return
     if base in rig.data.bones:
         if not _pad_is_old(rig, st):
             return
@@ -6838,13 +6842,8 @@ class FSKR_OT_fx_canvas(bpy.types.Operator):
             g.expand = False
         except Exception as e:
             print("FSKR fx tags:", e)
-        _pad_build(context, s, st)
         eye_build(s, st)
         fx_billboard_apply(st, context)
-        try:
-            s.canvas_uid = st.uid
-        except Exception:
-            pass
         for o in context.selected_objects:
             o.select_set(False)
         ob.select_set(True)

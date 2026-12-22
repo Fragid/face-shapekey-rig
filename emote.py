@@ -320,8 +320,67 @@ class FSKR_OT_emote_clear(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def fx_gaze_left(s):
+    """감정표현 Plane에 잘못 달린 시선 타깃이 남아 있는 Plane들."""
+    rig = s.rig
+    if rig is None:
+        return []
+    return [e for e in fx_stacks(s) if EY._pad_name(e) in rig.data.bones]
+
+
+def drop_fx_gaze(context, s):
+    """1.0.303까지: Plane을 만들면 얼굴 앞에 Plane용 시선 타깃이 하나 더 생겨
+    얼굴 것과 겹쳤다. 그걸 지우고, 고른 캔버스가 Plane이면 얼굴로 되돌린다."""
+    rig = s.rig
+    n = 0
+    for e in fx_gaze_left(s):
+        prev = context.view_layer.objects.active
+        mode = context.mode
+        try:
+            EY._pad_remove(context, rig, e)
+            n += 1
+        except Exception as ex:
+            print("FSKR emote gaze cleanup:", ex)
+        try:
+            context.view_layer.objects.active = prev or rig
+            if mode == 'POSE' and context.view_layer.objects.active is rig \
+                    and context.mode != 'POSE':
+                bpy.ops.object.mode_set(mode='POSE')
+        except Exception:
+            pass
+    try:
+        cur = stack(s, getattr(s, "canvas_uid", ""))
+        if cur is not None and cur.get("fx"):
+            face = next((e for e in s.eyes if not e.get("fx")), None)
+            if face is not None:
+                s.canvas_uid = face.uid
+    except Exception:
+        pass
+    return n
+
+
+class FSKR_OT_emote_fix_gaze(bpy.types.Operator):
+    bl_idname = "fskr.emote_fix_gaze"
+    bl_label = "Plane에 잘못 생긴 시선 타깃 지우기"
+    bl_description = ("감정표현 Plane을 만들 때 얼굴 앞에 같이 생긴 Plane용 시선 "
+                      "타깃(얼굴 시선 타깃과 겹쳐 있음)을 지웁니다. 얼굴의 시선 "
+                      "타깃과 키는 그대로입니다")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        s = context.scene.fskr
+        n = drop_fx_gaze(context, s)
+        self.report({'INFO'}, _tr("시선 타깃 %d개를 지웠습니다") % n)
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
 def _after_change(context, s, est):
     """등록이 바뀌면: 눈 패널(뷰포트)이 있으면 다시 만들어 격자를 넣음."""
+    try:
+        drop_fx_gaze(context, s)
+    except Exception as e:
+        print("FSKR emote gaze cleanup:", e)
     try:
         from . import eye_vp as EV
         for st in s.eyes:
@@ -342,6 +401,12 @@ def draw(lay, s):
     col.label(text=_tr("감정표현"), icon='SHADERFX')
     rig = s.rig
     est = host(s)
+    if fx_gaze_left(s):
+        w = col.column(align=True)
+        w.alert = True
+        w.label(text=_tr("Plane용 시선 타깃이 얼굴 것과 겹쳐 있습니다"),
+                icon='ERROR')
+        w.operator("fskr.emote_fix_gaze", icon='TRASH')
     if est is None:
         g = col.column(align=True)
         g.active = False
@@ -423,7 +488,7 @@ def draw(lay, s):
             lay.label(text=str(e), icon='ERROR')
 
 
-classes = (FSKR_OT_emote_sheet, FSKR_OT_emote_setup, FSKR_OT_emote_toggle,
+classes = (FSKR_OT_emote_fix_gaze, FSKR_OT_emote_sheet, FSKR_OT_emote_setup, FSKR_OT_emote_toggle,
            FSKR_OT_emote_clear)
 
 _T = (
@@ -450,6 +515,13 @@ _T = (
     ("감정표현 켜기 / 끄기", "Toggle emote", "感情表現のオン/オフ"),
     ("감정표현 전부 끄기", "Turn all emotes off", "感情表現をすべてオフ"),
     ("회전", "Rotation", "回転"),
+    ("Plane에 잘못 생긴 시선 타깃 지우기", "Remove the stray gaze target of the plane",
+     "プレーンに誤って付いた視線ターゲットを削除"),
+    ("Plane용 시선 타깃이 얼굴 것과 겹쳐 있습니다",
+     "A gaze target for the plane overlaps the face's",
+     "プレーン用の視線ターゲットが顔のものと重なっています"),
+    ("시선 타깃 %d개를 지웠습니다", "Removed %d gaze target(s)",
+     "視線ターゲットを %d 個削除しました"),
     ("뷰포트 컨트롤러 갱신 (감정표현 넣기)", "Update viewport controller (add emotes)",
      "ビューポートコントローラーを更新（感情表現を追加）"),
     ("뷰포트 컨트롤러는 눈 패널에 같이 들어갑니다: 위에서 눈 깜빡임을 먼저 켜세요",
