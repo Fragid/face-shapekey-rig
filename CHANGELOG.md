@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.332
+
+- "오버레이 꺼도 표시" now also draws mesh part pins, roots and IK controllers (puppet armatures), using the theme bone colours.
+- Eyebrow connector lines follow the same rule and hide with overlays unless the option is on.
+
 ## v1.0.331
 
 - Mesh parts: pin armatures now join the character rig's Pose Mode automatically (multi-object pose mode), so pins show and can be grabbed next to the viewport controllers. Also applies when finishing "핀 찍기" and when pressing "뼈 움직이기".

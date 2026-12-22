@@ -2323,6 +2323,14 @@ def _guide_draw():
         rig = s.rig
         if rig is None or getattr(s, "arrange", False):
             return
+        try:                            # 오버레이를 끄면 컨트롤러와 같이 숨김
+            sd = ctx.space_data
+            if sd is not None and sd.type == 'VIEW_3D' and \
+                    not sd.overlay.show_overlays and \
+                    not getattr(s, "show_no_overlay", False):
+                return
+        except Exception:
+            pass
         try:                            # 메시 파츠의 핀도 같은 포즈 모드에
             from . import puppet as _PP
             _PP.join_check(s)

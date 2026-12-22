@@ -2347,6 +2347,10 @@ def _bone_color(pb, selected):
         if c.palette == 'CUSTOM':
             cc = c.custom
             return tuple(cc.select if selected else cc.normal)
+        if c.palette.startswith('THEME'):       # 메시 파츠의 핀 (테마 색)
+            cs = bpy.context.preferences.themes[0].bone_color_sets[
+                int(c.palette[5:]) - 1]
+            return tuple(cs.select if selected else cs.normal)
     except Exception:
         pass
     return (0.95, 0.6, 0.2) if selected else (0.08, 0.08, 0.08)
@@ -2519,12 +2523,21 @@ def _nov_draw():
         # 컨트롤러 본 위젯
         ln_sh = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
         for ob in scene.objects:
-            if ob.type != 'ARMATURE' or "FP_root" not in ob.data.bones:
+            if ob.type != 'ARMATURE':
+                continue
+            # 캐릭터 리그의 컨트롤러(FP_) + 메시 파츠의 핀 아마추어
+            pup = "fskr_uid" in ob.keys() and "FP_root" not in ob.data.bones
+            if not pup and "FP_root" not in ob.data.bones:
                 continue
             if not ob.visible_get():
                 continue
             for pb in ob.pose.bones:
-                if not pb.name.startswith("FP_"):
+                if pup:
+                    b9 = pb.bone
+                    if not (b9.get("fskr_pin") or b9.get("fskr_root")
+                            or b9.get("fskr_ik")):
+                        continue
+                elif not pb.name.startswith("FP_"):
                     continue
                 sh = pb.custom_shape
                 if sh is None or sh.type != 'MESH':
