@@ -1252,6 +1252,8 @@ def _msync_depsgraph(scene, depsgraph):
             if not isinstance(idb, bpy.types.Mesh) or not u.is_updated_geometry:
                 continue
             _MSYNC["pending"].add(idb.name)   # 아래에서 원본 파츠만 남김
+        if _MSYNC["timer"] and not bpy.app.timers.is_registered(_msync_tick):
+            _MSYNC["timer"] = False     # (파일을 열면 타이머가 지워짐)
         if _MSYNC["pending"] and not _MSYNC["timer"]:
             known = set()
             for st in scene.fskr.eyes:
@@ -1970,12 +1972,23 @@ def pose_together(context, s, active=None):
     return [o for o in ok if o.mode == 'POSE']
 
 
-_JOIN = {"owner": object(), "timer": False, "fail": set()}
+# fail: {아마추어 이름: 실패한 시각}. 잠깐 뒤 다시 시도한다 (한 번 실패했다고 영영
+# 포기하지 않게). 타이머가 걸려 있는지는 블렌더에 직접 묻는다: 예전에는 '걸었다'는
+# 표시를 따로 들고 있었는데, 파일을 열면 블렌더가 타이머를 지워서 표시만 남고
+# 그 뒤로는 다시는 걸리지 않았다 (1.0.331 ~ 333: 핀이 포즈 모드에 안 들어옴).
+_JOIN = {"owner": object(), "fail": {}}
+JOIN_RETRY = 2.0
+
+
+def _join_failed(name):
+    import time
+    t = _JOIN["fail"].get(name)
+    return t is not None and time.time() - t < JOIN_RETRY
 
 
 def _join_tick():
     """리그가 포즈 모드인데 핀 아마추어가 빠져 있으면 같이 넣는다."""
-    _JOIN["timer"] = False
+    import time
     try:
         ctx = bpy.context
         kw = {}
@@ -2007,13 +2020,14 @@ def _join_tick():
             if rig.mode != 'POSE':
                 return None             # 핀만 따로 여는 중 ('뼈 움직이기' 이전 방식)
             miss = [a for a in arms if a.mode != 'POSE'
-                    and a.name not in _JOIN["fail"]]
+                    and not _join_failed(a.name)]
             if not miss:
                 return None
             done = pose_together(c2, s, active=act)
             for a in miss:
-                if a not in done:       # (숨긴 컬렉션 등) 다시 시도하지 않음
-                    _JOIN["fail"].add(a.name)
+                if a not in done:       # (숨긴 컬렉션 등) 잠깐 뒤에 다시
+                    _JOIN["fail"][a.name] = time.time()
+                    print("FSKR pin join: could not add", a.name)
             _redraw_ui(c2)
     except Exception as e:
         print("FSKR pin join:", e)
@@ -2021,26 +2035,25 @@ def _join_tick():
 
 
 def join_request(*_a):
-    if not _JOIN["timer"]:
-        _JOIN["timer"] = True
-        try:
+    try:
+        if not bpy.app.timers.is_registered(_join_tick):
             bpy.app.timers.register(_join_tick, first_interval=0.0)
-        except Exception:
-            _JOIN["timer"] = False
+    except Exception as e:
+        print("FSKR pin join request:", e)
 
 
 def join_check(s):
     """(뷰포트를 그릴 때 부름) 리그는 포즈 모드인데 핀 아마추어가 빠져 있으면
     넣어 달라고 예약한다. 모드 알림이 안 오는 경우의 보험."""
     try:
-        if _JOIN["timer"] or not getattr(s, "pins_in_pose", True):
+        if not getattr(s, "pins_in_pose", True):
             return
         rig = s.rig
         if rig is None or rig.mode != 'POSE':
             return
         act = bpy.context.view_layer.objects.active
         for a in pose_arms(s):
-            if a.mode != 'POSE' and a.name not in _JOIN["fail"] and \
+            if a.mode != 'POSE' and not _join_failed(a.name) and \
                     (act is rig or act is a):
                 join_request()
                 return
@@ -2059,6 +2072,12 @@ def join_subscribe():
 
 
 _EN.update({"포즈 모드에 핀 같이 보이기": "Show pins in the rig's Pose Mode"})
+_EN.update({"핀이 포즈 모드에 안 들어와 있습니다: '뼈 움직이기'를 누르세요":
+            "Pins are not in Pose Mode: press 'Move Bones'"})
+_JA.update({"핀이 포즈 모드에 안 들어와 있습니다: '뼈 움직이기'를 누르세요":
+            "ピンがポーズモードに入っていません: 「ボーンを動かす」を押してください"})
+_ZH.update({"핀이 포즈 모드에 안 들어와 있습니다: '뼈 움직이기'를 누르세요":
+            "图钉未进入姿态模式: 请按“移动骨骼”"})
 _JA.update({"포즈 모드에 핀 같이 보이기": "リグのポーズモードにピンも表示"})
 _ZH.update({"포즈 모드에 핀 같이 보이기": "在绑定的姿态模式中同时显示图钉"})
 
@@ -2839,6 +2858,15 @@ def draw_mesh_box(layout, s, st, L):
                 sub.prop(s.rig, '["%s"]' % pm, text="")
     r = b.row()
     r.prop(s, "pins_in_pose", text=_tr("포즈 모드에 핀 같이 보이기"))
+    try:        # 리그는 포즈 모드인데 핀이 빠져 있으면 알려 줌 (클릭이 안 되는 상태)
+        arm9 = puppet_arm(st)
+        if arm9 is not None and s.rig.mode == 'POSE' and arm9.mode != 'POSE':
+            w = b.row()
+            w.alert = True
+            w.label(text=_tr("핀이 포즈 모드에 안 들어와 있습니다: "
+                             "'뼈 움직이기'를 누르세요"), icon='ERROR')
+    except Exception:
+        pass
     r = b.row()
     r.scale_y = 1.4
     op = r.operator("fskr.mesh_pin", icon='BONE_DATA', text=_tr("핀 찍기"))

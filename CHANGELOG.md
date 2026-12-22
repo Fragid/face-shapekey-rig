@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.334
+
+- Pins not selectable in Pose Mode: the "join pin armatures" request kept its own "timer pending" flag; Blender drops non-persistent timers on file load, which left the flag set and blocked every later request. Now asks `bpy.app.timers.is_registered`, and a failed join is retried after 2 s instead of never.
+- Mesh part box shows a notice when the rig is in Pose Mode but the pin armature is not.
+
 ## v1.0.333
 
 - Mesh eyebrows now follow the eyebrow controller: the part's root bones are parented to driven link bones (`FSKR_brw_T` → `FSKR_brw_L/R`) in the puppet armature that read the same rig values and live canvas values as the shader, so move / rotate / tilt match the sprite version. Pins follow along.
