@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.331
+
+- Mesh parts: pin armatures now join the character rig's Pose Mode automatically (multi-object pose mode), so pins show and can be grabbed next to the viewport controllers. Also applies when finishing "핀 찍기" and when pressing "뼈 움직이기".
+- New option "포즈 모드에 핀 같이 보이기" (on by default) in the mesh part box.
+- Controller hotkeys (G / R / I / Alt+R / Alt+G) pass through to Blender while a pin armature is the active object.
+
 ## v1.0.330
 
 - Eyebrow controller: removed the capsule outline (it read as a movement boundary). The centre (both) ring is now tied to the left/right rings with arrow lines drawn in the viewport; they follow while dragging.

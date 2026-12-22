@@ -2300,6 +2300,15 @@ def _fskr_apply_locks(rig, arrange):
         pass
 
 
+def _pins_in_pose_cb(self, context):
+    try:
+        if self.pins_in_pose:
+            from . import puppet as _PP
+            _PP.join_request()
+    except Exception:
+        pass
+
+
 def _arrange_update(self, context):
     """배치 모드: ON이면 프레임(틀)을 선택/이동 가능, 핸들은 잠금. OFF면 반대."""
     rig = self.rig
@@ -2846,6 +2855,10 @@ class FSKR_Settings(bpy.types.PropertyGroup):
     bone: bpy.props.StringProperty(
         name="머리 본", description="패널 높이 기준이 될 본 (예: c_head.x)")
     arrange_scope: bpy.props.StringProperty(default="")
+    pins_in_pose: bpy.props.BoolProperty(
+        name="포즈 모드에 핀 같이 보이기", default=True, update=_pins_in_pose_cb,
+        description="캐릭터 리그를 포즈 모드로 바꾸면 메시 파츠의 핀도 같이 포즈 "
+                    "모드가 되어, 다른 컨트롤러와 함께 보이고 바로 잡힙니다")
     arrange: bpy.props.BoolProperty(
         name="배치 모드", default=False, update=_arrange_update,
         description="컨트롤러의 틀을 선택해서 G/R/S로 자유롭게 배치합니다. "
@@ -9644,6 +9657,12 @@ def _fskr_refresh_drivers():
         _EY8.defold_all()
     except Exception as e:
         print("FSKR defold:", e)
+    try:        # 포즈 모드에 메시 파츠의 핀도 같이 (파일을 열면 구독이 풀림)
+        from . import puppet as _PP8
+        _PP8.join_subscribe()
+        _PP8.join_request()
+    except Exception as e:
+        print("FSKR pin join:", e)
     try:        # 예전에 만든 시선 컨트롤러: 네모 테두리 → 둥근 테두리 (한 번)
         from . import eye as _EY9
         for sc9 in bpy.data.scenes:

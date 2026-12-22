@@ -1664,6 +1664,12 @@ class FSKR_OT_mesh_mode(bpy.types.Operator):
             vl.objects.active = ob
             bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
         elif self.mode == 'POSE':
+            if getattr(s, "pins_in_pose", True) and s.rig is not None and \
+                    arm in pose_together(context, s, active=arm):
+                return {'FINISHED'}     # 캐릭터 컨트롤러와 같이
+            _mode_obj(context)
+            for o in context.selected_objects:
+                o.select_set(False)
             arm.hide_set(False)
             arm.select_set(True)
             vl.objects.active = arm
@@ -1888,7 +1894,161 @@ def _chain_draw():
     gpu.state.blend_set('NONE')
 
 
+# ------------------------------------------------------------------
+# 캐릭터 포즈 모드에 핀도 같이 (여러 아마추어를 한 번에 포즈 모드로)
+# ------------------------------------------------------------------
+# 핀은 캐릭터 리그가 아니라 캔버스마다 따로 있는 퍼펫 아마추어의 뼈다 (핀을 움직일
+# 때 캐릭터 전체를 다시 계산하지 않으려고). 그래서 리그만 포즈 모드면 핀이 안
+# 보인다 → 리그가 포즈 모드가 되면 퍼펫 아마추어도 같은 포즈 모드에 넣는다.
+
+def pose_arms(s):
+    """핀(뼈)이 있는 퍼펫 아마추어들."""
+    out = []
+    try:
+        for st in s.eyes:
+            arm = puppet_arm(st)
+            if arm is not None and arm not in out and len(arm.data.bones):
+                out.append(arm)
+    except Exception:
+        pass
+    return out
+
+
+def _in_layer(context, ob):
+    try:
+        return ob.name in context.view_layer.objects
+    except Exception:
+        return False
+
+
+def pose_together(context, s, active=None):
+    """리그와 퍼펫 아마추어를 한꺼번에 포즈 모드로. active = 끝난 뒤의 활성
+    오브젝트 (없으면 리그). 뼈 선택은 그대로 둔다. → 포즈 모드에 들어간 것들"""
+    rig = s.rig
+    arms = [a for a in pose_arms(s) if _in_layer(context, a)]
+    obs = ([rig] if rig is not None and _in_layer(context, rig) else []) + arms
+    if not obs:
+        return []
+    _mode_obj(context)
+    vl = context.view_layer
+    for o in list(context.selected_objects):
+        o.select_set(False)
+    ok = []
+    for o in obs:
+        try:
+            o.hide_set(False)
+            o.select_set(True)
+            ok.append(o)
+        except Exception as e:
+            print("FSKR pose together:", o.name, e)
+    if not ok:
+        return []
+    vl.objects.active = ok[0]
+    try:
+        bpy.ops.object.mode_set(mode='POSE')
+    except Exception as e:
+        print("FSKR pose together:", e)
+        return []
+    if active is not None and active in ok:
+        vl.objects.active = active
+    return [o for o in ok if o.mode == 'POSE']
+
+
+_JOIN = {"owner": object(), "timer": False, "fail": set()}
+
+
+def _join_tick():
+    """리그가 포즈 모드인데 핀 아마추어가 빠져 있으면 같이 넣는다."""
+    _JOIN["timer"] = False
+    try:
+        ctx = bpy.context
+        kw = {}
+        try:
+            win = ctx.window or ctx.window_manager.windows[0]
+            kw["window"] = win
+            area = next((a for a in win.screen.areas if a.type == 'VIEW_3D'),
+                        None)
+            if area is not None:
+                kw["area"] = area
+                kw["region"] = next((r for r in area.regions
+                                     if r.type == 'WINDOW'), None)
+        except Exception:
+            pass
+        with ctx.temp_override(**kw):
+            c2 = bpy.context
+            if c2.mode != 'POSE':
+                _JOIN["fail"].clear()
+                return None
+            s = c2.scene.fskr
+            rig = s.rig
+            if rig is None or not getattr(s, "pins_in_pose", True) \
+                    or getattr(s, "arrange", False):
+                return None
+            act = c2.view_layer.objects.active
+            arms = [a for a in pose_arms(s) if _in_layer(c2, a)]
+            if act is not rig and act not in arms:
+                return None             # 다른 아마추어를 만지는 중
+            if rig.mode != 'POSE':
+                return None             # 핀만 따로 여는 중 ('뼈 움직이기' 이전 방식)
+            miss = [a for a in arms if a.mode != 'POSE'
+                    and a.name not in _JOIN["fail"]]
+            if not miss:
+                return None
+            done = pose_together(c2, s, active=act)
+            for a in miss:
+                if a not in done:       # (숨긴 컬렉션 등) 다시 시도하지 않음
+                    _JOIN["fail"].add(a.name)
+            _redraw_ui(c2)
+    except Exception as e:
+        print("FSKR pin join:", e)
+    return None
+
+
+def join_request(*_a):
+    if not _JOIN["timer"]:
+        _JOIN["timer"] = True
+        try:
+            bpy.app.timers.register(_join_tick, first_interval=0.0)
+        except Exception:
+            _JOIN["timer"] = False
+
+
+def join_check(s):
+    """(뷰포트를 그릴 때 부름) 리그는 포즈 모드인데 핀 아마추어가 빠져 있으면
+    넣어 달라고 예약한다. 모드 알림이 안 오는 경우의 보험."""
+    try:
+        if _JOIN["timer"] or not getattr(s, "pins_in_pose", True):
+            return
+        rig = s.rig
+        if rig is None or rig.mode != 'POSE':
+            return
+        act = bpy.context.view_layer.objects.active
+        for a in pose_arms(s):
+            if a.mode != 'POSE' and a.name not in _JOIN["fail"] and \
+                    (act is rig or act is a):
+                join_request()
+                return
+    except Exception:
+        pass
+
+
+def join_subscribe():
+    try:
+        bpy.msgbus.clear_by_owner(_JOIN["owner"])
+        bpy.msgbus.subscribe_rna(key=(bpy.types.Object, "mode"),
+                                 owner=_JOIN["owner"], args=(),
+                                 notify=join_request)
+    except Exception as e:
+        print("FSKR pin join subscribe:", e)
+
+
+_EN.update({"포즈 모드에 핀 같이 보이기": "Show pins in the rig's Pose Mode"})
+_JA.update({"포즈 모드에 핀 같이 보이기": "リグのポーズモードにピンも表示"})
+_ZH.update({"포즈 모드에 핀 같이 보이기": "在绑定的姿态模式中同时显示图钉"})
+
+
 def puppet_register():
+    join_subscribe()
     if _msync_depsgraph not in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.append(_msync_depsgraph)
     if _CHAIN["h"] is None:
@@ -1897,6 +2057,10 @@ def puppet_register():
 
 
 def puppet_unregister():
+    try:
+        bpy.msgbus.clear_by_owner(_JOIN["owner"])
+    except Exception:
+        pass
     for h in list(bpy.app.handlers.depsgraph_update_post):
         if getattr(h, "__name__", "") == "_msync_depsgraph":
             bpy.app.handlers.depsgraph_update_post.remove(h)
@@ -2147,7 +2311,9 @@ class FSKR_OT_mesh_pin(bpy.types.Operator):
             arm.select_set(True)
             vl.objects.active = arm
             try:
-                bpy.ops.object.mode_set(mode='POSE')
+                if not (getattr(s, "pins_in_pose", True) and s.rig is not None
+                        and arm in pose_together(context, s, active=arm)):
+                    bpy.ops.object.mode_set(mode='POSE')
                 for pb in arm.pose.bones:
                     pb.bone.select = pb.name in self.added
                 arm.data.bones.active = arm.data.bones.get(self.added[-1])
@@ -2397,6 +2563,8 @@ def draw_mesh_box(layout, s, st, L):
                 sub = r.row(align=True)
                 sub.ui_units_x = 3
                 sub.prop(s.rig, '["%s"]' % pm, text="")
+    r = b.row()
+    r.prop(s, "pins_in_pose", text=_tr("포즈 모드에 핀 같이 보이기"))
     r = b.row()
     r.scale_y = 1.4
     op = r.operator("fskr.mesh_pin", icon='BONE_DATA', text=_tr("핀 찍기"))

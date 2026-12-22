@@ -1407,7 +1407,8 @@ class FSKR_OT_handle_rotate(bpy.types.Operator):
         try:
             s = context.scene.fskr
             rig = s.rig
-            if context.mode != 'POSE' or getattr(s, "arrange", False):
+            if context.mode != 'POSE' or getattr(s, "arrange", False) or \
+                    context.active_object is not rig:   # (핀 등 다른 아마추어)
                 return {'PASS_THROUGH'}
             ab = context.active_pose_bone
             if ab is None or ab.id_data is not rig or not _sel_get(ab):
@@ -1493,7 +1494,8 @@ class FSKR_OT_handle_clear(bpy.types.Operator):
         try:
             s = context.scene.fskr
             rig = s.rig
-            if context.mode != 'POSE' or getattr(s, "arrange", False):
+            if context.mode != 'POSE' or getattr(s, "arrange", False) or \
+                    context.active_object is not rig:   # (핀 등 다른 아마추어)
                 return {'PASS_THROUGH'}
             els = []
             for pb in rig.pose.bones:
@@ -1601,7 +1603,8 @@ class FSKR_OT_handle_key(bpy.types.Operator):
         try:
             s = context.scene.fskr
             rig = s.rig
-            if context.mode != 'POSE' or getattr(s, "arrange", False):
+            if context.mode != 'POSE' or getattr(s, "arrange", False) or \
+                    context.active_object is not rig:   # (핀 등 다른 아마추어)
                 return {'PASS_THROUGH'}
             els = []
             for pb in rig.pose.bones:
@@ -1675,7 +1678,8 @@ class FSKR_OT_mouth_grab(bpy.types.Operator):
         try:
             s = context.scene.fskr
             rig = s.rig
-            if context.mode != 'POSE' or getattr(s, "arrange", False):
+            if context.mode != 'POSE' or getattr(s, "arrange", False) or \
+                    context.active_object is not rig:   # (핀 등 다른 아마추어)
                 return {'PASS_THROUGH'}          # 조건이 아니면 일반 G로
             ab = context.active_pose_bone
             if ab is None or ab.id_data is not rig or not _sel_get(ab):
@@ -2319,6 +2323,11 @@ def _guide_draw():
         rig = s.rig
         if rig is None or getattr(s, "arrange", False):
             return
+        try:                            # 메시 파츠의 핀도 같은 포즈 모드에
+            from . import puppet as _PP
+            _PP.join_check(s)
+        except Exception:
+            pass
         hid = set(_HID.get(rig.name) or ())
         ls = brow_links(s, rig)         # 눈썹: 가운데 → 좌우 연결선 (항상)
         for pb in rig.pose.bones:
