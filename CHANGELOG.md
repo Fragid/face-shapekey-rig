@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.312
+
+### Changed
+- Eye panel: a slot's position pad and size slider are shown only while that slot is on, and the panel frame extends only as far as the highest slot that is on (grid only when none is on).
+
 ## v1.0.311
 
 ### Changed

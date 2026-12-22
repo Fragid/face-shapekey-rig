@@ -31,7 +31,7 @@ BOT = 0.070         # 레일 아래 끝 ~ 틀 아랫변 ('닫힘'·이름 자리
 _GRID_COLOR = (0.62, 0.80, 1.00)
 _SEL_COLOR = (1.00, 0.86, 0.10)
 _SEL_WIRE = 2.5
-VER = 7             # 7: 슬롯마다 큰 위치 패드 + 바로 아래 크기 슬라이더 (가로로 나란히)
+VER = 8             # 8: 켜진 슬롯의 패드·슬라이더만 보이고 틀도 그만큼만 늘어남
 RWS = 0.085         # 슬롯의 크기 슬라이더 길이
 HMAX = 0.30         # 레일(=감정표현 격자) 최대 높이
 GRID_WMAX = 0.30    # 감정표현 격자의 최대 폭
@@ -146,7 +146,8 @@ def emo_geo(s, wm=0.0):
     ep = max(0.05, min(0.13, (hh - sgap) / 2.0))     # 위치 패드 반지름
     xr = xg0 + cols * cw + gap_r        # 첫 패드의 왼쪽 변
     x1 = xr + EM.SLOTS * 2 * ep + (EM.SLOTS - 1) * gap_c + mar
-    return {"wm": 0.0, "H": round(hh, 5), "est": est.uid, "cols": cols,
+    xb = xg0 + cols * cw + 0.03         # 슬롯이 하나도 안 켜졌을 때의 오른쪽 변
+    return {"wm": 0.0, "xb": round(xb, 5), "mar": mar, "H": round(hh, 5), "est": est.uid, "cols": cols,
             "rows": rows, "cw": round(cw, 5), "ch": round(ch, 5),
             "xg0": round(xg0, 5), "xr": round(xr, 5), "ep": round(ep, 5),
             "gc": gap_c, "sg": sgap, "n": EM.SLOTS, "lay": 2,
@@ -168,6 +169,49 @@ def sl_w(g):
     return 2 * g["ep"]
 
 
+def ext_x(g, j):
+    """슬롯이 j번까지 켜졌을 때 틀의 오른쪽 변 (j = 0 이면 격자 바로 옆)."""
+    if j <= 0:
+        return g["xb"]
+    return pad_c(g, j - 1)[0] + g["ep"] + g["mar"]
+
+
+def _lines_obj(coll, name, segs):
+    from .atlas_vp import _mesh_obj
+    v, e = [], []
+    for a, b in segs:
+        v.extend([(a[0], a[1], 0.0), (b[0], b[1], 0.0)])
+        e.append((len(v) - 2, len(v) - 1))
+    return _mesh_obj(coll, name, v, e)
+
+
+def _slot_widget(coll, uid, g):
+    """슬롯 하나의 위치 패드 + 크기 슬라이더 (원점 = 패드 가운데)."""
+    ep, sg = g["ep"], g["sg"]
+    sg9 = [((-ep, -ep), (ep, -ep)), ((ep, -ep), (ep, ep)),
+           ((ep, ep), (-ep, ep)), ((-ep, ep), (-ep, -ep)),
+           ((-0.008, 0.0), (0.008, 0.0)), ((0.0, -0.008), (0.0, 0.008))]
+    ys = -ep - sg
+    sg9.append(((-ep, ys), (ep, ys)))
+    for t in (0.0, 0.25, 0.5, 0.75, 1.0):
+        h9 = 0.009 if t in (0.0, 1.0) else 0.005
+        x = -ep + 2 * ep * t
+        sg9.append(((x, ys - h9), (x, ys + h9)))
+    return _lines_obj(coll, "WGT_FP_eyp_%s_slot_%d" % (
+        uid, int(round(ep * 1e4)) * 1000 + int(round(sg * 1e3))), sg9)
+
+
+def _ext_widget(coll, uid, g, j):
+    """틀의 오른쪽 부분: 격자 옆(xb)에서 j번 슬롯까지의 위·아래 변 + 오른쪽 변."""
+    H = g["H"]
+    x0, x1 = g["xb"], ext_x(g, j)
+    sg9 = [((x1, TOP), (x1, -H - BOT))]
+    if x1 > x0 + 1e-6:
+        sg9 += [((x0, TOP), (x1, TOP)), ((x0, -H - BOT), (x1, -H - BOT))]
+    return _lines_obj(coll, "WGT_FP_eyp_%s_ext%d_%d_%d" % (
+        uid, j, int(round(x1 * 1e4)), int(round(H * 1e4))), sg9)
+
+
 def _frame_widget(coll, uid, g):
     """틀 + 깜빡임 레일 3개 (+ 감정표현 격자·레일·패드). 원점 = 가운데 레일 위 끝."""
     from .atlas_vp import _mesh_obj
@@ -184,8 +228,13 @@ def _frame_widget(coll, uid, g):
         line((x0, y1), (x0, y0))
     H = g["H"] if g else globals()["H"]      # 이 패널의 레일 길이
     x0 = -DX - PADX
-    x1 = g["x1"] if g else DX + PADX
-    rect(x0, -H - BOT, x1, TOP)
+    if g:       # 오른쪽은 열어 둠: 켜진 슬롯 수만큼 따로 그려짐 (_ext_widget)
+        xb = g["xb"]
+        line((xb, TOP), (x0, TOP))
+        line((x0, TOP), (x0, -H - BOT))
+        line((x0, -H - BOT), (xb, -H - BOT))
+    else:
+        rect(x0, -H - BOT, DX + PADX, TOP)
     for _sd, x, _nm in ORDER:
         line((x, 0.0), (x, -H))
         for i in range(11):
@@ -207,16 +256,6 @@ def _frame_widget(coll, uid, g):
                 m = 0.3
                 line((cx - cw * m, cy - ch * m), (cx + cw * m, cy + ch * m))
                 line((cx - cw * m, cy + ch * m), (cx + cw * m, cy - ch * m))
-        for k in range(g["n"]):
-            (px, py), ep = pad_c(g, k), g["ep"]
-            rect(px - ep, py - ep, px + ep, py + ep)
-            line((px - 0.008, py), (px + 0.008, py))
-            line((px, py - 0.008), (px, py + 0.008))
-            (xs, ys), w = sl_o(g, k), sl_w(g)
-            line((xs, ys), (xs + w, ys))
-            for t in (0.0, 0.25, 0.5, 0.75, 1.0):
-                h9 = 0.009 if t in (0.0, 1.0) else 0.005
-                line((xs + w * t, ys - h9), (xs + w * t, ys + h9))
     sig = "%d" % (abs(hash(json.dumps(g, sort_keys=True))) % 10**8) if g \
         else "0"
     return _mesh_obj(coll, "WGT_FP_eyp_%s_v%d_%s" % (uid, VER, sig), v, e)
@@ -328,8 +367,12 @@ def build(context, s, st):
         for k in range(g["n"]):
             new("%s_k%d" % (base, k), fname,        # 켜진 칸 테두리 (슬롯 색)
                 g["xg0"] + g["cw"] / 2.0, -g["ch"] / 2.0)
-            new("%s_z%d" % (base, k), fname, *sl_o(g, k))        # 크기
-            new("%s_p%d" % (base, k), fname, *pad_c(g, k))       # 위치
+            sn9 = "%s_s%d" % (base, k)      # 슬롯 칸 (켜졌을 때만 보임)
+            new(sn9, fname, *pad_c(g, k))
+            new("%s_z%d" % (base, k), sn9, *sl_o(g, k))          # 크기
+            new("%s_p%d" % (base, k), sn9, *pad_c(g, k))         # 위치
+        for j in range(g["n"] + 1):         # 틀의 오른쪽 부분 (켜진 수만큼)
+            new("%s_e%d" % (base, j), fname)
     bpy.ops.object.mode_set(mode='OBJECT')
     try:
         rig.data.use_mirror_x = mir0
@@ -372,6 +415,44 @@ def build(context, s, st):
         _hide_bone(rig, hn + "_sel")
     if g:
         cw, ch = g["cw"], g["ch"]
+        fcol9 = keep[3] if keep else _GRID_COLOR
+        late9 = []
+        vis9 = {}                           # 슬롯 k의 '보이기' 값
+        for k in range(g["n"]):
+            L9 = esl[k] if k < len(esl) else None
+            if L9 is not None:
+                vis9[k] = (rig, '["%s"]' % EY._p_vis(est, L9))
+        tex9 = (" and (t<%s)" % (TGL / 2)) if tv is not None else ""
+        for k in range(g["n"]):             # 슬롯 칸: 켜졌을 때만
+            sb9 = pbs["%s_s%d" % (base, k)]
+            _bone_setup(rig, sb9, _slot_widget(coll, st.uid, g),
+                        (1.0, 1.0, 1.0))
+            set_vcol(sb9, fcol9)
+            rig.data.bones[sb9.name].hide_select = True
+            if k in vis9:
+                vv9 = {"v": vis9[k]}
+                if tv is not None:
+                    vv9["t"] = tv["t"]
+                # 드라이버는 글자를 다 붙인 뒤에 건다 (크기 0인 본에는 못 붙임)
+                late9.append((sb9.name, "(v>0.5)" + tex9, vv9))
+            else:
+                late9.append((sb9.name, None, None))
+        hi9 = "max(%s)" % ",".join(
+            ["0"] + ["(v%d>0.5)*%d" % (k, k + 1) for k in sorted(vis9)])
+        for j in range(g["n"] + 1):         # 틀 오른쪽: 가장 높은 켜진 슬롯까지
+            eb9 = pbs["%s_e%d" % (base, j)]
+            _bone_setup(rig, eb9, _ext_widget(coll, st.uid, g, j),
+                        (1.0, 1.0, 1.0))
+            set_vcol(eb9, fcol9)
+            rig.data.bones[eb9.name].hide_select = True
+            vv9 = {"v%d" % k: w for k, w in vis9.items()}
+            if tv is not None:
+                vv9["t"] = tv["t"]
+            if vv9:
+                _drv(rig, 'pose.bones["%s"].scale' % eb9.name,
+                     "(%s==%d)%s" % (hi9, j, tex9), vv9)
+            else:
+                eb9.scale = (1.0, 1.0, 1.0) if j == 0 else (0.0, 0.0, 0.0)
         for k in range(g["n"]):
             col9 = EM.SLOT_COLORS[k % len(EM.SLOT_COLORS)]
             for sfx, xr9, yr9 in (("_z%d" % k, (0.0, sl_w(g)), (0.0, 0.0)),
@@ -383,10 +464,7 @@ def build(context, s, st):
                     hb9.custom_shape_wire_width = _SEL_WIRE
                 hb9.location = (0.0, 0.0, 0.0)
                 _limit(hb9, xr9, yr9)
-                set_vcol(hb9, col9)
-                if tv is not None:
-                    _drv(rig, 'pose.bones["%s"].scale' % hb9.name,
-                         "t<%s" % (TGL / 2), tv)
+                set_vcol(hb9, col9)     # (보이기는 부모인 슬롯 칸을 따라감)
                 rig.data.bones[hb9.name].hide_select = arr
             # 켜진 칸 테두리: 슬롯의 칸 번호를 따라 그 칸으로 가고, 꺼지면 안 보임
             mb = pbs["%s_k%d" % (base, k)]
@@ -431,7 +509,7 @@ def build(context, s, st):
     def at(local):
         return rmw @ (fmw @ Vector(local))
 
-    xmid = ((g["x1"] if g else DX + PADX) + (-DX - PADX)) / 2.0
+    xmid = ((g["xb"] if g else DX + PADX) + (-DX - PADX)) / 2.0
     ob = _label(context, rig, _lbl(st), "", 0.018, fname,
                 at((xmid, TOP + 0.016, 0.0)),
                 src=[("눈 · 감정표현" if g else "눈 깜빡임", True)])
@@ -450,7 +528,8 @@ def build(context, s, st):
                     ("n", "%d" % (k + 1), False, (px9, 0.02, 0.0), 0.014),
                     ("z", "크기", True, (px9, ys9 - 0.03, 0.0), 0.0105)):
                 ob = _label(context, rig, "%s_%s%d" % (_lbl(st), nm9, k), "",
-                            sz9, fname, at(pos9), src=[(tx9, tr9)])
+                            sz9, "%s_s%d" % (base, k), at(pos9),
+                            src=[(tx9, tr9)])     # 슬롯 칸과 같이 보이고 숨음
                 ob.data.align_x = 'CENTER'
                 try:
                     ob.color = tuple(EM.SLOT_COLORS[k]) + (1.0,)
@@ -521,6 +600,12 @@ def build(context, s, st):
     ob = _label(context, rig, "%s_s1" % _lbl(st), "", 0.0105, fname,
                 at((0.0, -H - 0.056, 0.0)), src=[("양쪽", True)])
     ob.data.align_x = 'CENTER'
+    if g:
+        for nm9, ex9, vv9 in late9:
+            if ex9 is None:
+                pbs[nm9].scale = (0.0, 0.0, 0.0)
+            else:
+                _drv(rig, 'pose.bones["%s"].scale' % nm9, ex9, vv9)
     context.view_layer.update()
     _LAST.pop(st.uid, None)
     _sync(context.scene, from_frame=True)
