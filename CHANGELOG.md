@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.337
+
+- Pin gizmo hover highlight is now a thin outline following the bone shape (circle for pins, square for roots) instead of a fat white ring that looked like a leftover controller ring.
+- Root handle is picked only on its square frame; pins inside it win where they overlap.
+
 ## v1.0.336
 
 - When the eyebrow is a mesh part, the eyebrow controller is lifted above the eyebrow (3.6 ring radii) so its rings no longer cover the pins and root on the eyebrow. Applied automatically on load, on "메시로 만들기" and reverted on "메시 해제"; values and keys are untouched.

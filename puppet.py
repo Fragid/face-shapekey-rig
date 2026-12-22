@@ -2495,7 +2495,20 @@ def _pin_disc(r0, r1, n=24):
     return out
 
 
-def pin_gizmo_matrix(arm, pb, rv3d=None):
+def _pin_square(h0, h1):
+    """한 변의 절반이 h0 ~ h1 인 네모 띠 (뿌리 뼈 모양과 같은 네모)."""
+    out = []
+    c0 = [(-h0, -h0), (h0, -h0), (h0, h0), (-h0, h0)]
+    c1 = [(-h1, -h1), (h1, -h1), (h1, h1), (-h1, h1)]
+    for i in range(4):
+        j = (i + 1) % 4
+        a, b, c, d = c0[i], c1[i], c1[j], c0[j]
+        out += [(a[0], a[1], 0.0), (b[0], b[1], 0.0), (c[0], c[1], 0.0),
+                (a[0], a[1], 0.0), (c[0], c[1], 0.0), (d[0], d[1], 0.0)]
+    return out
+
+
+def pin_gizmo_matrix(arm, pb, rv3d=None, near=0.5):
     """핀 모양과 같은 자리 · 크기. 시점 쪽으로 당겨 놓아서, 겹쳐 있는 다른
     컨트롤러(눈썹 고리 등)보다 핀이 먼저 잡힌다 (화면에서의 자리 · 크기는 같음)."""
     m = arm.matrix_world @ pb.matrix
@@ -2507,12 +2520,13 @@ def pin_gizmo_matrix(arm, pb, rv3d=None):
         vi = rv3d.view_matrix.inverted()
         if rv3d.is_perspective:
             cam = vi.translation
-            k = 0.5
+            k = near
             T = Matrix.Translation(cam) @ Matrix.Scale(k, 4) @ \
                 Matrix.Translation(-cam)
             return T @ m
         fwd = vi.to_3x3() @ Vector((0.0, 0.0, -1.0))
-        return Matrix.Translation(-fwd * (0.45 * rv3d.view_distance)) @ m
+        return Matrix.Translation(
+            -fwd * ((0.95 - near) * rv3d.view_distance)) @ m
     except Exception:
         return m
 
@@ -2521,12 +2535,19 @@ class FSKR_GT_pin(bpy.types.Gizmo):
     """메시 파츠의 핀 · 뿌리 · IK 컨트롤러: 누르고 끌면 바로 움직인다."""
     bl_idname = "FSKR_GT_pin"
 
-    __slots__ = ("arm_name", "bone", "kind", "shape_ring", "shape_hit", "drag",
+    __slots__ = ("arm_name", "bone", "kind", "shape_ring", "shape_hit",
+                 "shape_sq", "shape_sq_hit", "drag",
                  "moved", "m0", "loc0", "finv", "p_last", "acc")
 
     def setup(self):
-        self.shape_ring = self.new_custom_shape('TRIS', _pin_disc(0.62, 0.95))
+        # 마우스를 올렸을 때의 표시: 뼈 모양을 따라가는 가는 테. (1.0.335 에서는
+        # 두꺼운 흰 고리라 눈썹 컨트롤러의 잔상처럼 보였고, 뿌리 것은 크기도 컸음)
+        self.shape_ring = self.new_custom_shape('TRIS', _pin_disc(0.66, 0.80))
         self.shape_hit = self.new_custom_shape('TRIS', _pin_disc(0.0, 1.25))
+        # 뿌리: 네모 테만 잡힌다 (안쪽은 비워서 그 안의 핀을 가리지 않게)
+        self.shape_sq = self.new_custom_shape('TRIS', _pin_square(0.47, 0.55))
+        self.shape_sq_hit = self.new_custom_shape('TRIS',
+                                                  _pin_square(0.36, 0.66))
         self.arm_name = ""
         self.bone = ""
         self.kind = "fskr_pin"
@@ -2545,10 +2566,12 @@ class FSKR_GT_pin(bpy.types.Gizmo):
         return arm, arm.pose.bones.get(self.bone)
 
     def draw(self, context):
-        self.draw_custom_shape(self.shape_ring)
+        self.draw_custom_shape(self.shape_sq if self.kind == "fskr_root"
+                               else self.shape_ring)
 
     def draw_select(self, context, select_id):
-        self.draw_custom_shape(self.shape_hit, select_id=select_id)
+        self.draw_custom_shape(self.shape_sq_hit if self.kind == "fskr_root"
+                               else self.shape_hit, select_id=select_id)
 
     def invoke(self, context, event):
         try:
@@ -2643,7 +2666,7 @@ class FSKR_GGT_pins(bpy.types.GizmoGroup):
             gz.color = PIN_COL[kind][0]
             gz.alpha = 0.0                  # 평소에는 뼈 모양만 보임
             gz.color_highlight = (1.0, 1.0, 1.0)
-            gz.alpha_highlight = 1.0        # 마우스를 올리면 흰 고리
+            gz.alpha_highlight = 0.9        # 마우스를 올리면 가는 흰 테
             gz.use_draw_scale = False
             gz.use_draw_modal = True
             gz.scale_basis = 1.0
@@ -2664,7 +2687,9 @@ class FSKR_GGT_pins(bpy.types.GizmoGroup):
                     gz.hide = True
                     continue
                 gz.hide = False
-                gz.matrix_basis = pin_gizmo_matrix(arm, pb, rv3d)
+                # 뿌리보다 핀이 시점에 더 가깝게: 겹치면 핀이 먼저 잡힘
+                gz.matrix_basis = pin_gizmo_matrix(
+                    arm, pb, rv3d, 0.6 if gz.kind == "fskr_root" else 0.5)
         except Exception as e:
             print("FSKR pin gizmos:", e)
 
