@@ -222,7 +222,7 @@ def draw_cross(pts_cols, size_px=11.0, width=2.5):
         print("FSKR pivot draw:", e)
 
 
-PIV_COL = {"L": (1.0, 0.35, 0.35, 1.0), "R": (0.35, 0.65, 1.0, 1.0)}
+PIV_COL = {"L": (0.35, 0.68, 1.0, 1.0), "R": (1.0, 0.36, 0.36, 1.0)}   # 왼 파랑 · 오 빨강
 
 
 class FSKR_OT_lash_pivot(bpy.types.Operator):

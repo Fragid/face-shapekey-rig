@@ -1386,15 +1386,52 @@ class FSKR_OT_mouth_grab(bpy.types.Operator):
 # 기즈모
 # ------------------------------------------------------------------
 
-class FSKR_GT_mouth_handle(bpy.types.Gizmo):
-    bl_idname = "FSKR_GT_mouth_handle"
+def axes_of(el):
+    """이 손잡이가 움직일 수 있는 방향: (가로로, 세로로)."""
+    try:
+        p0 = uv_local(el, (0.3, 0.3))
+        pu = uv_local(el, (0.6, 0.3))
+        pv = uv_local(el, (0.3, 0.6))
+        return (abs(pu[0] - p0[0]) + abs(pv[0] - p0[0]) > 1e-9,
+                abs(pu[1] - p0[1]) + abs(pv[1] - p0[1]) > 1e-9)
+    except Exception:
+        return (True, True)
 
-    __slots__ = ("el", "uv", "off", "shape_ring", "shape_hit", "drag",
-                 "moved", "m0", "fine")
+
+_AR0, _AR1, _AR2 = 0.027, 0.058, 0.078      # 화살표: 몸통 시작 · 머리 시작 · 끝
+
+
+def _arrow_tris(hit=False):
+    """+X 쪽을 가리키는 납작한 화살표 (패널 단위). hit = 누르기 쉬운 넓은 판."""
+    if hit:
+        a, b, w = _AR0 - 0.003, _AR2 + 0.004, 0.011
+        return [(a, -w, 0), (b, -w, 0), (b, w, 0), (a, -w, 0), (b, w, 0),
+                (a, w, 0)]
+    w, hw = 0.0022, 0.0085
+    return [(_AR0, -w, 0), (_AR1, -w, 0), (_AR1, w, 0),
+            (_AR0, -w, 0), (_AR1, w, 0), (_AR0, w, 0),
+            (_AR1, -hw, 0), (_AR2, 0.0, 0), (_AR1, hw, 0)]
+
+
+class _HandleMixin:
+    """손잡이 고리와 이동 화살표가 같이 쓰는 끌기 동작 (렉 없는 경로)."""
+    __slots__ = ()
+
+    def _shapes(self):
+        return (_disc(_R * 0.62, _R), _disc(0.0, _R * 1.15))
+
+    def _constrain(self, x, y):
+        return x, y
+
+    def _basis(self, rig, el, uv):
+        return handle_matrix(rig, el, uv)
 
     def setup(self):
-        self.shape_ring = self.new_custom_shape('TRIS', _disc(_R * 0.62, _R))
-        self.shape_hit = self.new_custom_shape('TRIS', _disc(0.0, _R * 1.15))
+        ring, hit = self._shapes()
+        self.shape_ring = self.new_custom_shape('TRIS', ring)
+        self.shape_hit = self.new_custom_shape('TRIS', hit)
+        self.axis = -1
+        self.p0 = (0.0, 0.0)
         self.el = None
         self.uv = (0.0, 0.0)
         self.off = (0.0, 0.0)
@@ -1432,6 +1469,7 @@ class FSKR_GT_mouth_handle(bpy.types.Gizmo):
             o, d = self._ray(context, event)
             p = local_from_ray(rig, self.el, o, d)
             self.off = (x - p[0], y - p[1]) if p is not None else (0.0, 0.0)
+            self.p0 = (x, y)
             self.fine = {}
             self.drag = True
             self.moved = False
@@ -1456,10 +1494,14 @@ class FSKR_GT_mouth_handle(bpy.types.Gizmo):
             if p is not None:
                 fn9 = 'PRECISE' in tweak        # Shift = 미세 조정
                 q = fine_point(self.fine, p, fn9)
-                self.uv = uv_clamp(fine_el(self.el, fn9), q[0] + self.off[0],
-                                   q[1] + self.off[1], 'SNAP' in tweak)
+                x9, y9 = self._constrain(q[0] + self.off[0],
+                                         q[1] + self.off[1])
+                self.uv = uv_clamp(fine_el(self.el, fn9), x9, y9,
+                                   'SNAP' in tweak)
                 live(s, rig, self.el, self.uv)
-                self.matrix_basis = handle_matrix(rig, self.el, self.uv)
+                if self.axis >= 0:      # 화살표로 끄는 중: 고리도 따라오게
+                    _OVERRIDE[self.el["h"]] = self.uv
+                self.matrix_basis = self._basis(rig, self.el, self.uv)
                 context.area.tag_redraw()
         except Exception as e:
             print("FSKR mouth gizmo modal:", e)
@@ -1467,6 +1509,8 @@ class FSKR_GT_mouth_handle(bpy.types.Gizmo):
 
     def exit(self, context, cancel_):
         self.drag = False
+        if self.axis >= 0 and self.el is not None:
+            _OVERRIDE.pop(self.el["h"], None)
         try:
             s = context.scene.fskr
             rig = s.rig
@@ -1484,6 +1528,38 @@ class FSKR_GT_mouth_handle(bpy.types.Gizmo):
                 pass
         except Exception as e:
             print("FSKR mouth gizmo exit:", e)
+
+
+class FSKR_GT_mouth_handle(_HandleMixin, bpy.types.Gizmo):
+    bl_idname = "FSKR_GT_mouth_handle"
+
+    __slots__ = ("el", "uv", "off", "shape_ring", "shape_hit", "drag",
+                 "moved", "m0", "fine", "axis", "p0")
+
+
+class FSKR_GT_handle_arrow(_HandleMixin, bpy.types.Gizmo):
+    """고른 손잡이 옆의 이동 화살표 (블렌더 Move 기즈모 대신): 한 방향으로만
+    끈다. 블렌더 화살표는 본을 직접 옮겨서 캐릭터 전체가 매번 다시 계산되지만
+    이 화살표는 고리 · G 와 같은 렉 없는 경로로 움직인다."""
+    bl_idname = "FSKR_GT_handle_arrow"
+
+    __slots__ = ("el", "uv", "off", "shape_ring", "shape_hit", "drag",
+                 "moved", "m0", "fine", "axis", "p0")
+
+    def _shapes(self):
+        return (_arrow_tris(), _arrow_tris(True))
+
+    def _constrain(self, x, y):
+        return (x, self.p0[1]) if self.axis == 0 else (self.p0[0], y)
+
+    def _basis(self, rig, el, uv):
+        M = handle_matrix(rig, el, uv)
+        if self.axis == 1:
+            M = M @ Matrix.Rotation(pi / 2.0, 4, 'Z')
+        return M
+
+
+_ARROW_COL = ((1.0, 0.27, 0.32), (0.30, 0.58, 1.0))     # 가로 = 빨강, 세로 = 파랑
 
 
 class FSKR_GGT_mouth(bpy.types.GizmoGroup):
@@ -1524,6 +1600,17 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
             gz.use_draw_scale = False     # 화면 크기 고정이 아니라 패널과 같은 크기
             gz.use_draw_modal = True
             gz.scale_basis = 1.0
+        for ax in (0, 1):               # 고른 손잡이의 이동 화살표 (가로 · 세로)
+            gz = self.gizmos.new(FSKR_GT_handle_arrow.bl_idname)
+            gz.axis = ax
+            gz.color = _ARROW_COL[ax]
+            gz.alpha = 0.95
+            gz.color_highlight = (1.0, 1.0, 1.0)
+            gz.alpha_highlight = 1.0
+            gz.use_draw_scale = False
+            gz.use_draw_modal = True
+            gz.scale_basis = 1.0
+            gz.hide = True
         self.sig = tuple((e["uid"], e["h"]) for e in els)
 
     def draw_prepare(self, context):
@@ -1538,7 +1625,33 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
             arr = bool(getattr(s, "arrange", False))
             by = {e["h"]: e for e in els}
             hid9 = set(_HID.get(rig.name) or ())
+            # 이동 화살표: 지금 고른(활성) 손잡이에만
+            act = rig.data.bones.active
+            ael = by.get(act.name) if act is not None else None
+            if ael is not None and not _sel_get(rig.pose.bones[ael["h"]]) \
+                    and ael["h"] not in hid9:
+                ael = None
+            axs = axes_of(ael) if ael is not None else (False, False)
             for gz in self.gizmos:
+                if gz.axis < 0:
+                    continue
+                if gz.drag:
+                    continue
+                gz.hide = True
+                if ael is None or arr or not axs[gz.axis]:
+                    continue
+                hb = rig.pose.bones[ael["h"]]
+                if (rig.matrix_world @ hb.matrix).to_scale().x < 1e-5 and \
+                        ael["h"] not in hid9:
+                    continue
+                gz.el = ael
+                ov = _OVERRIDE.get(ael["h"])
+                gz.matrix_basis = gz._basis(
+                    rig, ael, ov if ov is not None else uv_now(rig, ael))
+                gz.hide = False
+            for gz in self.gizmos:
+                if gz.axis >= 0:
+                    continue
                 el = by.get(gz.el["h"]) if gz.el else None
                 if el is None:
                     gz.hide = True
@@ -1634,7 +1747,7 @@ def register():
     except Exception as e:
         print("FSKR guide overlay register:", e)
     for cls in (FSKR_OT_mouth_grab, FSKR_OT_handle_key,
-                FSKR_GT_mouth_handle, FSKR_GGT_mouth):
+                FSKR_GT_mouth_handle, FSKR_GT_handle_arrow, FSKR_GGT_mouth):
         try:
             bpy.utils.register_class(cls)
             _REG.append(cls)

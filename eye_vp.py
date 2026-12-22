@@ -38,6 +38,8 @@ RX = 0.095          # 속눈썹 회전 레일의 자리 (가운데 레일의 좌
 BX = RX + 0.085     # 기준 높이 슬라이더의 자리 (오른쪽 회전 레일의 오른쪽)
 XL0 = -RX - PADX    # 깜빡임 칸의 왼쪽 끝
 _ROT_COLOR = (0.80, 0.62, 1.00)     # 속눈썹 회전 손잡이
+SIDE_COLOR = {"L": (0.35, 0.68, 1.00),      # 왼눈 손잡이 = 파랑
+              "R": (1.00, 0.36, 0.36)}      # 오른눈 손잡이 = 빨강
 XR0 = BX + PADX     # 깜빡임 칸의 오른쪽 끝
 BB_R = 0.15         # 기준 높이 슬라이더가 움직이는 범위 (만들 때 값 ±)
 RWS = 0.085         # 슬롯의 크기 슬라이더 길이
@@ -460,7 +462,8 @@ def build(context, s, st):
         hb.custom_shape_transform = sb
         hb.location = (0.0, 0.0, 0.0)
         _limit(hb, (0.0, 0.0), (-H, 0.0))
-        set_vcol(hb, keep[4] if keep else _SEL_COLOR, [hn + "_sel"])
+        set_vcol(hb, SIDE_COLOR[sd] if sd else
+                 (keep[4] if keep else _SEL_COLOR), [hn + "_sel"])
         _drv(rig, 'pose.bones["%s"].location' % (hn + "_sel"),
              ["0.0", "min(max(y,%r),0.0)" % (-H), "0.0"],
              {"y": (rig, 'pose.bones["%s"].location[1]' % hn)})
@@ -745,10 +748,32 @@ def EY_LASH_MAX():
     return float(EY.LASH_MAX)
 
 
+_COL_DONE = set()
+
+
+def side_colors(rig, st):
+    """왼눈 = 파랑 · 오른눈 = 빨강 손잡이 색 (1.0.321까지 만든 패널은 노랑이라
+    '갱신' 없이 한 번 칠해 준다)."""
+    from .layer_vp import _cur_col, set_vcol
+    for sd, col in SIDE_COLOR.items():
+        hb = rig.pose.bones.get(hname(st, sd))
+        if hb is None:
+            continue
+        cur = _cur_col(hb, None)
+        if cur is None or max(abs(a - b) for a, b in zip(cur, col)) > 1e-3:
+            set_vcol(hb, col, [hname(st, sd) + "_sel"])
+
+
 def _sync_one(scene, s, rig, st, from_frame):
     m = _meta(rig, st)
     if not m:
         return
+    if st.uid not in _COL_DONE:
+        _COL_DONE.add(st.uid)
+        try:
+            side_colors(rig, st)
+        except Exception as e:
+            print("FSKR eye handle colors:", e)
     last = _LAST.setdefault(st.uid, {})
     H = float(m.get("H") or globals()["H"])     # 이 패널의 레일 길이
     for sd, _x, _nm in ORDER:
@@ -945,6 +970,7 @@ def _on_frame(scene, depsgraph=None):
 @bpy.app.handlers.persistent
 def _on_load(*_a):
     _LAST.clear()
+    _COL_DONE.clear()
 
 
 # ------------------------------------------------------------------

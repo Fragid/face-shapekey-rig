@@ -2238,12 +2238,31 @@ def _fskr_apply_locks(rig, arrange):
         if s9 is None:
             return bool(arrange)
         return arrange_for(s9, n)
+    # 애드온의 고리 · 화살표 · G 로 끄는 손잡이: 블렌더의 이동(Move 기즈모)을 잠근다.
+    # 블렌더 쪽 이동은 본을 직접 옮겨서 마우스가 움직일 때마다 캐릭터 전체가 다시
+    # 계산된다 (렉). 잠가 두면 블렌더 화살표는 안 뜨고, 그 자리에 애드온의 이동
+    # 화살표가 뜬다 (렉 없는 경로). 애드온은 파이썬으로 값을 쓰므로 영향 없음.
+    own9 = set()
+    try:
+        if s9 is not None and s9.rig == rig:
+            from . import mouth_gz as _GZ9
+            own9 = {e["h"] for e in _GZ9.elements(s9, rig)}
+    except Exception as e:
+        print("FSKR handle locks:", e)
     try:
         for pb in rig.pose.bones:
             n9 = pb.name
             if not n9.startswith("FP_"):
                 continue
             arrange = arr_of(n9)
+            if n9 in own9:
+                lk9 = (True, True, True)
+                if tuple(pb.lock_location) != lk9:
+                    pb.lock_location = lk9
+                pb.lock_rotation_w = True
+                pb.lock_rotation = (True, True, True)
+                pb.lock_scale = (True, True, True)
+                continue
             if _is_handle_name(n9):
                 pb.lock_rotation_w = True
                 pb.lock_rotation = (True, True, True)

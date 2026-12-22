@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.322
+
+### Added
+- Move arrows next to the selected controller handle (horizontal red, vertical blue) that drag along one axis through the same lag-free path as the ring and G.
+
+### Changed
+- Blender's own translate is locked on the addon's handles (its Move gizmo moved the bone directly, re-evaluating the whole character on every mouse step).
+- Blink handles: left eye blue, right eye red, both yellow (applied without rebuilding the panel).
+
 ## v1.0.321
 
 ### Fixed
