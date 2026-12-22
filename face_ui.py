@@ -3420,6 +3420,11 @@ class FSKR_PT_f8_vp(_SpritePanel, bpy.types.Panel):
             return
         from .layer_vp import draw_panel
         draw_panel(self.layout, s, st)
+        try:        # 손잡이 기본값 (Alt+G · Alt+R 이 돌아갈 자리)
+            from . import mouth_gz as GZ
+            GZ.draw_defaults(self.layout, s)
+        except Exception as e:
+            print("FSKR handle defaults panel:", e)
 
 
 face_classes = (

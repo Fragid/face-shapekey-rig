@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.355
+
+- Saved defaults for sprite-mode controllers (eyebrows incl. rotation / tilt, gaze, blink, lash rotation, emote position, mouth position / pad): "손잡이 기본값" box in the controller tab (save all / save selected / reset all / clear). Alt+G and Alt+R now return a handle to its saved default, or to 0 when none is saved. Stored on the rig as `fskr_handle_defaults`.
+
 ## v1.0.354
 
 - Eyebrow handles: the sticky zone around the centre shrank from 8 % to 1.2 % of the range (it had grown 2.5x in real distance when the range was widened in 1.0.330 and kept pulling fine adjustments back to 0).

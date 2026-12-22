@@ -14,6 +14,8 @@ from math import cos, pi, sin
 from mathutils import Matrix, Vector
 from mathutils.geometry import intersect_line_plane
 
+from .core import _EN, _JA, _ZH, _tr
+
 _R = 0.019          # 손잡이 반지름 (패널 단위)
 
 
@@ -1555,6 +1557,245 @@ class FSKR_OT_handle_rotate(bpy.types.Operator):
         return {'RUNNING_MODAL'}
 
 
+# ------------------------------------------------------------------
+# 손잡이의 기본값 (Alt+G · Alt+R 이 돌아갈 자리)
+# ------------------------------------------------------------------
+# 리그의 커스텀 프로퍼티 하나에 {손잡이 뼈 이름: {"uv": [u, v], "rot": 도,
+# "tilt": 도}} 로 저장한다. 저장한 적 없는 손잡이는 예전처럼 0 (눈 감기 = 열림,
+# 속눈썹 회전 = 0°)으로 돌아간다.
+
+DEF_PROP = "fskr_handle_defaults"
+DEF_LOC_KINDS = ("bpos", "gaze", "eps", "pos", "pad")   # Alt+G 로 돌아가는 2D 손잡이
+
+
+def defaults_get(rig):
+    try:
+        import json
+        d = json.loads(rig.get(DEF_PROP, "") or "{}")
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _defaults_put(rig, d):
+    import json
+    rig[DEF_PROP] = json.dumps(d)
+
+
+def default_able(el):
+    """기본값을 저장할 수 있는 손잡이인가 (Alt+G · Alt+R 이 다루는 것들)."""
+    if el["kind"] == "lrot" and not el.get("side"):
+        return False                    # '양쪽 회전' = 좌우의 평균 (좌우에 저장)
+    return el["kind"] in DEF_LOC_KINDS + ("blink", "lrot") or bool(el.get("rot"))
+
+
+def default_zero(el):
+    """저장한 기본값이 없을 때 돌아갈 자리 (uv)."""
+    return (0.5, 0.0) if el["kind"] == "lrot" else (0.0, 0.0)
+
+
+def defaults_save(s, rig, only_selected=False):
+    """지금 값을 기본값으로. → 저장한 손잡이 수"""
+    d = defaults_get(rig)
+    n = 0
+    for el in elements(s, rig):
+        if not default_able(el):
+            continue
+        if only_selected and not _sel_get(rig.pose.bones[el["h"]]):
+            continue
+        e9 = {}
+        if el["kind"] in DEF_LOC_KINDS + ("blink", "lrot"):
+            uv = uv_now(rig, el)
+            e9["uv"] = [round(float(uv[0]), 6), round(float(uv[1]), 6)]
+        if el.get("rot"):
+            e9["rot"] = round(float(rot_now(s, el)), 4)
+            if el.get("tilt"):
+                e9["tilt"] = round(float(rot_now(s, tilt_el(el))), 4)
+        d[el["h"]] = e9
+        n += 1
+    _defaults_put(rig, d)
+    return n
+
+
+def defaults_clear(s, rig, only_selected=False):
+    d = defaults_get(rig)
+    if not only_selected:
+        n = len(d)
+        d = {}
+    else:
+        n = 0
+        for el in elements(s, rig):
+            if _sel_get(rig.pose.bones[el["h"]]) and el["h"] in d:
+                del d[el["h"]]
+                n += 1
+    _defaults_put(rig, d)
+    return n
+
+
+def default_apply(s, rig, el, what, d=None, els=None):
+    """손잡이 하나를 기본값(없으면 0)으로. what: 'LOC' / 'ROT' / 'ALL'."""
+    d = defaults_get(rig) if d is None else d
+    e9 = d.get(el["h"]) or {}
+    k = el["kind"]
+    ok = False
+    if k == "lrot" and not el.get("side"):
+        # '양쪽 회전': 왼쪽 · 오른쪽을 각자의 기본값으로
+        for e2 in (els if els is not None else elements(s, rig)):
+            if e2["kind"] == "lrot" and e2.get("side") and \
+                    e2["uid"] == el["uid"]:
+                ok = default_apply(s, rig, e2, 'ALL', d) or ok
+        return ok
+    if k in ("blink", "lrot") or (k in DEF_LOC_KINDS and what in ('LOC', 'ALL')):
+        uv = e9.get("uv") or default_zero(el)
+        commit(s, rig, el, (float(uv[0]), float(uv[1])))
+        ok = True
+    if el.get("rot") and what in ('ROT', 'ALL'):
+        rot_commit(s, rig, el, float(e9.get("rot", 0.0)))
+        if el.get("tilt"):              # '양쪽': 기울이기도 같이
+            rot_commit(s, rig, tilt_el(el), float(e9.get("tilt", 0.0)))
+        ok = True
+    return ok
+
+
+def defaults_apply_all(s, rig):
+    """모든 손잡이를 기본값(없으면 0)으로. → 되돌린 손잡이 수"""
+    d = defaults_get(rig)
+    els = elements(s, rig)
+    n = 0
+    for el in els:
+        if default_able(el) and default_apply(s, rig, el, 'ALL', d, els):
+            n += 1
+    return n
+
+
+class FSKR_OT_handle_default(bpy.types.Operator):
+    bl_idname = "fskr.handle_default"
+    bl_label = "손잡이 기본값"
+    bl_options = {'REGISTER', 'UNDO'}
+    what: bpy.props.EnumProperty(items=(
+        ('SAVE', "저장", ""), ('SAVE_SEL', "고른 것만 저장", ""),
+        ('CLEAR', "지우기", ""), ('APPLY', "되돌리기", "")),
+        options={'HIDDEN', 'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, props):
+        return {
+            'SAVE': _tr("모든 손잡이(눈썹 · 시선 · 눈 감기 · 속눈썹 회전 · 감정표현 · "
+                        "입 위치)의 지금 값을 기본값으로 저장합니다. Alt+G · "
+                        "Alt+R 이 이 값으로 돌아갑니다"),
+            'SAVE_SEL': _tr("뷰포트에서 고른 손잡이의 지금 값만 기본값으로 "
+                            "저장합니다"),
+            'CLEAR': _tr("저장한 기본값을 지웁니다 (Alt+G · Alt+R 이 다시 0 으로 "
+                         "돌아감)"),
+            'APPLY': _tr("모든 손잡이를 저장한 기본값으로 되돌립니다 (저장한 적 "
+                         "없는 손잡이는 0 으로)"),
+        }.get(props.what, "")
+
+    @classmethod
+    def poll(cls, context):
+        try:
+            return context.scene.fskr.rig is not None
+        except Exception:
+            return False
+
+    def execute(self, context):
+        s = context.scene.fskr
+        rig = s.rig
+        if self.what in ('SAVE', 'SAVE_SEL'):
+            n = defaults_save(s, rig, self.what == 'SAVE_SEL')
+            if not n:
+                self.report({'WARNING'}, _tr("저장할 손잡이가 없습니다"))
+                return {'CANCELLED'}
+            self.report({'INFO'}, _tr("손잡이 %d개의 기본값 저장") % n)
+        elif self.what == 'CLEAR':
+            defaults_clear(s, rig)
+            self.report({'INFO'}, _tr("기본값을 지웠습니다"))
+        else:
+            n = defaults_apply_all(s, rig)
+            self.report({'INFO'}, _tr("손잡이 %d개를 기본값으로") % n)
+        try:
+            for a in context.screen.areas:
+                a.tag_redraw()
+        except Exception:
+            pass
+        return {'FINISHED'}
+
+
+def draw_defaults(layout, s):
+    """컨트롤러 탭: 기본값 저장 · 되돌리기."""
+    rig = s.rig
+    if rig is None:
+        return
+    box = layout.box()
+    col = box.column(align=True)
+    n = len(defaults_get(rig))
+    col.label(text=_tr("손잡이 기본값 (Alt+G · Alt+R 이 돌아갈 자리)"),
+              icon='FILE_TICK')
+    r = col.row(align=True)
+    r.scale_y = 1.2
+    r.operator("fskr.handle_default", text=_tr("지금 값을 기본값으로 저장"),
+               icon='FILE_TICK').what = 'SAVE'
+    r = col.row(align=True)
+    r.operator("fskr.handle_default", text=_tr("고른 손잡이만 저장"),
+               icon='RESTRICT_SELECT_OFF').what = 'SAVE_SEL'
+    r.operator("fskr.handle_default", text=_tr("기본값으로 되돌리기"),
+               icon='LOOP_BACK').what = 'APPLY'
+    r = col.row(align=True)
+    sub = r.row()
+    sub.active = False
+    sub.label(text=(_tr("저장된 손잡이: %d개") % n) if n
+              else _tr("저장된 기본값 없음 (Alt+G · Alt+R = 0 으로)"))
+    if n:
+        r.operator("fskr.handle_default", text="", icon='TRASH').what = 'CLEAR'
+
+
+_EN.update({
+    "손잡이 기본값": "Handle defaults",
+    "손잡이 기본값 (Alt+G · Alt+R 이 돌아갈 자리)":
+        "Handle defaults (where Alt+G / Alt+R return to)",
+    "지금 값을 기본값으로 저장": "Save current values as defaults",
+    "고른 손잡이만 저장": "Save selected only",
+    "기본값으로 되돌리기": "Reset to defaults",
+    "저장된 손잡이: %d개": "Saved handles: %d",
+    "저장된 기본값 없음 (Alt+G · Alt+R = 0 으로)":
+        "No saved defaults (Alt+G / Alt+R go to 0)",
+    "저장할 손잡이가 없습니다": "No handles to save",
+    "손잡이 %d개의 기본값 저장": "Saved defaults for %d handles",
+    "기본값을 지웠습니다": "Defaults cleared",
+    "손잡이 %d개를 기본값으로": "%d handles reset to defaults",
+})
+_JA.update({
+    "손잡이 기본값": "ハンドルの既定値",
+    "손잡이 기본값 (Alt+G · Alt+R 이 돌아갈 자리)":
+        "ハンドルの既定値（Alt+G · Alt+R で戻る位置）",
+    "지금 값을 기본값으로 저장": "今の値を既定値として保存",
+    "고른 손잡이만 저장": "選択したものだけ保存",
+    "기본값으로 되돌리기": "既定値に戻す",
+    "저장된 손잡이: %d개": "保存済みのハンドル: %d",
+    "저장된 기본값 없음 (Alt+G · Alt+R = 0 으로)":
+        "保存された既定値なし（Alt+G · Alt+R = 0 へ）",
+    "저장할 손잡이가 없습니다": "保存するハンドルがありません",
+    "손잡이 %d개의 기본값 저장": "ハンドル %d 個の既定値を保存",
+    "기본값을 지웠습니다": "既定値を削除しました",
+    "손잡이 %d개를 기본값으로": "ハンドル %d 個を既定値に",
+})
+_ZH.update({
+    "손잡이 기본값": "手柄默认值",
+    "손잡이 기본값 (Alt+G · Alt+R 이 돌아갈 자리)":
+        "手柄默认值（Alt+G · Alt+R 返回的位置）",
+    "지금 값을 기본값으로 저장": "把当前值保存为默认值",
+    "고른 손잡이만 저장": "只保存选中的",
+    "기본값으로 되돌리기": "恢复默认值",
+    "저장된 손잡이: %d개": "已保存的手柄: %d",
+    "저장된 기본값 없음 (Alt+G · Alt+R = 0 으로)":
+        "没有保存的默认值（Alt+G · Alt+R = 回到 0）",
+    "저장할 손잡이가 없습니다": "没有可保存的手柄",
+    "손잡이 %d개의 기본값 저장": "已保存 %d 个手柄的默认值",
+    "기본값을 지웠습니다": "已清除默认值",
+    "손잡이 %d개를 기본값으로": "%d 个手柄已恢复默认值",
+})
+
+
 def _lrot_zero(s, rig, el):
     """속눈썹 회전을 0° 로. '양쪽' 손잡이면 왼쪽 · 오른쪽을 둘 다 0° 로
     (끌 때처럼 평균만 0 으로 옮기면 좌우 차이가 남는다)."""
@@ -1615,17 +1856,12 @@ class FSKR_OT_handle_clear(bpy.types.Operator):
                         els.append(el)      # 가운데가 0 인 2D 손잡이
             if not els:
                 return {'PASS_THROUGH'}
+            # 저장한 기본값이 있으면 그리로, 없으면 0 으로 (눈 감기 = 열림,
+            # 속눈썹 회전 = 0°)
+            d9 = defaults_get(rig)
+            all9 = elements(s, rig)
             for el in els:
-                if el["kind"] == "blink":       # 눈 감기 → 열림
-                    commit(s, rig, el, (0.0, 0.0))
-                elif el["kind"] == "lrot":      # 속눈썹 회전 → 0° (레일 가운데)
-                    _lrot_zero(s, rig, el)
-                elif self.what == 'ROT':
-                    rot_commit(s, rig, el, 0.0)
-                    if el.get("tilt"):      # '양쪽': 기울이기도 같이 0
-                        rot_commit(s, rig, tilt_el(el), 0.0)
-                else:
-                    commit(s, rig, el, (0.0, 0.0))
+                default_apply(s, rig, el, self.what, d9, all9)
             try:
                 context.area.tag_redraw()
             except Exception:
@@ -2543,7 +2779,7 @@ def register():
     except Exception as e:
         print("FSKR guide overlay register:", e)
     for cls in (FSKR_OT_mouth_grab, FSKR_OT_handle_key, FSKR_OT_handle_rotate,
-                FSKR_OT_handle_clear,
+                FSKR_OT_handle_clear, FSKR_OT_handle_default,
                 FSKR_GT_mouth_handle, FSKR_GT_handle_arrow,
                 FSKR_GT_handle_arc, FSKR_GGT_mouth):
         try:
