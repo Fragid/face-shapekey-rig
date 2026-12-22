@@ -24,7 +24,7 @@ from mathutils import Vector
 from . import eye as EY
 from .core import TGL, _EN, _JA, _ZH, _ensure_root, _redraw_ui, _to_object_mode, _tr
 
-VER = 3             # 3: 회전 레일을 없앰 (R · 둥근 화살표로 돌림), 둥근 테두리
+VER = 4             # 4: 테두리를 없애고 연결선으로, 이동 범위를 넓힘 (3: R · 둥근 화살표)
 SIDES = ("B", "L", "R")
 COLOR = {"L": (0.35, 0.68, 1.00), "B": (1.00, 0.86, 0.10),
          "R": (1.00, 0.36, 0.36)}
@@ -235,8 +235,21 @@ def geometry(s, st):
         z_min = gf.head_local.z + 1.6 * u + 0.5 * u + 1.6 * u
     z = max(bz, z_min) if z_min is not None else bz
     half = max(half or 0.0, 3.2 * u)    # 고리 셋이 겹치지 않게
+    rm = 3.0 * u
+    try:                                # 이동 범위: 손잡이가 간 만큼 눈썹도 가게
+        ks = []                         # (캔버스 UV 1 = 실제 길이 얼마인지 잰다)
+        for sd in ("L", "R"):
+            c = EY.brow_center(s, st, sd)
+            a = EY.canvas_uv_point(rig, ob, c[0], c[1] - 0.04)
+            b = EY.canvas_uv_point(rig, ob, c[0], c[1] + 0.04)
+            if a is not None and b is not None:
+                ks.append((b - a).length / 0.08)
+        if ks:
+            rm = min(max(EY.BROW_R * sum(ks) / len(ks), 2.0 * u), 12.0 * u)
+    except Exception as e:
+        print("FSKR brow range:", e)
     return {"u": u, "half": half,
-            "rm": 1.2 * u,              # 이동 범위 (한쪽)
+            "rm": rm,                   # 이동 범위 (한쪽) = 눈썹이 BROW_R 만큼 간 거리
             "pos": [cx, y, z]}
 
 
@@ -319,11 +332,9 @@ def build(context, s, st):
     rw = 2 * half + 4 * u               # 네모: 고리 둘을 감쌈 (시선과 같은 비율)
     for sd in SIDES:
         mb = pbs[mname(st, sd)]
-        if sd == "B":       # 양 끝이 둥근 테두리 (고리와 같은 중심의 반원)
-            _bone_setup(rig, mb, EY._capsule_widget(coll, rw, 3.2 * u),
-                        (1.0, 1.0, 1.0))
-        else:
-            _bone_setup(rig, mb, w_ring, (2 * u, 2 * u, 1.0))
+        # 셋 다 고리. 가운데(양쪽)와 좌우는 연결선으로 이어 보인다 (mouth_gz
+        # .brow_links): 범위를 가두는 것처럼 보이던 테두리는 없앰
+        _bone_setup(rig, mb, w_ring, (2 * u, 2 * u, 1.0))
         _limit(mb, (-g["rm"], g["rm"]), (-g["rm"], g["rm"]))
         if hasattr(mb, "custom_shape_wire_width"):
             mb.custom_shape_wire_width = 2.0
@@ -509,6 +520,11 @@ def draw(lay, s, st):
         g.scale_y = 0.8
         g.label(text=_tr("얼굴 앞, 눈썹 자리에 생깁니다 (시선 컨트롤러와 같은 모양)"))
         g.label(text=_tr("머티리얼을 한 번 다시 만들어 잠깐 멈춥니다"))
+    if exists(rig, st) and stale(rig, st):
+        w = col.row()
+        w.alert = True
+        w.label(text=_tr("바뀐 내용이 있습니다: 갱신을 한 번 눌러 주세요"),
+                icon='ERROR')
     if has and not ready and exists(rig, st):
         w = col.row()
         w.alert = True
@@ -532,9 +548,9 @@ def draw(lay, s, st):
         g = col.column(align=True)
         g.active = False
         g.scale_y = 0.8
-        g.label(text=_tr("컨트롤러: 테두리(노랑) = 양쪽, 고리 = 한쪽 (파랑 왼쪽 · 빨강 오른쪽)"))
+        g.label(text=_tr("컨트롤러: 가운데(노랑) = 양쪽, 좌우 고리 = 한쪽 (파랑 왼쪽 · 빨강 오른쪽)"))
         g.label(text=_tr("끌기 · G = 이동,  R 또는 고리 위의 둥근 화살표 = 회전"))
-        g.label(text=_tr("테두리 위의 큰 둥근 화살표 = 두 눈썹을 한 덩어리로 기울이기"))
+        g.label(text=_tr("가운데 위의 큰 둥근 화살표 = 두 눈썹을 한 덩어리로 기울이기"))
     col.separator(factor=0.5)
     col.label(text=_tr("눈썹 파츠 (자식은 부모를 따라감)"))
     fl = col.grid_flow(columns=2, even_columns=True, align=True)
@@ -575,15 +591,15 @@ _T = (
     ("화면 오른쪽 눈썹만 더", "Screen-right eyebrow only (added)", "画面右の眉だけ追加"),
     ("양쪽", "Both", "両方"),
     ("한 덩어리로 기울이기", "Tilt as one", "まとめて傾ける"),
-    ("테두리 위의 큰 둥근 화살표 = 두 눈썹을 한 덩어리로 기울이기",
+    ("가운데 위의 큰 둥근 화살표 = 두 눈썹을 한 덩어리로 기울이기",
      "Big curved arrow above the outline = tilt both eyebrows as one",
      "枠の上の大きい曲がった矢印 = 両眉をまとめて傾ける"),
     ("얼굴 앞, 눈썹 자리에 생깁니다 (시선 컨트롤러와 같은 모양)",
      "Appears in front of the face at the eyebrows (same look as the gaze controller)",
      "顔の前、眉の位置に作られます（視線コントローラーと同じ形）"),
-    ("컨트롤러: 테두리(노랑) = 양쪽, 고리 = 한쪽 (파랑 왼쪽 · 빨강 오른쪽)",
-     "Controller: outline (yellow) = both, rings = one side (blue left · red right)",
-     "コントローラー: 枠(黄) = 両方、輪 = 片方（青 左 · 赤 右）"),
+    ("컨트롤러: 가운데(노랑) = 양쪽, 좌우 고리 = 한쪽 (파랑 왼쪽 · 빨강 오른쪽)",
+     "Controller: centre (yellow) = both, side rings = one side (blue left · red right)",
+     "コントローラー: 中央(黄) = 両方、左右の輪 = 片方（青 左 · 赤 右）"),
     ("끌기 · G = 이동,  R 또는 고리 위의 둥근 화살표 = 회전",
      "Drag · G = move,  R or the curved arrow above a ring = rotate",
      "ドラッグ · G = 移動、R または輪の上の曲がった矢印 = 回転"),

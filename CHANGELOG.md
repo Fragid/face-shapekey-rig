@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.330
+
+- Eyebrow controller: removed the capsule outline (it read as a movement boundary). The centre (both) ring is now tied to the left/right rings with arrow lines drawn in the viewport; they follow while dragging.
+- Eyebrow travel widened from 0.06 to 0.15 canvas UV; the handle range is measured from the canvas so the handle and the eyebrow move the same distance. Stored values and keyframes are unchanged.
+- Eyebrow box shows a notice when the controller needs a refresh (controller version 4).
+
 ## v1.0.329
 
 ### Fixed

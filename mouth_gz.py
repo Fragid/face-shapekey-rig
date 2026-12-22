@@ -2249,6 +2249,64 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
 # 고른 손잡이의 안내선 (끌지 않아도): 기준 높이 선 · 속눈썹 회전의 피벗
 # ------------------------------------------------------------------
 
+def brow_links(s, rig):
+    """눈썹 컨트롤러의 연결선: 가운데(양쪽) 손잡이에서 왼쪽 · 오른쪽 고리로 가는
+    화살표. 끄는 중인 자리도 따라간다. → [(점들, 색, 굵기)]"""
+    out = []
+    try:
+        from . import brow as BR
+        for st in s.eyes:
+            m = BR._meta(rig, st)
+            if not m or int(m.get("v", 0)) != BR.VER:
+                continue
+            u = float(m["g"]["u"])
+            bb = rig.pose.bones.get(BR.mname(st, "B"))
+            if bb is None or (rig.matrix_world @ bb.matrix).to_scale().x < 1e-5:
+                continue                # (컨트롤러 숨김)
+            els = {sd: grab_element(s, rig, BR.mname(st, sd))
+                   for sd in BR.SIDES}
+            if any(e is None for e in els.values()):
+                continue
+            pos = {}
+            for sd, e in els.items():
+                ov = _OVERRIDE.get(e["h"])
+                pos[sd] = handle_matrix(
+                    rig, e, ov if ov is not None else uv_now(rig, e)
+                ).translation.copy()
+            ovb = _OVERRIDE.get(els["B"]["h"])
+            if ovb is not None:         # 가운데를 끄는 중: 좌우도 같은 만큼 따라감
+                d = pos["B"] - handle_matrix(
+                    rig, els["B"], uv_now(rig, els["B"])).translation
+                pos["L"] += d
+                pos["R"] += d
+            pts = []
+            for sd in ("L", "R"):
+                v = pos[sd] - pos["B"]
+                ln = v.length
+                if ln < 3.2 * u:
+                    continue            # 너무 가까우면 선을 그리지 않음
+                dr = v / ln
+                a = pos["B"] + dr * (1.35 * u)
+                b = pos[sd] - dr * (1.45 * u)
+                pts += [a, b]
+                nrm = Vector((0.0, 1.0, 0.0)).cross(dr)   # 화살촉 (얼굴 평면 안)
+                try:
+                    F3 = frame_matrix(rig, els["B"]).to_3x3()
+                    nrm = (F3 @ Vector((0.0, 0.0, 1.0))).cross(dr)
+                except Exception:
+                    pass
+                if nrm.length > 1e-9:
+                    nrm.normalize()
+                    h0 = b - dr * (0.55 * u)
+                    pts += [b, h0 + nrm * (0.28 * u), b, h0 - nrm * (0.28 * u)]
+            if pts:
+                out.append((pts, (0.0, 0.0, 0.0, 0.55), 4.0))
+                out.append((pts, (1.0, 0.86, 0.10, 1.0), 1.8))
+    except Exception as e:
+        print("FSKR brow links:", e)
+    return out
+
+
 def _guide_draw():
     """기준 높이 손잡이를 골라 두면 그 높이가, 속눈썹 회전 손잡이를 골라 두면
     그쪽 피벗이 얼굴 위에 보인다. 블렌더 이동 화살표로 옮길 때도 따라온다.
@@ -2262,7 +2320,7 @@ def _guide_draw():
         if rig is None or getattr(s, "arrange", False):
             return
         hid = set(_HID.get(rig.name) or ())
-        ls = []
+        ls = brow_links(s, rig)         # 눈썹: 가운데 → 좌우 연결선 (항상)
         for pb in rig.pose.bones:
             n = pb.name
             if not n.startswith("FP_eyp_") or not _sel_get(pb):
