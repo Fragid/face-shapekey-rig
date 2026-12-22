@@ -4273,8 +4273,103 @@ def parent_cell_migrate(s):
     return n
 
 
+# ----- 값이 바뀔 때 셰이더가 다시 컴파일되지 않게 (Blender 5) -----
+#
+# Blender 5 는 셰이더 노드 트리를 GPU 코드로 바꾸기 전에 '상수 접기'를 한다:
+# 입력이 전부 상수인 노드는 미리 계산하고, 곱하기 · 나누기는 한쪽이 상수 0 이면
+# 통째로 0 으로 잘라 낸다 (shader_nodes_inline.cc). 드라이버가 값을 넣는 Value
+# 노드도 그 순간에는 '상수'로 보이기 때문에, 값이 0 ↔ 0 아님으로 바뀌면 (회전을
+# 주거나, 좌우 값이 달라지거나, 파츠를 켜고 끄거나) 만들어지는 셰이더 코드가
+# 달라져서 그때마다 다시 컴파일됐다. 컴파일하는 동안 EEVEE 는 기본 머티리얼을
+# 대신 그려서 얼굴이 하얗게 보였다.
+#
+# 해결: 실행할 때만 알 수 있는 0 (Backfacing - Backfacing) 을 만들어 모든 Value
+# 노드의 출력에 더해 준다. 값은 그대로지만 더 이상 상수가 아니라서 접히지 않고,
+# 값이 무엇이든 셰이더 코드가 같다 → 다시 컴파일하지 않는다.
+
+LIVE_ZERO = "FSKR_live_zero"
+
+
+def defold_tree(nt):
+    """셰이더 노드 트리의 Value 노드들을 '상수 접기'에서 뺀다. → 손본 노드 수."""
+    if nt is None or getattr(nt, "bl_idname", "") != 'ShaderNodeTree':
+        return 0
+    nodes, links = nt.nodes, nt.links
+    vals = [n for n in nodes if n.type == 'VALUE' and n.outputs[0].is_linked
+            and not n.get("fskr_live")]
+    combs = []
+    ad = nt.animation_data
+    if ad is not None:
+        for fc in ad.drivers:           # 드라이버가 걸린 Combine XYZ 입력
+            dp = fc.data_path
+            if not dp.startswith('nodes["') or ".inputs[" not in dp:
+                continue
+            n = nodes.get(dp[7:dp.index('"]')])
+            if n is not None and n.type == 'COMBXYZ' and n not in combs:
+                combs.append(n)
+    combs = [n for n in combs if not any(i.is_linked for i in n.inputs)]
+    if not vals and not combs:
+        return 0
+    z = nodes.get(LIVE_ZERO)
+    if z is None:
+        g = nodes.new('ShaderNodeNewGeometry')
+        g.name = g.label = "FSKR_live_geo"
+        g.location = (-3000, -3000)
+        z = nodes.new('ShaderNodeMath')
+        z.operation = 'SUBTRACT'
+        z.name = z.label = LIVE_ZERO
+        z.location = (-2800, -3000)
+        links.new(g.outputs["Backfacing"], z.inputs[0])
+        links.new(g.outputs["Backfacing"], z.inputs[1])
+    n9 = 0
+    for n in vals:
+        tg = [lk.to_socket for lk in n.outputs[0].links]
+        a = nodes.new('ShaderNodeMath')
+        a.operation = 'ADD'
+        a.label = "live"
+        a.hide = True
+        a.location = (n.location[0] + 40, n.location[1] - 40)
+        links.new(n.outputs[0], a.inputs[0])
+        links.new(z.outputs[0], a.inputs[1])
+        for t in tg:
+            links.new(a.outputs[0], t)
+        n["fskr_live"] = 1
+        n9 += 1
+    for n in combs:                     # 안 쓰는 입력 하나에 '실행할 때의 0'
+        free = [i for k, i in enumerate(n.inputs)
+                if not i.is_linked and abs(float(i.default_value)) < 1e-12
+                and ('inputs[%d]' % k) not in "".join(
+                    fc.data_path for fc in ad.drivers
+                    if fc.data_path.startswith('nodes["%s"]' % n.name))]
+        if free:
+            links.new(z.outputs[0], free[0])
+            n9 += 1
+    return n9
+
+
+def defold_all():
+    """애드온이 만든 셰이더 노드 트리 전부 (머티리얼 · 노드 그룹). → 손본 노드 수."""
+    n = 0
+    try:
+        for m in bpy.data.materials:
+            if m.node_tree is not None and m.name.startswith("FSKR"):
+                n += defold_tree(m.node_tree)
+        for g in bpy.data.node_groups:
+            if g.name.startswith("FSKR"):
+                n += defold_tree(g)
+    except Exception as e:
+        print("FSKR defold:", e)
+    return n
+
+
 def eye_build(s, st):
     """눈 머티리얼을 현재 레이어 설정대로 다시 만든다. 오류 문자열 반환."""
+    err = _eye_build(s, st)
+    defold_all()
+    return err
+
+
+def _eye_build(s, st):
     try:
         sync_prop_names(s)
     except Exception as e:

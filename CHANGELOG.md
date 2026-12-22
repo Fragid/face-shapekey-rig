@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.329
+
+### Fixed
+- The face turned white (EEVEE's default material while a shader compiles) whenever a controlled value left or returned to zero. Blender 5 constant-folds shader node trees before code generation and short-circuits multiplications by a constant 0 (`shader_nodes_inline.cc`); driven Value nodes look like constants at that point, so the generated shader changed with the values and was recompiled. Every Value node output in the addon's materials and node groups now has a runtime zero (`Backfacing - Backfacing`) added, so it is no longer foldable and the shader code is the same for any value. Applied to existing files when the addon loads.
+
 ## v1.0.328
 
 ### Added

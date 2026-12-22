@@ -1125,6 +1125,16 @@ def _drive(sock, rig, expr, pname):
 
 
 def group_build(s, it):
+    ng = _group_build(s, it)
+    try:        # 값이 바뀔 때 셰이더가 다시 컴파일되지 않게 (eye.defold_tree)
+        from . import eye as EY
+        EY.defold_tree(ng)
+    except Exception as e:
+        print("FSKR mouth group defold:", e)
+    return ng
+
+
+def _group_build(s, it):
     """출력:
       Ofs    보여 줄 칸의 UV 오프셋
       TopC   보여 줄 그림의 원래 중심 (칸 안)

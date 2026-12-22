@@ -9639,6 +9639,11 @@ def _fskr_refresh_drivers():
                 _fskr_apply_locks(s9.rig, bool(s9.arrange))
     except Exception:
         pass
+    try:        # 값이 바뀔 때마다 셰이더가 다시 컴파일되던 것 (Blender 5 상수 접기)
+        from . import eye as _EY8
+        _EY8.defold_all()
+    except Exception as e:
+        print("FSKR defold:", e)
     try:        # 예전에 만든 시선 컨트롤러: 네모 테두리 → 둥근 테두리 (한 번)
         from . import eye as _EY9
         for sc9 in bpy.data.scenes:
