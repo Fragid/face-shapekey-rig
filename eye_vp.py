@@ -31,7 +31,7 @@ BOT = 0.070         # 레일 아래 끝 ~ 틀 아랫변 ('닫힘'·이름 자리
 _GRID_COLOR = (0.62, 0.80, 1.00)
 _SEL_COLOR = (1.00, 0.86, 0.10)
 _SEL_WIRE = 2.5
-VER = 2
+VER = 3             # 3: 손잡이 이름에서 _L/_R 끝을 뺌 (X 미러에 걸림)
 GRID_WMAX = 0.36    # 감정표현 격자의 최대 폭
 GAPX = 0.03         # 깜빡임 칸과 감정표현 격자 사이
 RW = 0.11           # 감정표현 오른쪽 열의 슬라이더 길이
@@ -55,7 +55,9 @@ def _lbl(st):
 
 
 def hname(st, side):
-    return _base(st) + "_" + (side or "b")
+    # 이름이 '_L' / '_R'로 끝나면 아마추어의 X 미러 편집이 왼쪽 손잡이를
+    # 오른쪽 손잡이의 거울 자리로 옮겨 버린다. 그래서 h + 쪽 글자로 끝냄.
+    return _base(st) + "_h" + (side or "b")
 
 
 def _own(name, base):
@@ -117,12 +119,11 @@ def emo_geo(s, wm=0.0):
     wm = 입 패널 폭: 그보다 좁으면 오른쪽 변을 입 패널에 맞춤."""
     from . import emote as EM
     est = EM.host(s)
-    ls = EM.layers(est) if est is not None else {}
-    if not ls:
+    gd = EM.grid(est) if est is not None else None
+    if not gd:
         return None
-    L0 = ls[sorted(ls)[0]]
-    cols, rows = max(1, int(L0.cols)), max(1, int(L0.rows))
-    img = bpy.data.images.get(L0.image)
+    cols, rows = gd["cols"], gd["rows"]
+    img = bpy.data.images.get(gd["image"])
     asp = 1.0
     try:
         if img is not None and img.size[0] and img.size[1]:
@@ -146,7 +147,8 @@ def emo_geo(s, wm=0.0):
         xr = x1 - RW - 0.025
     return {"wm": wm, "est": est.uid, "cols": cols, "rows": rows, "cw": round(cw, 5),
             "ch": round(ch, 5), "xg0": round(xg0, 5), "xr": round(xr, 5),
-            "cells": sorted(ls), "img": L0.image, "x1": round(x1, 5)}
+            "cells": list(gd["cells"]), "img": gd["image"],
+            "x1": round(x1, 5)}
 
 
 def _frame_widget(coll, uid, g):
@@ -279,6 +281,11 @@ def build(context, s, st):
     g = emo_geo(s, _mouth_w(s, st))   # 감정표현을 등록했을 때만 오른쪽 칸
     est = EM.stack(s, g["est"]) if g else None
     els = EM.layers(est) if est is not None else {}
+    mir0 = bool(getattr(rig.data, 'use_mirror_x', False))
+    try:
+        rig.data.use_mirror_x = False       # 본 자리가 거울로 옮겨지지 않게
+    except Exception:
+        pass
     bpy.ops.object.mode_set(mode='EDIT')
     eb = rig.data.edit_bones
 
@@ -307,6 +314,10 @@ def build(context, s, st):
         new(base + "_ems", fname, g["xr"], EMO_Y["sz"])
         new(base + "_emp", fname, g["xr"] + RW / 2.0, EMO_Y["ps"])
     bpy.ops.object.mode_set(mode='OBJECT')
+    try:
+        rig.data.use_mirror_x = mir0
+    except Exception:
+        pass
 
     coll = _widget_coll(context)
     pbs = rig.pose.bones
@@ -391,15 +402,9 @@ def build(context, s, st):
             if hasattr(mb, "custom_shape_wire_width"):
                 mb.custom_shape_wire_width = 3.0
             set_vcol(mb, _ON_COLOR)
-            L9 = els.get(cell)
-            if L9 is not None:
-                vv = {"v": (rig, '["%s"]' % EM.p_vis(est, L9))}
-                ex9 = "v>0.5"
-                if tv is not None:
-                    vv["t"] = tv["t"]
-                    ex9 = "(v>0.5) and (t<%s)" % (TGL / 2)
-                _drv(rig, 'pose.bones["%s"].scale' % mb.name, ex9, vv)
+            mb.scale = (0.0, 0.0, 0.0)      # 파츠가 생기면 드라이버가 켬
             rig.data.bones[mb.name].hide_select = True
+        _markers(rig, st, est, g["cells"])
     if keep is not None:
         fb.location = keep[1]
         fb.scale = keep[2]
@@ -569,6 +574,47 @@ def _sync_one(scene, s, rig, st, from_frame):
         print("FSKR emote vp sync:", e)
 
 
+def _markers(rig, st, est, cells):
+    """격자의 '켜짐' 점: 파츠가 만들어진 칸은 그 파츠의 보이기 값에 연결."""
+    from .atlas_vp import _drv
+    from . import emote as EM
+    base = _base(st)
+    els = EM.layers(est)
+    tgl = "FP_toggle" in rig.data.bones
+    ad = rig.animation_data
+    have = {fc.data_path for fc in ad.drivers} if ad is not None else set()
+    for cell in cells:
+        nm = "%s_m%d" % (base, cell)
+        L9 = els.get(cell)
+        if L9 is None or nm not in rig.pose.bones:
+            continue
+        path = 'pose.bones["%s"].scale' % nm
+        if path in have:
+            continue
+        vv = {"v": (rig, '["%s"]' % EM.p_vis(est, L9))}
+        ex9 = "v>0.5"
+        if tgl:
+            vv["t"] = (rig, 'pose.bones["FP_toggle"].location[0]')
+            ex9 = "(v>0.5) and (t<%s)" % (TGL / 2)
+        _drv(rig, path, ex9, vv)
+
+
+def markers_bind(s):
+    """새로 만들어진 감정표현 파츠를 격자의 '켜짐' 점에 연결."""
+    from . import emote as EM
+    rig = s.rig
+    if rig is None:
+        return
+    for st in s.eyes:
+        m = _meta(rig, st)
+        g = (m or {}).get("emo")
+        if not g:
+            continue
+        est = EM.stack(s, g["est"])
+        if est is not None:
+            _markers(rig, st, est, g["cells"])
+
+
 def _sync_emote(s, rig, st, m, from_frame):
     """감정표현 칸: 고르기 · 표시 · 크기 · 위치."""
     from . import emote as EM
@@ -576,8 +622,8 @@ def _sync_emote(s, rig, st, m, from_frame):
     if not g:
         return
     est = EM.stack(s, g["est"])
-    ls = EM.layers(est) if est is not None else {}
-    if not ls:
+    ls = set(g["cells"]) if est is not None else set()
+    if not ls or not EM.grid(est):
         return
     base = _base(st)
     pbs = rig.pose.bones
@@ -610,9 +656,10 @@ def _sync_emote(s, rig, st, m, from_frame):
             put(hc, pk)
             hcell = pk
     last["ec"], last["ep"] = hcell, pk
-    L = ls.get(pk)
-    if L is None:
+    L = pk                  # 칸 번호 (파츠는 처음 켤 때 만들어짐)
+    if L not in ls:
         return
+    made = L in EM.layers(est)
     # 표시 (끔/켬)
     ht = pbs.get(base + "_emt")
     if ht is not None:
@@ -641,7 +688,7 @@ def _sync_emote(s, rig, st, m, from_frame):
         elif prev[1] != raw:
             EM.set_size(rig, est, L, max(0.01, raw * EM.SIZE_MAX), key)
             cur = round(EM.size(rig, est, L), 5)
-        last["es"] = ((pk, cur), raw)
+        last["es"] = ((pk, cur), raw) if made else None   # 없으면 되돌림
     # 위치
     hp = pbs.get(base + "_emp")
     if hp is not None:
@@ -660,7 +707,7 @@ def _sync_emote(s, rig, st, m, from_frame):
             EM.set_pos(rig, est, L, raw[0] * EM.POS_R, raw[1] * EM.POS_R, key)
             px, py = EM.pos(rig, est, L)
             cur = (round(px, 5), round(py, 5))
-        last["epo"] = ((pk, cur), raw)
+        last["epo"] = ((pk, cur), raw) if made else None
 
 
 def _sync(scene, from_frame=False):
@@ -720,10 +767,10 @@ def gz_elements(s, rig):
     for st in s.eyes:
         if not exists(rig, st) or not BK.ready(s, st):
             continue
-        for sd, _x, _nm in ORDER:
+        for sd, x0, _nm in ORDER:
             hn = hname(st, sd)
             if hn in rig.pose.bones:
-                out.append({"uid": st.uid, "kind": "blink", "h": hn,
+                out.append({"uid": st.uid, "kind": "blink", "h": hn, "x0": x0,
                             "f": _base(st) + "_frame", "side": sd, "vh": H,
                             "pm": 1.0, "slots": {}, "props": {}, "prop": "",
                             "snap": 0.0, "target": st.target})

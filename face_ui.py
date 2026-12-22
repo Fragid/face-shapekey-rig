@@ -253,6 +253,12 @@ def _sheet_tick():
                     AT._thumbs_build(_sheet_duck(st, sh))
                 except Exception as e:
                     print("FSKR sheet thumbs:", e)
+                try:    # 감정표현 시트면: 칸 나눔이 바뀐 대로 다시 등록
+                    if st.get("fx"):
+                        from . import emote as EM
+                        EM.auto_sync(bpy.context, s, st, sh)
+                except Exception as e:
+                    print("FSKR emote auto:", e)
         _redraw_ui(bpy.context)
     except Exception:
         pass
@@ -1142,6 +1148,12 @@ class FSKR_OT_sheet_slice(bpy.types.Operator):
         if sh is None:
             return {'CANCELLED'}
         AT._thumbs_build(_sheet_duck(st, sh))
+        try:
+            if st.get("fx"):
+                from . import emote as EM
+                EM.auto_sync(context, context.scene.fskr, st, sh)
+        except Exception as e:
+            print("FSKR emote auto:", e)
         _redraw_ui(context)
         return {'FINISHED'}
 

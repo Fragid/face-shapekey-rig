@@ -151,8 +151,8 @@ def uv_now(rig, el):
 def uv_local(el, uv):
     if el["kind"] == "grid":
         return uv[0], uv[1]
-    if el["kind"] == "blink":
-        return 0.0, -uv[0] * el["vh"]
+    if el["kind"] == "blink":          # x0 = 그 손잡이의 레일 (왼쪽·양쪽·오른쪽)
+        return el.get("x0", 0.0), -uv[0] * el["vh"]
     if el["kind"] in ("tw", "open"):
         if el.get("ax", 1) == 0:
             return uv[0] * el["vh"], 0.0

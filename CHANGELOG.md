@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.306
+
+### Fixed
+- Blink panel: grabbing the left/right handle drew the drag ring (and placed the click gizmo) on the centre rail. The ring now sits on the handle's own rail.
+- Blink handle bones were named `…_L` / `…_R`, so an armature with X-mirror editing moved the left handle bone to the mirror position of the right one. Handles are now named `…_hL` / `…_hb` / `…_hR` and X-mirror is switched off while the panel is built.
+- Emote registration did not follow a grid change made in the Prepare tab (it stayed at the grid it was first registered with). Changing columns/rows now re-registers automatically, and the viewport grid is rebuilt.
+
+### Changed
+- Emote parts are created the first time a cell is switched on instead of one part per cell up front. Registering a 48-cell sheet took about two minutes (3500+ material nodes); it now takes a few seconds and each first switch-on about one second.
+- One emote sheet at a time: registering another sheet replaces the previous one.
+- The emote box in the N panel shows the cells as a grid with previews.
+
 ## v1.0.305
 
 ### Changed
