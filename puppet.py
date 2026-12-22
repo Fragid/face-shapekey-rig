@@ -403,11 +403,141 @@ def gn_upgrade(ng):
     return ng
 
 
+def gn_extend(ng):
+    """캔버스 밖으로 나간 점을 지우지 않고, 캔버스 가장자리에서 평평하게 이어
+    붙인다. (캔버스는 얼굴 앞면만 덮어서 눈썹 위로는 얼마 안 남는다: 핀이나 눈썹
+    컨트롤러로 파츠를 올리면 캔버스 위 끝을 넘은 부분이 통째로 잘려 나갔다)
+      1) 캔버스를 UV 평면에 펼친 것에서 가장 가까운 점(UV)을 찾아 그 자리의
+         얼굴 표면을 쓰고
+      2) 넘어간 만큼(UV 차이)은 파츠 평면 방향으로 그대로 더한다.
+    입력 소켓은 그대로라 기존 모디파이어 값이 유지된다."""
+    if ng is None or ng.get("fskr_ext") == 1:
+        return ng
+    N, Lk = ng.nodes, ng.links
+    sus = [n for n in N if n.bl_idname == 'GeometryNodeSampleUVSurface']
+    gi = next((n for n in N if n.bl_idname == 'NodeGroupInput'), None)
+    oi = next((n for n in N if n.bl_idname == 'GeometryNodeObjectInfo'), None)
+    na = next((n for n in N
+               if n.bl_idname == 'GeometryNodeInputNamedAttribute'), None)
+    sp2 = None
+    for n in N:   # 얼굴 표면 위치를 넣는 마지막 Set Position
+        if n.bl_idname == 'GeometryNodeSetPosition' and \
+                n.inputs["Position"].is_linked and \
+                n.inputs["Position"].links[0].from_node.bl_idname == \
+                'ShaderNodeVectorMath' and \
+                n.inputs["Position"].links[0].from_node.operation == 'ADD':
+            sp2 = n
+    if not sus or None in (gi, oi, na, sp2) or \
+            "Row U" not in gi.outputs or "Row V" not in gi.outputs:
+        return ng
+    ad = sp2.inputs["Position"].links[0].from_node
+    uv_sock = None
+    for su in sus:
+        if su.inputs["Sample UV"].is_linked:
+            uv_sock = su.inputs["Sample UV"].links[0].from_socket
+    if uv_sock is None:
+        return ng
+    x0, y0 = oi.location.x, oi.location.y + 450
+
+    def nd(tp, dx, dy, **kw):
+        n = N.new(tp)
+        n.location = (x0 + dx, y0 + dy)
+        for k9, v9 in kw.items():
+            setattr(n, k9, v9)
+        return n
+
+    def vmath(op, a, b, dx, dy):
+        n = nd('ShaderNodeVectorMath', dx, dy, operation=op)
+        for i9, v9 in enumerate((a, b)):
+            if v9 is None:
+                continue
+            if hasattr(v9, "is_output"):
+                Lk.new(v9, n.inputs[i9])
+            else:
+                n.inputs[i9].default_value = v9
+        return n
+
+    def fmath(op, a, b, dx, dy):
+        n = nd('ShaderNodeMath', dx, dy, operation=op)
+        for i9, v9 in enumerate((a, b)):
+            if hasattr(v9, "is_output"):
+                Lk.new(v9, n.inputs[i9])
+            else:
+                n.inputs[i9].default_value = v9
+        return n.outputs[0]
+    # 1) UV 평면에 펼친 캔버스에서 가장 가까운 점
+    flat = nd('GeometryNodeSetPosition', 200, 0)
+    Lk.new(oi.outputs["Geometry"], flat.inputs["Geometry"])
+    Lk.new(na.outputs["Attribute"], flat.inputs["Position"])
+    px = nd('GeometryNodeProximity', 400, 0, target_element='FACES')
+    geo_in = next(i for i in px.inputs if i.type == 'GEOMETRY')
+    vec_in = next(i for i in px.inputs if i.type == 'VECTOR')
+    Lk.new(flat.outputs["Geometry"], geo_in)
+    Lk.new(uv_sock, vec_in)
+    near = px.outputs["Position"]
+    # 가장자리에 정확히 걸리면 표면을 못 찾을 수 있어, 밖의 점은 아주 조금 안쪽으로
+    t = fmath('MULTIPLY', fmath('GREATER_THAN', px.outputs["Distance"], 1e-6,
+                                550, -150), 0.002, 700, -150)
+    tocen = vmath('SUBTRACT', (0.5, 0.5, 0.0), near, 550, 0)
+    pull = nd('ShaderNodeVectorMath', 700, 0, operation='SCALE')
+    Lk.new(tocen.outputs[0], pull.inputs[0])
+    Lk.new(t, pull.inputs["Scale"])
+    uv2 = vmath('ADD', near, pull.outputs[0], 850, 0)
+    for su in sus:
+        for lk in list(su.inputs["Sample UV"].links):
+            Lk.remove(lk)
+        Lk.new(uv2.outputs[0], su.inputs["Sample UV"])
+    # 2) 넘어간 만큼을 파츠 평면 방향으로: (x, y) = B⁻¹ · (du, dv)
+    dif = vmath('SUBTRACT', uv_sock, uv2.outputs[0], 1000, 0)
+    sd = nd('ShaderNodeSeparateXYZ', 1150, 0)
+    Lk.new(dif.outputs[0], sd.inputs[0])
+    su9 = nd('ShaderNodeSeparateXYZ', 1150, -150)
+    Lk.new(gi.outputs["Row U"], su9.inputs[0])
+    sv9 = nd('ShaderNodeSeparateXYZ', 1150, -300)
+    Lk.new(gi.outputs["Row V"], sv9.inputs[0])
+    b11, b12 = su9.outputs[0], su9.outputs[1]
+    b21, b22 = sv9.outputs[0], sv9.outputs[1]
+    du, dv = sd.outputs[0], sd.outputs[1]
+    det = fmath('SUBTRACT', fmath('MULTIPLY', b11, b22, 1300, -150),
+                fmath('MULTIPLY', b12, b21, 1300, -300), 1450, -200)
+    ex = fmath('DIVIDE', fmath('SUBTRACT',
+                               fmath('MULTIPLY', b22, du, 1300, 100),
+                               fmath('MULTIPLY', b12, dv, 1300, 0),
+                               1450, 50), det, 1600, 50)
+    ey = fmath('DIVIDE', fmath('SUBTRACT',
+                               fmath('MULTIPLY', b11, dv, 1300, 300),
+                               fmath('MULTIPLY', b21, du, 1300, 200),
+                               1450, 250), det, 1600, 250)
+    ext = nd('ShaderNodeCombineXYZ', 1750, 150)
+    Lk.new(ex, ext.inputs[0])
+    Lk.new(ey, ext.inputs[1])
+    fin = vmath('ADD', ad.outputs[0], ext.outputs[0], 1900, 150)
+    for lk in list(sp2.inputs["Position"].links):
+        Lk.remove(lk)
+    Lk.new(fin.outputs[0], sp2.inputs["Position"])
+    ng["fskr_ext"] = 1
+    return ng
+
+
+def gn_extend_all():
+    """(파일을 열 때) 이미 있는 '얼굴에 붙이기' 노드 그룹에도 적용. → 고친 수"""
+    n = 0
+    for ng in bpy.data.node_groups:
+        try:
+            if ng.name.split(".")[0] == GN_STICK2 and \
+                    ng.get("fskr_ext") != 1:
+                gn_extend(ng)
+                n += int(ng.get("fskr_ext") == 1)
+        except Exception as e:
+            print("FSKR stick extend:", ng.name, e)
+    return n
+
+
 def _gn_stick2():
     """평면 좌표 → 캔버스 UV → 얼굴 표면 (+ 보이기). 대칭은 오브젝트로."""
     ng = bpy.data.node_groups.get(GN_STICK2)
     if ng is not None and ng.get("fskr_v") == 1:
-        return gn_upgrade(ng)
+        return gn_extend(gn_upgrade(ng))
     if ng is None:
         ng = bpy.data.node_groups.new(GN_STICK2, 'GeometryNodeTree')
     ng.nodes.clear()
@@ -481,7 +611,7 @@ def _gn_stick2():
     Lk.new(sp2.outputs[0], sw.inputs["True"])
     Lk.new(sw.outputs[0], go.inputs[0])
     ng["fskr_v"] = 1
-    return gn_upgrade(ng)
+    return gn_extend(gn_upgrade(ng))
 
 
 def _gn_mirror():
@@ -2363,6 +2493,10 @@ def brow_link_all(context, s):
                 apply_shapes(arm9)
         except Exception as e:
             print("FSKR pin colours:", e)
+    try:        # 캔버스 밖으로 나간 부분이 잘리지 않게 (노드 그룹 한 번 고침)
+        gn_extend_all()
+    except Exception as e:
+        print("FSKR stick extend:", e)
     try:        # 메시 눈썹이면 눈썹 컨트롤러를 눈썹 위로 (핀을 가리지 않게)
         brow_ctl_refit(context, s)
     except Exception as e:

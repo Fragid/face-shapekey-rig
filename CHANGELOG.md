@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.347
+
+- Mesh parts were cut off when moved past the edge of the face canvas (points with no canvas surface under them were deleted). The stick node group now finds the nearest canvas point in UV space and extends flat from there, so the part continues past the edge. Geometry inside the canvas is unchanged; existing node groups are upgraded on load.
+
 ## v1.0.346
 
 - Controller hotkeys (Alt+G, Alt+R, I, R, G) stopped working once a pin had been touched: the pin armature stayed the active object and the hotkeys were passed to Blender. Clicking a controller ring now makes the rig active again and clears pin selection; with a pin armature active but no pin selected the hotkeys go to the controllers.
