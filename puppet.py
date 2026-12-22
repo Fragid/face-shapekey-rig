@@ -2023,10 +2023,10 @@ def _join_tick():
             arms = [a for a in pose_arms(s) if _in_layer(c2, a)]
             if act is not rig and act not in arms:
                 return None             # 다른 아마추어를 만지는 중
-            if rig.mode != 'POSE':
-                return None             # 핀만 따로 여는 중 ('뼈 움직이기' 이전 방식)
-            miss = [a for a in arms if a.mode != 'POSE'
-                    and not _join_failed(a.name)]
+            # 리그로 들어왔으면 핀 아마추어를, 핀 아마추어로 들어왔으면 리그를
+            # (그리고 다른 핀 아마추어를) 같은 포즈 모드에 넣는다
+            miss = [a for a in arms + [rig] if _in_layer(c2, a)
+                    and a.mode != 'POSE' and not _join_failed(a.name)]
             if not miss:
                 return None
             done = pose_together(c2, s, active=act)
@@ -2053,9 +2053,17 @@ def join_check(s):
     넣어 달라고 예약한다. 모드 알림이 안 오는 경우의 보험."""
     try:
         rig = s.rig
-        if rig is None or rig.mode != 'POSE':
+        if rig is None:
             return
-        for a in pose_arms(s):          # 예전 색(테마 · 남색)인 핀이 남아 있으면
+        arms9 = pose_arms(s)
+        act9 = bpy.context.view_layer.objects.active
+        if rig.mode != 'POSE':
+            # 핀 아마추어만 포즈 모드로 들어온 경우: 리그도 같이 넣는다
+            if getattr(s, "pins_in_pose", True) and act9 in arms9 and \
+                    act9.mode == 'POSE' and not _join_failed(rig.name):
+                join_request()
+            return
+        for a in arms9:                 # 예전 색(테마 · 남색)인 핀이 남아 있으면
             if any(_pin_kind(pb.bone) and pb.color.palette != 'CUSTOM'
                    for pb in a.pose.bones):
                 brow_link_request()     # (거기서 색도 같이 고침)

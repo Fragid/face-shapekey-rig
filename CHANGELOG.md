@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.345
+
+- Entering Pose Mode from a pin armature now also brings the character rig (and other pin armatures) into the same pose mode, so the viewport controllers are active either way.
+
 ## v1.0.344
 
 - The panel no longer follows the emote plane when it becomes the active object (the part lists then showed only the emote layers, as if face parts had vanished).
