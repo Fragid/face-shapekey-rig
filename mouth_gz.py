@@ -1466,6 +1466,57 @@ class FSKR_OT_handle_rotate(bpy.types.Operator):
         return {'RUNNING_MODAL'}
 
 
+class FSKR_OT_handle_clear(bpy.types.Operator):
+    bl_idname = "fskr.handle_clear"
+    bl_label = "손잡이 처음으로"
+    bl_description = ("고른 컨트롤러 손잡이의 회전(Alt+R) 또는 위치(Alt+G)를 0으로 "
+                      "되돌립니다 (손잡이가 아니면 보통의 Alt+R / Alt+G)")
+    bl_options = {'REGISTER', 'UNDO'}
+    what: bpy.props.EnumProperty(items=(('ROT', "회전", ""), ('LOC', "위치", "")),
+                                 options={'HIDDEN', 'SKIP_SAVE'})
+
+    @classmethod
+    def poll(cls, context):
+        try:
+            return context.scene.fskr.rig is not None
+        except Exception:
+            return False
+
+    def invoke(self, context, event):
+        try:
+            s = context.scene.fskr
+            rig = s.rig
+            if context.mode != 'POSE' or getattr(s, "arrange", False):
+                return {'PASS_THROUGH'}
+            els = []
+            for pb in rig.pose.bones:
+                if _sel_get(pb) and pb.name.startswith(
+                        ("FP_spr_", "FP_eye_", "FP_eyp_", "FP_brw_")):
+                    el = grab_element(s, rig, pb.name)
+                    if el is None:
+                        continue
+                    if self.what == 'ROT' and el.get("rot"):
+                        els.append(el)
+                    elif self.what == 'LOC' and el["kind"] in (
+                            "bpos", "gaze", "eps", "pos", "pad"):
+                        els.append(el)      # 가운데가 0 인 2D 손잡이
+            if not els:
+                return {'PASS_THROUGH'}
+            for el in els:
+                if self.what == 'ROT':
+                    rot_commit(s, rig, el, 0.0)
+                else:
+                    commit(s, rig, el, (0.0, 0.0))
+            try:
+                context.area.tag_redraw()
+            except Exception:
+                pass
+            return {'FINISHED'}
+        except Exception as e:
+            print("FSKR handle clear:", e)
+            return {'PASS_THROUGH'}
+
+
 def key_element(s, rig, el):
     """손잡이가 가리키는 값에 지금 프레임 키를 넣는다. → 넣었는지."""
     if el["kind"] == "bbase":
@@ -2221,6 +2272,32 @@ def _guide_draw():
 
 _GUIDE = [None]
 _REG = []
+_KM = []            # (키맵, 항목): 손잡이를 고르고 Alt+R = 회전 0, Alt+G = 위치 0
+
+
+def _keymap_add():
+    """(오퍼레이터를 등록한 뒤에 만들어야 'what' 값을 넣을 수 있다)"""
+    try:
+        kc = bpy.context.window_manager.keyconfigs.addon
+        if not kc:
+            return
+        km = kc.keymaps.new(name='Pose', space_type='EMPTY')
+        for k9, w9 in (('R', 'ROT'), ('G', 'LOC')):
+            kmi = km.keymap_items.new("fskr.handle_clear", k9, 'PRESS',
+                                      alt=True)
+            _KM.append((km, kmi))
+            kmi.properties.what = w9
+    except Exception as e:
+        print("FSKR handle clear keymap:", e)
+
+
+def _keymap_remove():
+    while _KM:
+        km, kmi = _KM.pop()
+        try:
+            km.keymap_items.remove(kmi)
+        except Exception:
+            pass
 
 
 def register():
@@ -2231,6 +2308,7 @@ def register():
     except Exception as e:
         print("FSKR guide overlay register:", e)
     for cls in (FSKR_OT_mouth_grab, FSKR_OT_handle_key, FSKR_OT_handle_rotate,
+                FSKR_OT_handle_clear,
                 FSKR_GT_mouth_handle, FSKR_GT_handle_arrow,
                 FSKR_GT_handle_arc, FSKR_GGT_mouth):
         try:
@@ -2238,9 +2316,11 @@ def register():
             _REG.append(cls)
         except Exception as e:
             print("FSKR mouth gizmo register:", e)
+    _keymap_add()
 
 
 def unregister():
+    _keymap_remove()
     try:
         if _GUIDE[0] is not None:
             bpy.types.SpaceView3D.draw_handler_remove(_GUIDE[0], 'WINDOW')

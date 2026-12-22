@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.327
+
+### Fixed
+- Rotating an eyebrow (or eyelash) by a large angle showed a second copy elsewhere on the face: the rotated lookup crossed the face centre and sampled the mirrored copy. Lookups that cross to the other side are now blanked.
+
+### Added
+- Alt+R resets the rotation of selected eyebrow handles; Alt+G resets the position of selected 2D handles (eyebrows, gaze, mouth position, mouth pad, emote position).
+
 ## v1.0.326
 
 ### Changed

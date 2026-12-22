@@ -4432,7 +4432,7 @@ def brow_ready(s, st):
     m = bpy.data.materials.get(_MAT_PREFIX + st.uid)
     nd = m.node_tree.nodes.get("BRW_c_L") if m is not None and \
         m.node_tree is not None else None
-    return nd is not None and nd.get("fskr_brw_v", 0) >= 2
+    return nd is not None and nd.get("fskr_brw_v", 0) >= 3
 
 
 # ----- 속눈썹 회전 (왼쪽 · 오른쪽 눈 따로, 찍은 피벗 기준) -----
@@ -4879,9 +4879,19 @@ def _eye_mat(s, st, over=False, plate=False):
                            math('MULTIPLY', dx, s9, x9 + 180, y9 - 150),
                            x9 + 210, y9 - 120)
                 cb9 = node('ShaderNodeCombineXYZ', x9 + 270, y9 - 60)
-                link(math('ADD', math('DIVIDE', sx9, asp9, x9 + 240, y9 - 60),
-                          pu, x9 + 255, y9 - 60), cb9.inputs[0])
-                link(math('ADD', sy9, pv, x9 + 240, y9 - 120), cb9.inputs[1])
+                nu9 = math('ADD', math('DIVIDE', sx9, asp9, x9 + 240, y9 - 60),
+                           pu, x9 + 255, y9 - 60)
+                link(nu9, cb9.inputs[0])
+                # 찾아볼 자리가 얼굴 가운데를 넘으면 비움 (반대쪽 눈의 복사본이
+                # 엉뚱한 곳에 하나 더 보이지 않게)
+                ms9 = math('ABSOLUTE',
+                           math('SUBTRACT', sel,
+                                math('GREATER_THAN', nu9, 0.5,
+                                     x9 + 270, y9 - 160),
+                                x9 + 290, y9 - 160), 0.0, x9 + 310, y9 - 160)
+                link(math('ADD', math('ADD', sy9, pv, x9 + 240, y9 - 120),
+                          math('MULTIPLY', ms9, -10.0, x9 + 330, y9 - 160),
+                          x9 + 350, y9 - 120), cb9.inputs[1])
                 return cb9.outputs[0]
 
         def blk_mv(uv, x9, y9, vc):
@@ -4975,7 +4985,7 @@ def _eye_mat(s, st, over=False, plate=False):
                 nd9 = node('ShaderNodeValue', -2500 - 60 * len(bw),
                            -1700 - 200 * i9)
                 nd9.name = nd9.label = "BRW_%s_%s" % (nm9, sd)
-                nd9["fskr_brw_v"] = 2       # 2: 양쪽 값이 더해짐
+                nd9["fskr_brw_v"] = 3       # 2: 양쪽 값이 더해짐, 3: 반대쪽 비움
                 nd9.outputs[0].default_value = dv9
                 if ex9 is not None:
                     _drv_vars(nd9.outputs[0], None, ex9, prs9)
@@ -5012,9 +5022,19 @@ def _eye_mat(s, st, over=False, plate=False):
                        math('MULTIPLY', dx, s9, x9 + 180, y9 - 150),
                        x9 + 210, y9 - 120)
             cb9 = node('ShaderNodeCombineXYZ', x9 + 270, y9 - 60)
-            link(math('ADD', math('DIVIDE', sx9, basp, x9 + 240, y9 - 60),
-                      pu, x9 + 255, y9 - 60), cb9.inputs[0])
-            link(math('ADD', sy9, pv, x9 + 240, y9 - 120), cb9.inputs[1])
+            nu9 = math('ADD', math('DIVIDE', sx9, basp, x9 + 240, y9 - 60),
+                       pu, x9 + 255, y9 - 60)
+            link(nu9, cb9.inputs[0])
+            # 돌리거나 옮긴 뒤 찾아볼 자리가 얼굴 가운데를 넘어 반대쪽이 되면 그
+            # 자리에는 반대쪽 눈썹(대칭 복사본)이 있어서, 크게 돌렸을 때 엉뚱한
+            # 곳에 눈썹이 하나 더 보였다 → 넘어간 곳은 캔버스 밖을 보게 해서 비움
+            ms9 = math('ABSOLUTE',
+                       math('SUBTRACT', sel,
+                            math('GREATER_THAN', nu9, 0.5, x9 + 270, y9 - 160),
+                            x9 + 290, y9 - 160), 0.0, x9 + 310, y9 - 160)
+            link(math('ADD', math('ADD', sy9, pv, x9 + 240, y9 - 120),
+                      math('MULTIPLY', ms9, -10.0, x9 + 330, y9 - 160),
+                      x9 + 350, y9 - 120), cb9.inputs[1])
             return cb9.outputs[0]
 
     # 숨긴 파츠도 셰이더에 넣고 '보이기' 값(키 가능)으로 끈다
