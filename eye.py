@@ -4382,6 +4382,8 @@ def brow_prop(s, st, side, ax):
         first = (s.eyes[0].uid == st.uid)
     except Exception:
         pass
+    if side == "T":     # 두 눈썹을 한 덩어리로 기울이기 (도, + = 화면에서 반시계)
+        return "Brow_Tilt" + ("" if first else "." + st.uid)
     return "Brow_%s%s" % ("" if side == "B" else side + "_",
                           {"x": "X", "y": "Y", "r": "Rot"}[ax]) + \
         ("" if first else "." + st.uid)
@@ -4432,7 +4434,7 @@ def brow_ready(s, st):
     m = bpy.data.materials.get(_MAT_PREFIX + st.uid)
     nd = m.node_tree.nodes.get("BRW_c_L") if m is not None and \
         m.node_tree is not None else None
-    return nd is not None and nd.get("fskr_brw_v", 0) >= 3
+    return nd is not None and nd.get("fskr_brw_v", 0) >= 4
 
 
 # ----- 속눈썹 회전 (왼쪽 · 오른쪽 눈 따로, 찍은 피벗 기준) -----
@@ -4985,7 +4987,7 @@ def _eye_mat(s, st, over=False, plate=False):
                 nd9 = node('ShaderNodeValue', -2500 - 60 * len(bw),
                            -1700 - 200 * i9)
                 nd9.name = nd9.label = "BRW_%s_%s" % (nm9, sd)
-                nd9["fskr_brw_v"] = 3       # 2: 양쪽 값이 더해짐, 3: 반대쪽 비움
+                nd9["fskr_brw_v"] = 4       # 2: 양쪽 값, 3: 반대쪽 비움, 4: 기울이기
                 nd9.outputs[0].default_value = dv9
                 if ex9 is not None:
                     _drv_vars(nd9.outputs[0], None, ex9, prs9)
@@ -4993,6 +4995,44 @@ def _eye_mat(s, st, over=False, plate=False):
         bdf = {q: math('SUBTRACT', bw[q + bhi], bw[q + blo],
                        -2250, -1700 - 60 * j9)
                for j9, q in enumerate(("c", "s", "x", "y", "u", "p"))}
+        # 한 덩어리로 기울이기: 두 눈썹 사이(얼굴 가운데, 눈썹 높이)를 중심으로
+        # 둘을 같은 방향으로 돌린다. 값 Brow_Tilt (도, + = 화면에서 반시계)
+        tp9 = brow_prop(s, lst, "T", "r")
+        _ensure_float(rig, tp9, 0.0, -180.0, 180.0, soft=(-BROW_MAX, BROW_MAX))
+        tk9 = "%s_T_r" % BROW_L
+        if tk9 not in mob.keys():
+            mob[tk9] = 0.0
+        sgt = 1.0 if bhi == 'R' else -1.0
+        tpv = float(brow_center(s, lst, "L")[1])
+        btl = {}
+        for nm9, fn9, dv9 in (("c", "cos", 1.0), ("s", "sin", 0.0)):
+            nd9 = node('ShaderNodeValue', -2500 - 60 * len(btl), -2150)
+            nd9.name = nd9.label = "BRW_t%s" % nm9
+            nd9.outputs[0].default_value = dv9
+            _drv_vars(nd9.outputs[0], None,
+                      "%s(radians(%r*(v+l)))" % (fn9, sgt),
+                      [("v", rig, '["%s"]' % tp9), ("l", mob, '["%s"]' % tk9)])
+            btl[nm9] = nd9.outputs[0]
+
+        def brw_tilt(uv, x9, y9):
+            """찾아볼 자리를 가운데 중심으로 반대로 돌림 → 두 눈썹이 같이 기욺."""
+            sp9 = node('ShaderNodeSeparateXYZ', x9, y9)
+            link(uv, sp9.inputs[0])
+            dx = math('MULTIPLY', math('SUBTRACT', sp9.outputs[0], 0.5,
+                                       x9 + 30, y9), basp, x9 + 60, y9)
+            dy = math('SUBTRACT', sp9.outputs[1], tpv, x9 + 30, y9 - 40)
+            sx9 = math('ADD', math('MULTIPLY', dx, btl["c"], x9 + 90, y9),
+                       math('MULTIPLY', dy, btl["s"], x9 + 90, y9 - 30),
+                       x9 + 120, y9)
+            sy9 = math('SUBTRACT',
+                       math('MULTIPLY', dy, btl["c"], x9 + 90, y9 - 60),
+                       math('MULTIPLY', dx, btl["s"], x9 + 90, y9 - 90),
+                       x9 + 120, y9 - 60)
+            cb9 = node('ShaderNodeCombineXYZ', x9 + 180, y9)
+            link(math('ADD', math('DIVIDE', sx9, basp, x9 + 150, y9), 0.5,
+                      x9 + 165, y9), cb9.inputs[0])
+            link(math('ADD', sy9, tpv, x9 + 150, y9 - 60), cb9.inputs[1])
+            return cb9.outputs[0]
 
         def brw_xf(uv, x9, y9):
             """찾아볼 자리를 (이동 → 회전)의 반대로 → 그림이 옮겨지고 돌아감."""
@@ -5323,7 +5363,7 @@ def _eye_mat(s, st, over=False, plate=False):
             else:
                 luv = blk_uv(luv, -2150, y + 220)
         if brw_xf is not None and brow_eff(lst, L):
-            luv = brw_xf(luv, -1960, y + 340)
+            luv = brw_xf(brw_tilt(luv, -2200, y + 420), -1960, y + 340)
         srcs = [luv]
         if sym_built(L):  # 대칭: 데칼 가운데 기준 반대쪽에 하나 더 (그림도 반전)
             sm = node('ShaderNodeMapping', -1900, y - 260,

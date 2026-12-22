@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.328
+
+### Added
+- Eyebrow tilt: a large curved arrow above the eyebrow controller outline rotates both eyebrows as one rigid group around the point between them (`Brow_Tilt`). The small arrow on the centre ring stays the mirrored rotation.
+
 ## v1.0.327
 
 ### Fixed

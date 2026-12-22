@@ -29,6 +29,8 @@ SIDES = ("B", "L", "R")
 COLOR = {"L": (0.35, 0.68, 1.00), "B": (1.00, 0.86, 0.10),
          "R": (1.00, 0.36, 0.36)}
 _FRAME_COLOR = (0.62, 0.80, 1.00)
+# 모든 값 (쪽, 축). ("T", "r") = 두 눈썹을 한 덩어리로 기울이기
+ALL = tuple((sd, ax) for sd in SIDES for ax in EY.BROW_AX) + (("T", "r"),)
 _WORDS = ("brow", "눈썹", "眉", "まゆ")
 _LAST = {}
 
@@ -114,12 +116,11 @@ def live_clear(st):
     if ob is None:
         return
     ch = False
-    for sd in SIDES:
-        for ax in EY.BROW_AX:
-            k = _lk(sd, ax)
-            if k in ob.keys() and abs(float(ob[k])) > 0.0:
-                ob[k] = 0.0
-                ch = True
+    for sd, ax in ALL:
+        k = _lk(sd, ax)
+        if k in ob.keys() and abs(float(ob[k])) > 0.0:
+            ob[k] = 0.0
+            ch = True
     if ch:
         ob.update_tag()
 
@@ -396,7 +397,8 @@ def gz_elements(s, rig):
             if hn in rig.pose.bones:    # "rot": R · 둥근 화살표로 돌릴 수 있음
                 out.append({"uid": st.uid, "kind": "bpos", "h": hn, "f": f,
                             "pm": g["rm"], "vh": g["rm"], "side": sd,
-                            "rot": True, "gs": 1.0 * g["u"] / 0.019,
+                            "rot": True, "tilt": sd == "B",
+                            "gs": 1.0 * g["u"] / 0.019,
                             "slots": {}, "props": {}, "prop": "",
                             "snap": 0.0, "target": st.target})
     return out
@@ -445,7 +447,7 @@ class FSKR_OT_brow_setup(bpy.types.Operator):
 class FSKR_OT_brow_key(bpy.types.Operator):
     bl_idname = "fskr.brow_key"
     bl_label = "눈썹 키 넣기"
-    bl_description = "지금 프레임에 눈썹 값 9개(양쪽 · 왼쪽 · 오른쪽의 이동 · 회전)의 키를 넣습니다"
+    bl_description = "지금 프레임에 눈썹 값 전부(양쪽 · 왼쪽 · 오른쪽의 이동 · 회전, 기울이기)의 키를 넣습니다"
     bl_options = {'REGISTER', 'UNDO'}
     uid: bpy.props.StringProperty(options={'SKIP_SAVE'})
 
@@ -455,11 +457,10 @@ class FSKR_OT_brow_key(bpy.types.Operator):
         rig = s.rig
         if st is None or rig is None:
             return {'CANCELLED'}
-        for sd in SIDES:
-            for ax in EY.BROW_AX:
-                p = prop(s, st, sd, ax)
-                if p in rig.keys():
-                    rig.keyframe_insert('["%s"]' % p)
+        for sd, ax in ALL:
+            p = prop(s, st, sd, ax)
+            if p in rig.keys():
+                rig.keyframe_insert('["%s"]' % p)
         return {'FINISHED'}
 
 
@@ -476,8 +477,7 @@ class FSKR_OT_brow_reset(bpy.types.Operator):
         if st is None or s.rig is None:
             return {'CANCELLED'}
         key = bool(context.scene.tool_settings.use_keyframe_insert_auto)
-        commit(s, st, {(sd, ax): 0.0 for sd in SIDES
-                       for ax in EY.BROW_AX}, key=key)
+        commit(s, st, {k: 0.0 for k in ALL}, key=key)
         sync_one(s, s.rig, st, True)
         _redraw_ui(context)
         return {'FINISHED'}
@@ -523,6 +523,9 @@ def draw(lay, s, st):
             rr.prop(rig, '["%s"]' % prop(s, st, sd, "x"), text=_tr("좌우"))
             rr.prop(rig, '["%s"]' % prop(s, st, sd, "y"), text=_tr("상하"))
             rr.prop(rig, '["%s"]' % prop(s, st, sd, "r"), text=_tr("회전"))
+        if prop(s, st, "T", "r") in rig.keys():
+            col.prop(rig, '["%s"]' % prop(s, st, "T", "r"),
+                     text=_tr("한 덩어리로 기울이기"))
         rr = col.row(align=True)
         rr.operator("fskr.brow_key", icon='KEY_HLT').uid = st.uid
         rr.operator("fskr.brow_reset", text="", icon='LOOP_BACK').uid = st.uid
@@ -531,6 +534,7 @@ def draw(lay, s, st):
         g.scale_y = 0.8
         g.label(text=_tr("컨트롤러: 테두리(노랑) = 양쪽, 고리 = 한쪽 (파랑 왼쪽 · 빨강 오른쪽)"))
         g.label(text=_tr("끌기 · G = 이동,  R 또는 고리 위의 둥근 화살표 = 회전"))
+        g.label(text=_tr("테두리 위의 큰 둥근 화살표 = 두 눈썹을 한 덩어리로 기울이기"))
     col.separator(factor=0.5)
     col.label(text=_tr("눈썹 파츠 (자식은 부모를 따라감)"))
     fl = col.grid_flow(columns=2, even_columns=True, align=True)
@@ -570,6 +574,10 @@ _T = (
     ("화면 왼쪽 눈썹만 더", "Screen-left eyebrow only (added)", "画面左の眉だけ追加"),
     ("화면 오른쪽 눈썹만 더", "Screen-right eyebrow only (added)", "画面右の眉だけ追加"),
     ("양쪽", "Both", "両方"),
+    ("한 덩어리로 기울이기", "Tilt as one", "まとめて傾ける"),
+    ("테두리 위의 큰 둥근 화살표 = 두 눈썹을 한 덩어리로 기울이기",
+     "Big curved arrow above the outline = tilt both eyebrows as one",
+     "枠の上の大きい曲がった矢印 = 両眉をまとめて傾ける"),
     ("얼굴 앞, 눈썹 자리에 생깁니다 (시선 컨트롤러와 같은 모양)",
      "Appears in front of the face at the eyebrows (same look as the gaze controller)",
      "顔の前、眉の位置に作られます（視線コントローラーと同じ形）"),

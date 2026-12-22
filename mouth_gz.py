@@ -1269,7 +1269,14 @@ ROT_LIMIT = 90.0
 def rot_sign(el):
     """화면에서 반시계로 돌릴 때 값이 +인가. 값은 '+ = 바깥 끝이 올라감'이라
     화면 왼쪽 눈썹은 반대 (시계 방향이 +)."""
-    return -1.0 if el.get("side") == "L" else 1.0
+    return -1.0 if el.get("side") == "L" else 1.0    # ('T' 기울이기 = 반시계가 +)
+
+
+def tilt_el(el):
+    """'양쪽' 손잡이의 '한 덩어리로 기울이기'용 요소 (값의 쪽이 'T')."""
+    e2 = dict(el)
+    e2["side"] = "T"
+    return e2
 
 
 def rot_now(s, el):
@@ -1505,6 +1512,8 @@ class FSKR_OT_handle_clear(bpy.types.Operator):
             for el in els:
                 if self.what == 'ROT':
                     rot_commit(s, rig, el, 0.0)
+                    if el.get("tilt"):      # '양쪽': 기울이기도 같이 0
+                        rot_commit(s, rig, tilt_el(el), 0.0)
                 else:
                     commit(s, rig, el, (0.0, 0.0))
             try:
@@ -1564,9 +1573,11 @@ def key_element(s, rig, el):
         try:
             from . import brow as BR
             st9 = BR.stack_of(s, el["uid"])
-            p9 = BR.prop(s, st9, el["side"], "r")
-            if p9 in rig.keys():
-                rig.keyframe_insert('["%s"]' % p9)
+            for sd9 in ((el["side"], "T") if el.get("tilt")
+                        else (el["side"],)):
+                p9 = BR.prop(s, st9, sd9, "r")
+                if p9 in rig.keys():
+                    rig.keyframe_insert('["%s"]' % p9)
         except Exception as e:
             print("FSKR key rotation:", e)
     return ok
@@ -1917,11 +1928,18 @@ class FSKR_GT_handle_arrow(_HandleMixin, bpy.types.Gizmo):
         return M
 
 
-def _arc_tris(hit=False):
-    """고리 위쪽의 둥근 양방향 화살표 (단위 = 고리 반지름 _R). hit = 넓은 판."""
+def _arc_tris(hit=False, big=False):
+    """고리 위쪽의 둥근 양방향 화살표 (단위 = 고리 반지름 _R). hit = 넓은 판.
+    big = 테두리 위에 놓이는 큰 화살표 (한 덩어리로 기울이기)."""
     from math import radians
-    r0, r1 = (_R * 1.30, _R * 1.95) if hit else (_R * 1.48, _R * 1.66)
-    a0, a1 = (radians(40), radians(140)) if hit else (radians(58), radians(122))
+    if big:
+        r0, r1 = (_R * 2.15, _R * 3.0) if hit else (_R * 2.48, _R * 2.70)
+        a0, a1 = (radians(52), radians(128)) if hit else \
+            (radians(60), radians(120))
+    else:
+        r0, r1 = (_R * 1.30, _R * 1.95) if hit else (_R * 1.48, _R * 1.66)
+        a0, a1 = (radians(40), radians(140)) if hit else \
+            (radians(58), radians(122))
     n = 14
     out = []
     for i in range(n):
@@ -1934,7 +1952,7 @@ def _arc_tris(hit=False):
         out += [p0, p1, q1, p0, q1, q0]
     if not hit:                         # 양 끝의 화살촉 (호를 따라 바깥쪽으로)
         rm = (r0 + r1) / 2.0
-        hw, hl = _R * 0.26, radians(15)
+        hw, hl = (_R * 0.34, radians(11)) if big else (_R * 0.26, radians(15))
         for a, sg in ((a0, -1.0), (a1, 1.0)):
             tip = (rm * cos(a + sg * hl), rm * sin(a + sg * hl), 0.0)
             out += [((rm - hw) * cos(a), (rm - hw) * sin(a), 0.0),
@@ -1947,12 +1965,15 @@ class FSKR_GT_handle_arc(bpy.types.Gizmo):
     지금 각도만큼 기울어져 있어서 얼마나 돌았는지도 보인다."""
     bl_idname = "FSKR_GT_handle_arc"
 
-    __slots__ = ("el", "shape_arc", "shape_hit", "drag", "moved", "m0",
-                 "rd", "axis")
+    __slots__ = ("el", "shape_arc", "shape_hit", "shape_big", "shape_bhit",
+                 "big", "drag", "moved", "m0", "rd", "axis")
 
     def setup(self):
         self.shape_arc = self.new_custom_shape('TRIS', _arc_tris())
         self.shape_hit = self.new_custom_shape('TRIS', _arc_tris(True))
+        self.shape_big = self.new_custom_shape('TRIS', _arc_tris(big=True))
+        self.shape_bhit = self.new_custom_shape('TRIS', _arc_tris(True, True))
+        self.big = False            # True = 테두리 위의 큰 화살표 (기울이기)
         self.el = None
         self.drag = False
         self.moved = False
@@ -1961,10 +1982,11 @@ class FSKR_GT_handle_arc(bpy.types.Gizmo):
         self.axis = -2
 
     def draw(self, context):
-        self.draw_custom_shape(self.shape_arc)
+        self.draw_custom_shape(self.shape_big if self.big else self.shape_arc)
 
     def draw_select(self, context, select_id):
-        self.draw_custom_shape(self.shape_hit, select_id=select_id)
+        self.draw_custom_shape(self.shape_bhit if self.big
+                               else self.shape_hit, select_id=select_id)
 
     def basis(self, rig, el, uv, deg):
         from math import radians
@@ -2092,15 +2114,17 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
         for el in els:                  # 돌릴 수 있는 손잡이: 둥근 화살표
             if not el.get("rot"):
                 continue
-            gz = self.gizmos.new(FSKR_GT_handle_arc.bl_idname)
-            gz.el = el
-            gz.color = (1.0, 0.82, 0.12)
-            gz.alpha = 0.95
-            gz.color_highlight = (1.0, 1.0, 1.0)
-            gz.alpha_highlight = 1.0
-            gz.use_draw_scale = False
-            gz.use_draw_modal = True
-            gz.scale_basis = 1.0
+            for big9 in ((False, True) if el.get("tilt") else (False,)):
+                gz = self.gizmos.new(FSKR_GT_handle_arc.bl_idname)
+                gz.el = tilt_el(el) if big9 else el
+                gz.big = big9           # 큰 화살표 = 한 덩어리로 기울이기
+                gz.color = (1.0, 0.82, 0.12)
+                gz.alpha = 0.95
+                gz.color_highlight = (1.0, 1.0, 1.0)
+                gz.alpha_highlight = 1.0
+                gz.use_draw_scale = False
+                gz.use_draw_modal = True
+                gz.scale_basis = 1.0
         for ax in (0, 1):               # 고른 손잡이의 이동 화살표 (가로 · 세로)
             gz = self.gizmos.new(FSKR_GT_handle_arrow.bl_idname)
             gz.axis = ax
@@ -2159,6 +2183,8 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
                     continue
                 if gz.drag:
                     continue
+                if gz.big:
+                    el = tilt_el(el)
                 gz.el = el
                 hb = rig.pose.bones[el["h"]]
                 ov = _OVERRIDE.get(el["h"])
