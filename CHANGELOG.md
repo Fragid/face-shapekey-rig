@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.341
+
+- Mesh tab: the thumbnail is now the same interactive cell picker as in the parts tab (icon view popup, previous / next, cell dropdown, key button).
+
 ## v1.0.340
 
 - Mesh tab: shows the selected part's current cell thumbnail and cell number (view only).
