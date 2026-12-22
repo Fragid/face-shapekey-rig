@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.353
+
+- Axis lock while dragging a controller with G: X = horizontal only, Z / Y = vertical only, same key again releases, Shift+axis excludes that axis. A guide line and `[X]` / `[Z]` in the header show the lock.
+
 ## v1.0.352
 
 - Removed "입 주변 캔버스 펴기" (added in 1.0.351): the existing "입 따로 떼기" already covers it. A leftover `FSKR_MouthFlat` modifier / node group from 1.0.351 is removed on load.

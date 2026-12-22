@@ -767,6 +767,26 @@ def overlays_hidden(context, s):
         return False
 
 
+_AXIS = {}          # G 로 끄는 중 축을 고정했을 때 그리는 선 {"pts", "col"}
+
+
+def axis_guide(rig, el, p0, lock):
+    """축 고정 선: 끌기 시작 자리를 지나는 가로(X, 빨강) 또는 세로(Z, 파랑) 선."""
+    _AXIS.clear()
+    if not lock:
+        return
+    try:
+        M = frame_matrix(rig, el)
+        ln = 6.0 * float(el.get("pm") or el.get("vh") or 0.05)
+        d = Vector((ln, 0.0, 0.0)) if lock == 'X' else Vector((0.0, ln, 0.0))
+        c = Vector((p0[0], p0[1], 0.0))
+        _AXIS["pts"] = [M @ (c - d), M @ (c + d)]
+        _AXIS["col"] = (1.0, 0.28, 0.33, 0.9) if lock == 'X' \
+            else (0.30, 0.55, 1.0, 0.9)
+    except Exception as e:
+        print("FSKR axis guide:", e)
+
+
 def _other_active(context, rig):
     """활성 오브젝트가 리그가 아닌 다른 아마추어(메시 파츠의 핀)이고 거기에 고른
     뼈가 있는가 → 그때는 단축키를 블렌더 기본 동작에 넘긴다.
@@ -1742,6 +1762,7 @@ class FSKR_OT_mouth_grab(bpy.types.Operator):
 
     def _end(self, context):
         _OVERRIDE.pop(self.el["h"], None)
+        _AXIS.clear()
         if getattr(self, "_dh", None) is not None:
             try:
                 bpy.types.SpaceView3D.draw_handler_remove(self._dh, 'WINDOW')
@@ -1782,6 +1803,9 @@ class FSKR_OT_mouth_grab(bpy.types.Operator):
                 return {'PASS_THROUGH'}
             self.off = (x - p[0], y - p[1])
             self._fine = {}
+            self.p0 = (x, y)            # 끌기 시작 자리 (축 고정의 기준)
+            self.lock = None            # 'X' = 가로로만, 'Z' = 세로로만
+            _AXIS.clear()
             _OVERRIDE[el["h"]] = self.uv
             self._dh = bpy.types.SpaceView3D.draw_handler_add(
                 _draw_ring, (rig.name, el, None), 'WINDOW', 'POST_VIEW')
@@ -1807,22 +1831,40 @@ class FSKR_OT_mouth_grab(bpy.types.Operator):
             # INBETWEEN_MOUSEMOVE(프레임 사이에 끼어 오는 이동)는 건너뜀: 그것까지
             # 다 처리하면 한 프레임에 여러 번 다시 계산해서 G로 끌 때만 끊겼다
             # (고리를 끄는 쪽은 원래 프레임당 한 번만 옴)
-            if event.type in {'MOUSEMOVE', 'LEFT_CTRL', 'RIGHT_CTRL',
-                              'LEFT_SHIFT', 'RIGHT_SHIFT'}:
+            # 축 고정 (블렌더의 G → X / Z 와 같게). X = 가로로만, Z(또는 Y) =
+            # 세로로만, 같은 키를 다시 누르면 풀림. Shift+축 = 그 축만 빼고.
+            axis_key = event.type in {'X', 'Y', 'Z'} and event.value == 'PRESS'
+            if axis_key:
+                want = 'X' if event.type == 'X' else 'Z'
+                if event.shift:
+                    want = 'Z' if want == 'X' else 'X'
+                ax2 = axes_of(self.el)
+                if ax2[0] and ax2[1]:   # (한 방향으로만 가는 손잡이는 해당 없음)
+                    self.lock = None if self.lock == want else want
+                axis_guide(rig, self.el, self.p0, self.lock)
+            if axis_key or event.type in {'MOUSEMOVE', 'LEFT_CTRL',
+                                          'RIGHT_CTRL', 'LEFT_SHIFT',
+                                          'RIGHT_SHIFT'}:
                 o, d = self._ray(context, event)
                 p = local_from_ray(rig, self.el, o, d)
                 if p is not None:
                     # Shift = 미세 조정 (마우스의 1/10만 움직임)
-                    q = fine_point(self._fine, p, bool(event.shift))
-                    self.uv = uv_clamp(fine_el(self.el, event.shift),
-                                       q[0] + self.off[0],
-                                       q[1] + self.off[1], event.ctrl)
+                    fn9 = bool(event.shift) and not axis_key
+                    q = fine_point(self._fine, p, fn9)
+                    x9, y9 = q[0] + self.off[0], q[1] + self.off[1]
+                    if self.lock == 'X':
+                        y9 = self.p0[1]
+                    elif self.lock == 'Z':
+                        x9 = self.p0[0]
+                    self.uv = uv_clamp(fine_el(self.el, fn9), x9, y9,
+                                       event.ctrl)
                     _OVERRIDE[self.el["h"]] = self.uv
                     live(s, rig, self.el, self.uv)
                     ws = values(self.el, self.uv)
-                    context.area.header_text_set("  ".join(
-                        "%s %.2f" % (k, v) for k, v in ws.items()
-                        if abs(v) > 0.004) or "0")
+                    context.area.header_text_set(
+                        ("[%s]  " % self.lock if self.lock else "") +
+                        ("  ".join("%s %.2f" % (k, v) for k, v in ws.items()
+                                   if abs(v) > 0.004) or "0"))
                     context.area.tag_redraw()
         except Exception as e:
             print("FSKR mouth grab modal:", e)
@@ -2420,6 +2462,8 @@ def _guide_draw():
             pass
         hid = set(_HID.get(rig.name) or ())
         ls = brow_links(s, rig)         # 눈썹: 가운데 → 좌우 연결선 (항상)
+        if _AXIS.get("pts"):            # G 로 끄는 중의 축 고정 선
+            ls.append((_AXIS["pts"], _AXIS["col"], 2.0))
         for pb in rig.pose.bones:
             n = pb.name
             if not n.startswith("FP_eyp_") or not _sel_get(pb):
