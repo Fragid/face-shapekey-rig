@@ -214,6 +214,19 @@ def run():
           and abs(fine[0] - 0.04) < 1e-6 and len(GZ.pos_cross(s, rig)) == 2,
           "%s %s %s" % (near, far, fine))
 
+    # 패널 ON/OFF 스위치: 끄면 고리 · 칸 · 덧그린 선도 숨길 조건이 됨
+    tg = rig.pose.bones.get("FP_toggle")
+    if tg is not None:
+        from face_shapekey_rig.core import TGL
+        t0 = tg.location[0]
+        tg.location[0] = 0.0
+        on9 = GZ.panel_off(rig)
+        tg.location[0] = TGL
+        off9 = GZ.panel_off(rig)
+        tg.location[0] = t0
+        check("panel switch off hides the drawn overlays too",
+              on9 is False and off9 is True, "%s %s" % (on9, off9))
+
     # 상태 입 (Shift + 클릭): 닫힘일 때만 대신 나옴
     if len(ok_cells) >= 2:
         GZ.grid_pick(s, rig, gr, ok_cells[0])

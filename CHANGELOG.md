@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.379
+
+- Panel ON/OFF switch: when it is off, the handle rings and arrows, the
+  extra-mouth grid cells, rest-mouth marks and thumbnail, the position pad
+  crosshair, key/lock marks, notes and brow link lines are hidden as well
+  (only the controller bones were hidden before).
+- tests/check.py: check for the switch.
+
 ## v1.0.378
 
 - Mouth position pad: small crosshair at the origin (cyan while editing the rest mouth) and snapping to the origin within 7% of the pad's half width (Shift disables it).

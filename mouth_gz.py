@@ -801,6 +801,18 @@ def overlays_hidden(context, s):
         return False
 
 
+def panel_off(rig):
+    """패널 아래 ON/OFF 스위치가 꺼짐 쪽인가. 꺼지면 컨트롤러 뼈는 드라이버로
+    사라지는데, 고리 · 칸(기즈모)과 덧그린 선 · 글 · 썸네일은 따로 그려서
+    남았었다: 그리는 쪽에서 이걸 보고 같이 숨긴다."""
+    try:
+        from .core import TGL
+        tg = rig.pose.bones.get("FP_toggle")
+        return tg is not None and tg.location[0] > TGL / 2
+    except Exception:
+        return False
+
+
 def _lock_note_clear():
     try:
         for w in bpy.context.window_manager.windows:
@@ -2660,7 +2672,7 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
                 return False
             if not getattr(s, "mouth_gizmo", True):
                 return False
-            if overlays_hidden(context, s):
+            if overlays_hidden(context, s) or panel_off(rig):
                 return False
             if rig not in context.objects_in_mode_unique_data and \
                     context.active_object is not rig:
@@ -3139,7 +3151,7 @@ def _note_draw():
         rig = s.rig
         if rig is None or getattr(s, "arrange", False) or \
                 not getattr(s, "mouth_gizmo", True) or \
-                overlays_hidden(ctx, s):
+                overlays_hidden(ctx, s) or panel_off(rig):
             return
         notes = [(w9, a9, b9, c9, False)
                  for w9, a9, b9, c9 in lock_notes(s, rig)]
@@ -3314,6 +3326,8 @@ def _guide_draw():
             _PP.join_check(s)
         except Exception:
             pass
+        if panel_off(rig):              # 패널을 꺼 두면 덧그린 것도 같이
+            return
         hid = set(_HID.get(rig.name) or ())
         ls = brow_links(s, rig)         # 눈썹: 가운데 → 좌우 연결선 (항상)
         if _AXIS.get("pts"):            # G 로 끄는 중의 축 고정 선
@@ -3647,7 +3661,7 @@ class FSKR_GGT_mouth_cells(bpy.types.GizmoGroup):
                 return False
             if not getattr(s, "mouth_gizmo", True):
                 return False
-            if overlays_hidden(context, s):
+            if overlays_hidden(context, s) or panel_off(rig):
                 return False
             if rig not in context.objects_in_mode_unique_data and \
                     context.active_object is not rig:
