@@ -2152,6 +2152,7 @@ def _scrub_sync(scene):
     _SCRUB["pending"] = False
     try:
         from . import core as CO
+        CO.mirror_fix(scene.fskr.rig)
         CO.mirror_sync(scene.fskr.rig)
     except Exception:
         pass

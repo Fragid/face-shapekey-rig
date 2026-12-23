@@ -264,6 +264,7 @@ def run():
         except Exception:
             n_err += 1
             traceback.print_exc()
+    tick(sc)                            # (멈춘 뒤 한 번 도는 정리)
     handlers(sc)
     C.view_layer.update()
     check("split: controllers rebuild without errors", n_err == 0)
