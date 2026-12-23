@@ -1742,8 +1742,6 @@ def tw_locked(rig, it, k):
     idx = MO.ex_now(rig, it)
     if k not in (0, 1, 8) or idx < 0:
         return False
-    if MO.ex_tw(it, idx)[5] < 0.5:
-        return False        # '말할 때 세로로 뻐끔'이 꺼진 입: 열림이 크기를 안 바꿈
     return MO.open_now(rig, it) < OPEN_FULL
 
 

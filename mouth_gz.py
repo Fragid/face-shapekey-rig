@@ -1279,11 +1279,101 @@ def base_line(s, rig, el, uv):
     return EY.canvas_v_line(bpy.context, st9, v, 0.04, 0.96)
 
 
+def anchor_line(s, rig, el):
+    """지금 고른 추가 입이 줄어들 때 제자리에 남는 선 ('고정' = 위 · 가운데 ·
+    아래)을 얼굴 위에 그릴 월드 선분들. 추가 입을 안 골랐으면 []."""
+    from . import atlas as AT
+    from . import eye as EY
+    from . import mouth as MO
+    it = AT._find(s, el["uid"])
+    if it is None:
+        return []
+    idx = MO.ex_now(rig, it)
+    if idx < 0:
+        return []
+    tw = MO.ex_tw(it, idx)
+    sx = max(5.0, tw[0]) / 100.0
+    sy = sx if tw[4] >= 0.5 else max(5.0, tw[1]) / 100.0
+    cols = max(1, int(it.cols))
+    bx = MO.measure_cell(it, int(idx) // cols, int(idx) % cols)
+    cx, cy, w, h = (bx if bx is not None else (0.5, 0.5, 1.0, 1.0))
+    anc = (cy + h / 2, cy, cy - h / 2)[int(round(tw[7])) % 3]
+    # 파츠 공간: 그림의 칸 좌표 c 는 (놓일 중심) + (c - 0.5)·크기 에 그려진다
+    qy = 0.5 + tw[3] / 100.0 + (anc - 0.5) * sy
+    qc = 0.5 + tw[2] / 100.0 + (cx - 0.5) * sx
+    hw = max(0.05, w) * sx * 0.62
+    ml = EY.mouth_layers(s, it)
+    if not ml:
+        return []
+    st9, L9 = ml[0]
+    W = EY.layer_world_aff(s, st9, L9)
+    ctx = bpy.context
+    ob = None
+    try:        # 입을 따로 떼어 놓았으면 그 판 위에
+        from . import mouth_plate as MP
+        if MP.is_on(it):
+            ob = MP.plate_ob(it)
+    except Exception:
+        ob = None
+    if ob is None:
+        ob = bpy.data.objects.get(st9.target)
+    if ob is None:
+        return []
+    oe = ob.evaluated_get(ctx.evaluated_depsgraph_get())
+    pts = []
+    n = 10
+    for i in range(n + 1):
+        u, v = EY.aff_apply(W, qc - hw + 2 * hw * i / n, qy)
+        p = EY._uv_to_world(oe, st9.uv_map, (float(u), float(v)))
+        if p is not None:
+            pts.append(p)
+    out = []
+    for i in range(len(pts) - 1):
+        out += [pts[i], pts[i + 1]]
+    return out
+
+
+ANCHOR_COL = (1.0, 0.45, 0.85, 1.0)
+
+
+def anchor_marks(s, rig):
+    """'열림' 또는 '고정' 손잡이를 골랐거나 끄는 중이면: 추가 입이 줄어들 때
+    제자리에 남는 선을 얼굴 위에 그린다 (눈 감기의 기준 높이 선과 같은 뜻)."""
+    out = []
+    try:
+        done = set()
+        for el in elements(s, rig):
+            if not (el["kind"] == "open" or (
+                    el["kind"] == "tw" and int(el["d"].get("tw", 6)) == 7)):
+                continue
+            if el["uid"] in done:
+                continue
+            pb = rig.pose.bones.get(el["h"])
+            if pb is None or not (_sel_get(pb) or el["h"] in _OVERRIDE):
+                continue
+            pts = anchor_line(s, rig, el)
+            if pts:
+                done.add(el["uid"])
+                out.append((pts, (0.0, 0.0, 0.0, 0.8), 5.5))
+                out.append((pts, ANCHOR_COL, 2.5))
+    except Exception as e:
+        print("FSKR anchor line:", e)
+    return out
+
+
 def extra_lines(rig, el, uv):
-    """손잡이 말고 같이 보여 줄 안내선: 기준 높이 선 · 속눈썹 회전의 피벗."""
+    """손잡이 말고 같이 보여 줄 안내선: 기준 높이 선 · 속눈썹 회전의 피벗 ·
+    추가 입의 고정 선."""
     out = []
     try:
         s = bpy.context.scene.fskr
+        if el["kind"] == "open" or (el["kind"] == "tw" and
+                                    int(el["d"].get("tw", 6)) == 7):
+            pts = anchor_line(s, rig, el)
+            if pts:
+                out.append((pts, (0.0, 0.0, 0.0, 0.8), 5.5))
+                out.append((pts, ANCHOR_COL, 2.5))
+            return out
         if el["kind"] == "bbase":
             pts = base_line(s, rig, el, uv)
             if pts:
@@ -3119,6 +3209,7 @@ def _guide_draw():
             if el is None or el["kind"] not in ("bbase", "lrot"):
                 continue
             ls += extra_lines(rig, el, uv_now(rig, el))
+        ls += anchor_marks(s, rig)      # 추가 입의 고정 선
         if not ls:
             return
         import gpu

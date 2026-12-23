@@ -1010,8 +1010,8 @@ def ex_talk(it, idx):
     """추가 입 칸의 '말할 때 세로로 뻐끔' 상수 → (K, D).
     세로 배율 f = 1 - K·(1 - 벌림),  놓일 중심 y += D·(1 - f)."""
     tw = ex_tw(it, idx)
-    if tw[5] < 0.5:
-        return (0.0, 0.0)
+    # 1.0.360: 추가 입은 언제나 '열림'만큼 세로로 벌어진다. (예전에는 입마다
+    # '말할 때 세로로 뻐끔'을 켜야 했다: tw[5]. 그 설정은 없앴고 값은 무시한다.)
     closed = max(0.02, min(1.0, tw[6] / 100.0))
     sy = max(5.0, tw[0] if tw[4] >= 0.5 else tw[1]) / 100.0
     cols = max(1, int(it.cols))
@@ -2754,22 +2754,30 @@ def draw_place(col, s, rig, it):
     r = b.row(align=True)
     r.prop(it, "mex_px", text=_tr("좌우"))
     r.prop(it, "mex_py", text=_tr("상하"))
+    # 크기는 입을 다 벌린 모양을 기준으로 정한다: '열림'이 끝까지가 아니면 잠금
+    # (뷰포트의 크기 · 가로 · 세로 슬라이더와 같은 규칙)
+    szlock = xi >= 0 and open_now(rig, it) < 0.999
     r = b.row(align=True)
+    r.enabled = not szlock
     r.prop(it, "mex_sx", text=_tr("크기") if it.mex_lock else _tr("가로"))
     if not it.mex_lock:
         r.prop(it, "mex_sy", text=_tr("세로"))
     r.prop(it, "mex_lock", text="",
            icon='LINKED' if it.mex_lock else 'UNLINKED')
+    if szlock:
+        w9 = b.row()
+        w9.alert = True
+        w9.label(text=_tr("입 벌림 슬라이더가 '열림'에 가 있어야 합니다"),
+                 icon='LOCKED')
     g = b.column(align=True)
     g.active = False
     g.scale_y = 0.8
     g.label(text=_tr("지금 고른 추가 입 하나에만 먹고, 입마다 따로 저장됩니다"))
     b.separator(factor=0.5)
-    b.prop(it, "mex_talk", text=_tr("말할 때 세로로 뻐끔 (A·I·U·E·O 값만큼)"))
-    if it.mex_talk:
-        r = b.row(align=True)
-        r.prop(it, "mex_closed", text=_tr("다물었을 때 높이"), slider=True)
-        r.prop(it, "mex_anchor", text="")
+    # 추가 입은 '열림' 슬라이더만큼 세로로 벌어진다 (언제나)
+    r = b.row(align=True)
+    r.prop(it, "mex_closed", text=_tr("다물었을 때 높이"), slider=True)
+    r.prop(it, "mex_anchor", text="")
     # ---- 입 전체 (모든 입 공통): 접어 둠 ----
     b = col.box().column(align=True)
     if place_lost(s, it) is not None:

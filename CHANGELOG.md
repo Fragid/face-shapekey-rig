@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.360
+
+- Extra mouths always follow the open slider vertically; the per-mouth "말할 때 세로로 뻐끔" switch is gone (closed height and anchor stay per mouth).
+- Size of an extra mouth is locked in the N panel too unless the open slider is full, with the reason shown.
+- Anchor line: selecting or dragging the open or anchor slider draws the line the mouth folds toward on the face.
+
 ## v1.0.359
 
 - Locked sliders show the reason as text right below them in the viewport ("입 벌림 슬라이더가 '열림'에 가 있어야 합니다" / "추가 입을 골라야 움직일 수 있습니다").
