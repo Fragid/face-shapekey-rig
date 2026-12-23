@@ -330,6 +330,40 @@ def prop_ex(it):
     return (a + "_MouthEx") if a else ("fskr_at_%s_mx" % it.uid)
 
 
+def prop_rest(it):
+    """상태 입 (벌림이 '닫힘'일 때 추가 입 대신 보여 줄 칸) 번호: -1 = 없음."""
+    a = AT._apk(it)
+    return (a + "_MouthRest") if a else ("fskr_at_%s_mr" % it.uid)
+
+
+def rest_now(rig, it):
+    try:
+        return int(round(float(PV(rig).get(prop_rest(it), -1))))
+    except Exception:
+        return -1
+
+
+def rest_ensure(rig, it):
+    p = prop_rest(it)
+    h = PV(rig)
+    if p not in h.keys():
+        h[p] = -1
+        try:
+            h.id_properties_ui(p).update(
+                min=-1, max=4096, default=-1,
+                description="%s: rest mouth cell (-1 = none)" % it.name)
+        except Exception:
+            pass
+    return p
+
+
+def rest_showing(rig, it):
+    """지금 화면에 상태 입이 나오고 있는가 (추가 입을 골랐고, 상태 입이 있고,
+    벌림이 '입 열림 시작' 이하)."""
+    return ex_now(rig, it) >= 0 and rest_now(rig, it) >= 0 and \
+        open_now(rig, it) <= float(it.mthr) + 1e-5
+
+
 def prop_bend(it):
     """입꼬리 (-1 내려감 ~ 0 ~ +1 올라감)."""
     a = AT._apk(it)
@@ -626,6 +660,7 @@ def ensure_props(rig, it):
         except Exception:
             pass
     open_ensure(rig, it)
+    rest_ensure(rig, it)
     p = prop_bend(it)
     if p not in PV(rig).keys():
         PV(rig)[p] = 0.0
@@ -1064,7 +1099,7 @@ def ex_place(it, idx):
 
 
 def _sig(s, it):
-    return json.dumps([13, consts(it), keys(it), float(it.mthr),
+    return json.dumps([14, consts(it), keys(it), float(it.mthr),
                        [ex_place(it, i9) + ex_talk(it, i9)
                         for i9 in ex_allowed(it)], prop_bend(it),
                        prop_set(it), [prop(it, k) for k in keys(it)[1:]],
@@ -1080,7 +1115,7 @@ def _topo(s, it, cs=None):
     ks = keys(it)
     same = [[[cs[si][k][lo:hi] == cs[0][k][lo:hi] for _f, lo, hi in _CF]
              for k in ks] for si in range(1, len(cs))]
-    return json.dumps([13, ks, len(cs), prop_set(it), prop_ex(it),
+    return json.dumps([14, ks, len(cs), prop_set(it), prop_ex(it),
                        list(ex_allowed(it)),
                        int(it.cols), int(it.rows),
                        [prop(it, k) for k in ks[1:]],
@@ -1371,11 +1406,23 @@ def _group_build(s, it):
     if rig is not None:
         _drive(exn.outputs[0], rig, "v", prop_ex(it))
     ex_on = math('GREATER_THAN', exn.outputs[0], -0.5)
+    # 상태 입: 추가 입을 고른 채로 벌림이 '입 열림 시작' 이하이면, 세로로 눌린
+    # 입 대신 따로 정해 둔 칸(Rest)을 제 크기로 보여 준다
+    rsn = node("ShaderNodeValue")
+    rsn.name = rsn.label = "Rest"
+    rsn.outputs[0].default_value = -1.0
+    if rig is not None:
+        _drive(rsn.outputs[0], rig, "v", rest_ensure(rig, it))
+    is_rest = math('MULTIPLY', math('MULTIPLY', ex_on, math(
+        'GREATER_THAN', rsn.outputs[0], -0.5)), math(
+            'LESS_THAN', W_open, math('ADD', thr.outputs[0], 1e-5)))
+    ex_idx = math('ADD', exn.outputs[0], math('MULTIPLY', math(
+        'SUBTRACT', rsn.outputs[0], exn.outputs[0]), is_rest))
     ncol, nrow = max(1, int(it.cols)), max(1, int(it.rows))
-    ex_r = math('FLOOR', math('DIVIDE', math('ADD', exn.outputs[0], 0.25),
+    ex_r = math('FLOOR', math('DIVIDE', math('ADD', ex_idx, 0.25),
                               float(ncol)))
-    ex_c = math('SUBTRACT', exn.outputs[0], math('MULTIPLY', ex_r,
-                                                 float(ncol)))
+    ex_c = math('SUBTRACT', ex_idx, math('MULTIPLY', ex_r,
+                                         float(ncol)))
     ex_cmb = node("ShaderNodeCombineXYZ")
     Lk.new(math('DIVIDE', ex_c, float(ncol)), ex_cmb.inputs[0])
     Lk.new(math('DIVIDE', math('MULTIPLY', ex_r, -1.0), float(nrow)),
@@ -1395,7 +1442,7 @@ def _group_build(s, it):
         cr.node.name = "EXC_%d_rt" % i9
         ck = vec((tk9[0], tk9[1], 0.0))
         ck.node.name = "EXC_%d_tk" % i9
-        is9 = math('COMPARE', exn.outputs[0], float(i9))
+        is9 = math('COMPARE', ex_idx, float(i9))
         is9.node.inputs[2].default_value = 0.25
         ex_bc = vmix(ex_bc, cb, is9)
         ex_one = vmix(ex_one, cr, is9)
@@ -1428,7 +1475,8 @@ def _group_build(s, it):
     if best is not None:
         tks = node("ShaderNodeSeparateXYZ")
         Lk.new(ex_tk, tks.inputs[0])
-        omo = math('MAXIMUM', math('SUBTRACT', 1.0, W_open), 0.0)
+        omo = math('MULTIPLY', math('MAXIMUM', math(
+            'SUBTRACT', 1.0, W_open), 0.0), math('SUBTRACT', 1.0, is_rest))
         f9 = math('MAXIMUM', math('SUBTRACT', 1.0,
                                   math('MULTIPLY', tks.outputs[0], omo)),
                   0.02)
@@ -1675,7 +1723,7 @@ def upgrade_all(s):
             if ng is None:
                 continue
             if ng.get("fskr_sig", "") != _sig(s, it) or \
-                    ("W_" + OPEN) not in ng.nodes:
+                    ("W_" + OPEN) not in ng.nodes or "Rest" not in ng.nodes:
                 ensure_props(s.rig, it)
                 refresh(s, it)
                 n += 1
@@ -2846,6 +2894,23 @@ def draw_place(col, s, rig, it):
     r = b.row(align=True)
     r.prop(it, "mex_closed", text=_tr("다물었을 때 높이"), slider=True)
     r.prop(it, "mex_anchor", text="")
+    # 상태 입: 벌림이 닫힘일 때 추가 입 대신 보여 줄 칸 (격자에서 Shift + 클릭)
+    try:
+        rp = rest_ensure(rig, it) if prop_rest(it) not in PV(rig).keys() \
+            else prop_rest(it)
+        ri = rest_now(rig, it)
+        rr = b.row(align=True)
+        rr.label(text=_tr("상태 입") + ": " + (
+            "%d-%d" % (ri // cols9, ri % cols9) if ri >= 0 else _tr("없음")),
+            icon='HIDE_OFF' if rest_showing(rig, it) else 'DOT')
+        rr.prop(PV(rig), '["%s"]' % rp, text="")
+        g9 = b.column(align=True)
+        g9.active = False
+        g9.scale_y = 0.8
+        g9.label(text=_tr("격자에서 Shift + 클릭으로 정합니다. 닫힘일 때 "
+                          "이 입이 대신 보입니다"))
+    except Exception:
+        pass
     if xi >= 0 and float(it.mex_closed) >= 99.0:
         w9 = b.row()
         w9.alert = True

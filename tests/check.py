@@ -203,6 +203,24 @@ def run():
     check("size sliders unlock at full open",
           not [k for k, e in tw.items() if GZ.locked_el(s, rig, e)])
 
+    # 상태 입 (Shift + 클릭): 닫힘일 때만 대신 나옴
+    if len(ok_cells) >= 2:
+        GZ.grid_pick(s, rig, gr, ok_cells[0])
+        if MO.ex_now(rig, it) < 0:
+            GZ.grid_pick(s, rig, gr, ok_cells[0])
+        r = GZ.grid_rest(s, rig, gr, ok_cells[1])
+        GZ.commit(s, rig, op, (0.0, 0.0))
+        a = MO.rest_showing(rig, it)
+        GZ.commit(s, rig, op, (1.0, 0.0))
+        b = MO.rest_showing(rig, it)
+        ng = bpy.data.node_groups.get(MO.group_name(it))
+        check("rest mouth: shown only when closed",
+              r == ok_cells[1] and a and not b and "Rest" in ng.nodes
+              and len(GZ.rest_marks(s, rig)) == 4)
+        check("rest mouth: Shift+click again clears it",
+              GZ.grid_rest(s, rig, gr, ok_cells[1]) == -1
+              and not GZ.rest_marks(s, rig))
+
     # ---- 4. 키: 입 + 시선 ----
     C, sc, s, rig = load()
     it = [i for i in s.atlases if AT.is_morph(i)][0]

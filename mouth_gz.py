@@ -3055,20 +3055,24 @@ def _note_draw():
                 not getattr(s, "mouth_gizmo", True) or \
                 overlays_hidden(ctx, s):
             return
-        notes = lock_notes(s, rig)
+        notes = [(w9, a9, b9, (1.0, 0.74, 0.30, 1.0))
+                 for w9, a9, b9 in lock_notes(s, rig)]
+        for _img, _q, _uv, a9, b9, on9 in rest_thumbs(s, rig):
+            notes.append((_tr("상태 입"), a9, b9,
+                          REST_COL if on9 else (0.85, 0.85, 0.85, 1.0)))
         if not notes:
             return
         import blf
         from bpy_extras import view3d_utils as V
         reg, rv = ctx.region, ctx.region_data
         fid = _note_font()
-        for why, a, b in notes:
+        for why, a, b, col9 in notes:
             pa = V.location_3d_to_region_2d(reg, rv, a)
             pb = V.location_3d_to_region_2d(reg, rv, b)
             if pa is None or pb is None:
                 continue
             wpx = (pb - pa).length
-            if wpx < 60.0:
+            if wpx < (60.0 if len(why) > 6 else 18.0):
                 continue                # 너무 멀리서 보면 생략 (글자가 뭉개짐)
             blf.size(fid, 100)
             tw9 = max(1.0, blf.dimensions(fid, why)[0])
@@ -3080,7 +3084,7 @@ def _note_draw():
             blf.enable(fid, blf.SHADOW)
             blf.shadow(fid, 3, 0.0, 0.0, 0.0, 0.9)
             blf.shadow_offset(fid, 1, -1)
-            blf.color(fid, 1.0, 0.74, 0.30, 1.0)
+            blf.color(fid, *col9)
             blf.position(fid, x, y, 0)
             blf.draw(fid, why)
             blf.disable(fid, blf.SHADOW)
@@ -3089,6 +3093,7 @@ def _note_draw():
 
 
 _EN.update({
+    "상태 입": "Rest mouth",
     "추가 입을 골라야 움직일 수 있습니다": "Select an extra mouth to use these",
     "입 벌림 슬라이더가 '열림'에 가 있어야 합니다":
         "The mouth-open slider must be at 'Open'"})
@@ -3235,10 +3240,26 @@ def _guide_draw():
                 continue
             ls += extra_lines(rig, el, uv_now(rig, el))
         ls += anchor_marks(s, rig)      # 추가 입의 고정 선
+        ls += rest_marks(s, rig)        # 상태 입 칸 · 썸네일 틀
         if not ls:
             return
         import gpu
         from gpu_extras.batch import batch_for_shader
+        try:                            # 상태 입 썸네일 (시트의 그 칸 그림)
+            for img, q, uv, _a, _b, _on in rest_thumbs(s, rig):
+                if img is None:
+                    continue
+                tex = gpu.texture.from_image(img)
+                shi = gpu.shader.from_builtin('IMAGE')
+                gpu.state.blend_set('ALPHA')
+                gpu.state.depth_test_set('NONE')
+                bi = batch_for_shader(shi, 'TRI_FAN',
+                                      {"pos": q, "texCoord": uv})
+                shi.bind()
+                shi.uniform_sampler("image", tex)
+                bi.draw(shi)
+        except Exception as e:
+            print("FSKR rest thumb:", e)
         sh = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
         gpu.state.blend_set('ALPHA')
         gpu.state.depth_test_set('NONE')
@@ -3310,6 +3331,110 @@ def grid_cells(el):
     return out
 
 
+def grid_rest(s, rig, el, idx):
+    """Shift + 클릭: 그 칸을 '상태 입'으로 (이미 상태 입이면 해제).
+    상태 입 = 벌림이 닫힘일 때 추가 입 대신 보여 줄 입. → 정해진 칸 번호."""
+    from . import atlas as AT
+    from . import mouth as MO
+    it = AT._find(s, el["uid"])
+    if it is None or idx < 0:
+        idx = -1
+    p = MO.rest_ensure(rig, it)
+    if idx == MO.rest_now(rig, it):
+        idx = -1
+    PV(rig)[p] = int(idx)
+    try:
+        if AT._autokey_on(it):
+            AT._key(rig, p)
+    except Exception:
+        pass
+    VT(rig)
+    return idx
+
+
+def rest_cell_rect(el, idx):
+    """상태 입 칸의 네 귀 (틀 좌표)."""
+    for c in grid_cells(el):
+        if c[0] == idx:
+            return c
+    return None
+
+
+REST_COL = (0.30, 0.95, 1.0, 1.0)       # 상태 입 표시 (밝은 하늘색)
+
+
+def rest_thumb_rect(el):
+    """격자 아래 '상태 입' 썸네일이 놓일 자리 (틀 좌표: 왼쪽 위 x, y, 폭, 높이)."""
+    d = el["d"]
+    gw, gh, gr = float(d["cw"]), float(d["ch"]), int(d["rows"])
+    bottom = gh / 2 - gr * gh
+    return (gw * 0.75, bottom - gh * 0.45, gw, gh)
+
+
+def rest_marks(s, rig):
+    """상태 입으로 정한 칸의 테두리 + 격자 아래 썸네일 틀."""
+    out = []
+    try:
+        from . import atlas as AT
+        from . import mouth as MO
+        hid = set(_HID.get(rig.name) or ())
+        for el in elements(s, rig):
+            if el["kind"] != "grid" or el["h"] in hid:
+                continue
+            it = AT._find(s, el["uid"])
+            idx = MO.rest_now(rig, it) if it is not None else -1
+            if idx < 0:
+                continue
+            M = frame_matrix(rig, el)
+            for c in (rest_cell_rect(el, idx),
+                      (None,) + rest_thumb_rect(el)):
+                if c is None:
+                    continue
+                x, y, w, h = c[1], c[2], c[3], c[4]
+                q = [M @ Vector(p) for p in ((x, y, 0), (x + w, y, 0),
+                                             (x + w, y - h, 0),
+                                             (x, y - h, 0))]
+                pts = [q[0], q[1], q[1], q[2], q[2], q[3], q[3], q[0]]
+                out.append((pts, (0.0, 0.0, 0.0, 0.8), 4.5))
+                out.append((pts, REST_COL, 2.0))
+    except Exception as e:
+        print("FSKR rest marks:", e)
+    return out
+
+
+def rest_thumbs(s, rig):
+    """[(이미지, 네 귀(월드), 네 귀의 UV, 글 자리 a·b(월드), 지금 나오는 중)]"""
+    out = []
+    try:
+        from . import atlas as AT
+        from . import mouth as MO
+        hid = set(_HID.get(rig.name) or ())
+        for el in elements(s, rig):
+            if el["kind"] != "grid" or el["h"] in hid:
+                continue
+            it = AT._find(s, el["uid"])
+            idx = MO.rest_now(rig, it) if it is not None else -1
+            if idx < 0:
+                continue
+            img = bpy.data.images.get(it.image)
+            cols, rows = max(1, int(it.cols)), max(1, int(it.rows))
+            c9, r9 = idx % cols, idx // cols
+            u0, u1 = c9 / cols, (c9 + 1) / cols
+            v1, v0 = 1.0 - r9 / rows, 1.0 - (r9 + 1) / rows
+            x, y, w, h = rest_thumb_rect(el)
+            M = frame_matrix(rig, el)
+            q = [M @ Vector(p) for p in ((x, y - h, 0), (x + w, y - h, 0),
+                                         (x + w, y, 0), (x, y, 0))]
+            gw = float(el["d"]["cw"])
+            a = M @ Vector((-gw / 2, y - h / 2, 0))
+            b = M @ Vector((x - gw * 0.1, y - h / 2, 0))
+            out.append((img, q, ((u0, v0), (u1, v0), (u1, v1), (u0, v1)),
+                        a, b, MO.rest_showing(rig, it)))
+    except Exception as e:
+        print("FSKR rest thumbs:", e)
+    return out
+
+
 def grid_pick(s, rig, el, idx):
     """칸을 눌러 추가 입을 고른다. 이미 고른 칸을 다시 누르면 '없음'.
     → 고른 칸 번호."""
@@ -3330,12 +3455,13 @@ class FSKR_GT_mouth_cell(bpy.types.Gizmo):
     밝아지고, 누르면 그 입을 고른다."""
     bl_idname = "FSKR_GT_mouth_cell"
 
-    __slots__ = ("h", "cell", "shape")
+    __slots__ = ("h", "cell", "shape", "shift")
 
     def setup(self):
         self.shape = self.new_custom_shape('TRIS', _CELL_QUAD)
         self.h = ""
         self.cell = -2
+        self.shift = False
 
     def draw(self, context):
         if self.is_highlight:
@@ -3345,6 +3471,7 @@ class FSKR_GT_mouth_cell(bpy.types.Gizmo):
         self.draw_custom_shape(self.shape, select_id=select_id)
 
     def invoke(self, context, event):
+        self.shift = bool(event.shift)  # Shift + 클릭 = 상태 입으로 지정
         return {'RUNNING_MODAL'}
 
     def modal(self, context, event, tweak):
@@ -3358,7 +3485,10 @@ class FSKR_GT_mouth_cell(bpy.types.Gizmo):
             rig = s.rig
             for el in elements(s, rig):
                 if el["kind"] == "grid" and el["h"] == self.h:
-                    grid_pick(s, rig, el, int(self.cell))
+                    if getattr(self, "shift", False):
+                        grid_rest(s, rig, el, int(self.cell))
+                    else:
+                        grid_pick(s, rig, el, int(self.cell))
                     try:
                         bpy.ops.ed.undo_push(message="Extra mouth")
                     except Exception:

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.372
+
+- Rest mouth: Shift+click a cell in the extra-mouth grid to mark it as the mouth shown instead of the squashed talking mouth whenever the open value is at or below the open threshold. Keyable value (`…_MouthRest`), cyan outline on the cell, label and thumbnail under the grid, row in the N panel.
+
 ## v1.0.371
 
 - Performance log: a `==== state ====` block (versions, face-key split, where the keys are, selected extra mouth settings, shader group freshness, hair shadow setup) is written at the top of `fskr_perf.txt`.
