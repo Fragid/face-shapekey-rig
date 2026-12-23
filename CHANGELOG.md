@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.381
+
+- Extra-mouth grid: hint text above the grid ("Shift + click = set as rest
+  mouth"), cyan, left-aligned with the "none" column.
+- tests/check.py: placement check for the hint.
+
 ## v1.0.380
 
 - Extra-mouth grid: the mouth set's neutral (closed) cell can be picked, so it

@@ -230,6 +230,18 @@ def run():
               if d["kind"] == "grid").get("ok") or ()),
           "N %s  vowels %s" % (sorted(nc), sorted(vc)))
 
+    # 격자 위 안내 글 (Shift + 클릭 = 상태 입): 격자 윗변 바로 위, 격자 폭 안
+    hs = GZ.rest_hints(s, rig)
+    ge = next(e for e in GZ.elements(s, rig) if e["kind"] == "grid")
+    Mi = GZ.frame_matrix(rig, ge).inverted()
+    okh = len(hs) == 1
+    if okh:
+        la, lb, lc = [Mi @ p for p in hs[0][1:]]
+        gtop = float(ge["d"]["ch"]) / 2
+        okh = (la.y > gtop and lb.y < gtop + 0.04 and lb.y > la.y
+               and lc.x > la.x and abs(la.x - lb.x) < 1e-6)
+    check("hint above the extra-mouth grid sits between grid and frame", okh)
+
     # 패널 ON/OFF 스위치: 끄면 고리 · 칸 · 덧그린 선도 숨길 조건이 됨
     tg = rig.pose.bones.get("FP_toggle")
     if tg is not None:

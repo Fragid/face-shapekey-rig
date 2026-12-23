@@ -3158,12 +3158,34 @@ def _note_draw():
         for _img, _q, _uv, a9, b9, on9 in rest_thumbs(s, rig):
             notes.append((_tr("상태 입"), a9, b9,
                           REST_COL if on9 else (1.0, 1.0, 1.0, 1.0), True))
-        if not notes:
+        hints = rest_hints(s, rig)      # 격자 위: Shift + 클릭 안내
+        if not notes and not hints:
             return
         import blf
         from bpy_extras import view3d_utils as V
         reg, rv = ctx.region, ctx.region_data
         fid = _note_font()
+        for why, a, b, c in hints:      # a = 글 왼쪽 아래, b = 왼쪽 위, c = 오른쪽 끝
+            pa = V.location_3d_to_region_2d(reg, rv, a)
+            pb = V.location_3d_to_region_2d(reg, rv, b)
+            pc = V.location_3d_to_region_2d(reg, rv, c)
+            if pa is None or pb is None or pc is None:
+                continue
+            hpx = (pb - pa).length
+            if hpx < 7.0:
+                continue                # 멀리서는 생략
+            blf.size(fid, 100)
+            tw9 = max(1.0, blf.dimensions(fid, why)[0])
+            px = min(hpx * 1.25, 100.0 * (pc - pa).length / tw9, 22.0)
+            blf.size(fid, px)
+            h9 = blf.dimensions(fid, "가")[1]
+            blf.enable(fid, blf.SHADOW)
+            blf.shadow(fid, 3, 0.0, 0.0, 0.0, 0.9)
+            blf.shadow_offset(fid, 1, -1)
+            blf.color(fid, *REST_COL)
+            blf.position(fid, pa.x, (pa.y + pb.y) * 0.5 - h9 * 0.5, 0)
+            blf.draw(fid, why)
+            blf.disable(fid, blf.SHADOW)
         for why, a, b, col9, left9 in notes:
             pa = V.location_3d_to_region_2d(reg, rv, a)
             pb = V.location_3d_to_region_2d(reg, rv, b)
@@ -3196,14 +3218,17 @@ def _note_draw():
 
 _EN.update({
     "상태 입": "Rest mouth",
+    "Shift + 클릭 = 상태 입으로 지정": "Shift + click = set as rest mouth",
     "추가 입을 골라야 움직일 수 있습니다": "Select an extra mouth to use these",
     "입 벌림 슬라이더가 '열림'에 가 있어야 합니다":
         "The mouth-open slider must be at 'Open'"})
 _JA.update({
+    "Shift + 클릭 = 상태 입으로 지정": "Shift + クリック = 状態の口に設定",
     "추가 입을 골라야 움직일 수 있습니다": "追加の口を選ぶと動かせます",
     "입 벌림 슬라이더가 '열림'에 가 있어야 합니다":
         "口の開きスライダーを「開き」まで上げてください"})
 _ZH.update({
+    "Shift + 클릭 = 상태 입으로 지정": "Shift + 点击 = 设为状态嘴型",
     "추가 입을 골라야 움직일 수 있습니다": "选择追加嘴型后才能调整",
     "입 벌림 슬라이더가 '열림'에 가 있어야 합니다":
         "张嘴滑块需要推到“张开”"})
@@ -3483,6 +3508,34 @@ def rest_row(el):
     top = gh / 2 - gr * gh - AV.REST_GAP        # 격자 아랫변에서 한 칸 띄움
     # 글은 '없음' 칸과 같은 폭, 썸네일은 격자 첫째 열 바로 아래 (같은 폭 · 높이)
     return (xl, xl + AV._NONE_W * gw, -gw / 2, top, gw, gh)
+
+
+REST_HINT = "Shift + 클릭 = 상태 입으로 지정"
+REST_HINT_H = 0.016     # 안내 글의 높이 (격자 윗변과 틀 사이 0.04 안에 들어감)
+
+
+def rest_hints(s, rig):
+    """추가 입 격자 바로 위의 안내 글: [(글, 왼쪽 아래, 왼쪽 위, 오른쪽 끝)] (월드).
+    왼쪽 = '없음' 칸의 왼쪽 변, 오른쪽 = 격자 오른쪽 변."""
+    out = []
+    try:
+        from . import atlas_vp as AV
+        hid = set(_HID.get(rig.name) or ())
+        for el in elements(s, rig):
+            if el["kind"] != "grid" or el["h"] in hid:
+                continue
+            d = el["d"]
+            gw, gh, gc = float(d["cw"]), float(d["ch"]), int(d["cols"])
+            xl = -(0.5 + AV._NONE_W) * gw - 0.012
+            xr = -gw / 2 + gc * gw
+            y0 = gh / 2 + (0.04 - REST_HINT_H) * 0.5
+            M = frame_matrix(rig, el)
+            out.append((_tr(REST_HINT), M @ Vector((xl, y0, 0.0)),
+                        M @ Vector((xl, y0 + REST_HINT_H, 0.0)),
+                        M @ Vector((xr, y0, 0.0))))
+    except Exception as e:
+        print("FSKR rest hint:", e)
+    return out
 
 
 def rest_thumb_rect(el):
