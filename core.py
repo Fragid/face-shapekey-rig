@@ -2457,6 +2457,28 @@ def _tr(s):
     return _EN.get(s, s)
 
 
+_DEF_NAMES = ("얼굴 캔버스", "입", "기본")
+
+
+def tr_name(name):
+    """만들 때 자동으로 붙은 기본 이름(얼굴 캔버스 · 입 …)이면 지금 언어로 보여 줌.
+    (이름은 만든 때의 언어로 저장돼 있어서, 언어를 바꿔도 그대로 남았다.)
+    직접 지은 이름은 그대로. 뒤에 붙은 번호(' 2')는 살린다."""
+    try:
+        nm = str(name or "")
+        cands = [(nm, "")]
+        i = nm.rfind(" ")
+        if i > 0 and nm[i + 1:].isdigit():
+            cands.append((nm[:i], nm[i:]))
+        for base, sfx in cands:
+            for k in _DEF_NAMES:
+                if base in (k, _EN.get(k), _JA.get(k), _ZH.get(k)):
+                    return _tr(k) + sfx
+    except Exception:
+        pass
+    return name
+
+
 def _retranslate():
     """언어 전환: 클래스 라벨/설명/프로퍼티 문구를 바꾸고 재등록."""
     classes2 = _LANG_STATE.get("classes") or ()

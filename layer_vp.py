@@ -773,7 +773,7 @@ def init_gaze_colors(rig, st):
         set_vcol(hb, _cur_col(hb, (0.55, 0.85, 1.0)))
     lb = bpy.data.objects.get("FPLBL_eye_" + st.uid)
     if lb is not None and "fskr_lbl" not in lb.keys():
-        lb["fskr_lbl"] = json.dumps([[st.name + " · ", False],
+        lb["fskr_lbl"] = json.dumps([[st.name, 2], [" · ", False],
                                      ["시선", True]], ensure_ascii=False)
 
 

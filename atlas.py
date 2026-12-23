@@ -1941,8 +1941,10 @@ def _atlas_name_cb(self, context):
     except Exception as e:
         print("FSKR prop rename:", e)
     ob = bpy.data.objects.get("FPLBL_spr_" + self.uid)
-    if ob is not None and ob.type == 'FONT' and ob.data.body != self.name:
-        ob.data.body = self.name
+    if ob is not None and ob.type == 'FONT':
+        from .core import tr_name
+        ob["fskr_lbl"] = json.dumps([[self.name, 2]], ensure_ascii=False)
+        ob.data.body = tr_name(self.name)
         try:
             from .atlas_vp import _lbl_font
             _lbl_font(ob.data)

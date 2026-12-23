@@ -4372,7 +4372,8 @@ def _canvas_name_cb(st, context):
         except Exception:
             parts = []
         if parts:
-            parts[0] = [st.name + " · ", False]
+            tail = [p9 for p9 in parts if p9[1] in (True, 1)]
+            parts = [[st.name, 2], [" · ", False]] + tail
             lb["fskr_lbl"] = json.dumps(parts, ensure_ascii=False)
         try:
             from .atlas_vp import _lbl_body

@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.383
+
+- Panel titles: auto-generated default names ("입", "얼굴 캔버스", also with a
+  trailing number) are shown in the current language; the stored name is not
+  changed and custom names stay as typed.
+- Preset panel title no longer truncated in English.
+
 ## v1.0.382
 
 - Translations: 329 strings that were missing or only filled with English

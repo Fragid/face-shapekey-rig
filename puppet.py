@@ -2616,7 +2616,7 @@ def _brow_tick():
                         print("FSKR flatten upgrade:", e)
                     try:        # 글자가 네모로 깨지지 않게: 언어에 맞는 글꼴
                         from . import atlas_vp as AV9
-                        AV9.fonts_refresh()
+                        AV9.relabel_all()
                     except Exception as e:
                         print("FSKR font refresh:", e)
                     try:        # 예전 버전의 입 노드 그룹 · 핀 색을 지금 것으로

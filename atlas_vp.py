@@ -742,7 +742,22 @@ def fit_label(ob, full, avail_w):
 
 
 def _lbl_body(parts):
-    return "".join(_tr(t) if tr else t for t, tr in parts)
+    """parts = [(글, 번역 여부)]. 번역 여부 2 = 기본 이름이면 지금 언어로."""
+    from .core import tr_name
+    return "".join((tr_name(t) if tr == 2 else _tr(t)) if tr else t
+                   for t, tr in parts)
+
+
+def _lbl_upgrade(ob):
+    """예전 제목 글('이름 · ' + 낱말)의 이름 부분을 '기본 이름이면 번역'으로."""
+    try:
+        parts = json.loads(ob.get("fskr_lbl", "[]"))
+        if parts and not parts[0][1] and str(parts[0][0]).endswith(" · ") \
+                and len(parts[0][0]) > 3:
+            parts = [[parts[0][0][:-3], 2], [" · ", False]] + parts[1:]
+            ob["fskr_lbl"] = json.dumps(parts, ensure_ascii=False)
+    except Exception:
+        pass
 
 
 def _lbl_font(cu):
@@ -773,10 +788,23 @@ def fonts_refresh():
 
 def relabel_all():
     """언어가 바뀌면 컨트롤러 라벨 글자를 바로 바꾼다."""
+    try:        # 입 패널 제목: 예전에는 번역 정보 없이 이름만 적혀 있었다
+        for sc in bpy.data.scenes:
+            s = getattr(sc, "fskr", None)
+            if s is None:
+                continue
+            for it in s.atlases:
+                ob = bpy.data.objects.get(_names(it)["lbl"])
+                if ob is not None and ob.type == 'FONT':
+                    ob["fskr_lbl"] = json.dumps([[it.name, 2]],
+                                                ensure_ascii=False)
+    except Exception as e:
+        print("FSKR relabel title:", e)
     for ob in bpy.data.objects:
         if ob.type != 'FONT' or "fskr_lbl" not in ob.keys():
             continue
         try:
+            _lbl_upgrade(ob)
             parts = json.loads(ob["fskr_lbl"])
             body = _lbl_body(parts)
             if ob.data.body != body:
@@ -1362,7 +1390,7 @@ def vp_build(context, s, it):
 
     # 라벨
     _label(context, rig, nm["lbl"], it.name, 0.022, nm["f"],
-           at((xw / 2, 0.032, 0.0)))
+           at((xw / 2, 0.032, 0.0)), src=[(it.name, 2)])
     for d, (sx, sy) in zip(sls, spos):
         if d["kind"] == "list":
             for k, body in enumerate(d["names"]):

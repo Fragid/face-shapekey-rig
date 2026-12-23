@@ -283,7 +283,7 @@ def pre_build(context, s, st):
 
     _label(context, rig, _lbl(st), "", 0.020, fname,
            at((0.0, STEP / 2 + 0.018, 0.0)),
-           src=[(st.name + " · ", False), ("표정", True)])
+           src=[(st.name, 2), (" · ", False), ("표정", True)])
     for i, nm in enumerate(_names(st)):
         ob = _label(context, rig, "%s_%d" % (_lbl(st), i), nm or "-",
                     0.0135, fname,
@@ -461,7 +461,7 @@ def fit_labels(rig, st, force=False):
     if not force and _FIT.get(st.uid) == sig:
         return
     if tob is not None:
-        fit_label(tob, title, (WID + 0.02) * sx)
+        fit_label(tob, title, (WID + 0.09) * sx)   # 제목은 틀보다 조금 넓어도 됨
     sig = sig[:4] + (tob.data.body if tob else "",)
     _FIT[st.uid] = sig
     avail = (WID - 0.024) * sx

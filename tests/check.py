@@ -543,6 +543,13 @@ def run():
                             os.path.basename(p9)
                             for p9 in AV.font_paths(ob.data.body)]:
                     wrong.append("%s font %s" % (lg, ob.data.body))
+            if lg == "ZH" and (CO.tr_name("얼굴 캔버스 2") != "面部画布 2"
+                               or CO.tr_name("Face canvas") != "面部画布"
+                               or CO.tr_name("내 입") != "내 입"
+                               or bpy.data.objects[
+                                   AV._names(it)["lbl"]].data.body
+                               != CO.tr_name(it.name)):
+                wrong.append("default names")
             if AV.font_script("情绪") != ("JA" if lg == "JA" else
                                          "ZH" if lg == "ZH" else "KO") \
                     or AV.font_script("일반") != "KO":
