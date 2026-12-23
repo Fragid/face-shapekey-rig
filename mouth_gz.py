@@ -3271,6 +3271,164 @@ def _keymap_remove():
             pass
 
 
+# ------------------------------------------------------------------
+# 추가 입 격자: 칸을 눌러서 고르기 (감정표현 격자와 같은 조작)
+# ------------------------------------------------------------------
+
+_CELL_QUAD = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, -1.0, 0.0),
+              (0.0, 0.0, 0.0), (1.0, -1.0, 0.0), (0.0, -1.0, 0.0)]
+
+
+def grid_cells(el):
+    """격자의 누를 수 있는 칸들 [(칸 번호(-1 = 없음), 왼쪽 위 x, y, 폭, 높이)]
+    (틀 좌표)."""
+    from . import atlas_vp as AV
+    d = el["d"]
+    gw, gh, gr = float(d["cw"]), float(d["ch"]), int(d["rows"])
+    out = []
+    for idx in sorted(d.get("ok") or ()):
+        cx, cy = AV._grid_loc(el["m"], d, int(idx))
+        out.append((int(idx), cx - gw / 2, cy + gh / 2, gw, gh))
+    cx, cy = AV._grid_loc(el["m"], d, -1)
+    w = AV._NONE_W * gw
+    out.append((-1, cx - w / 2, cy + gr * gh / 2, w, gr * gh))
+    return out
+
+
+def grid_pick(s, rig, el, idx):
+    """칸을 눌러 추가 입을 고른다. 이미 고른 칸을 다시 누르면 '없음'.
+    → 고른 칸 번호."""
+    from . import atlas_vp as AV
+    try:
+        cur = int(rig.get(el["prop"], -1))
+    except Exception:
+        cur = -1
+    if idx >= 0 and idx == cur:
+        idx = -1
+    commit(s, rig, el, AV._grid_loc(el["m"], el["d"], idx))
+    select_handle(rig, el["h"])
+    return idx
+
+
+class FSKR_GT_mouth_cell(bpy.types.Gizmo):
+    """추가 입 격자의 칸 하나 (또는 '없음' 칸)를 덮는 판: 마우스를 올리면 그 칸만
+    밝아지고, 누르면 그 입을 고른다."""
+    bl_idname = "FSKR_GT_mouth_cell"
+
+    __slots__ = ("h", "cell", "shape")
+
+    def setup(self):
+        self.shape = self.new_custom_shape('TRIS', _CELL_QUAD)
+        self.h = ""
+        self.cell = -2
+
+    def draw(self, context):
+        if self.is_highlight:
+            self.draw_custom_shape(self.shape)
+
+    def draw_select(self, context, select_id):
+        self.draw_custom_shape(self.shape, select_id=select_id)
+
+    def invoke(self, context, event):
+        return {'RUNNING_MODAL'}
+
+    def modal(self, context, event, tweak):
+        return {'RUNNING_MODAL'}
+
+    def exit(self, context, cancel_):
+        try:
+            if cancel_ or self.cell < -1:
+                return
+            s = context.scene.fskr
+            rig = s.rig
+            for el in elements(s, rig):
+                if el["kind"] == "grid" and el["h"] == self.h:
+                    grid_pick(s, rig, el, int(self.cell))
+                    try:
+                        bpy.ops.ed.undo_push(message="Extra mouth")
+                    except Exception:
+                        pass
+                    for a in context.screen.areas:
+                        a.tag_redraw()
+                    break
+        except Exception as e:
+            print("FSKR mouth cell click:", e)
+
+
+class FSKR_GGT_mouth_cells(bpy.types.GizmoGroup):
+    bl_idname = "FSKR_GGT_mouth_cells"
+    bl_label = "Face Rig: extra mouth grid"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'WINDOW'
+    bl_options = {'3D', 'PERSISTENT', 'SHOW_MODAL_ALL'}
+
+    @staticmethod
+    def _grids(s, rig):
+        return [el for el in elements(s, rig) if el["kind"] == "grid"]
+
+    @classmethod
+    def poll(cls, context):
+        try:
+            s = context.scene.fskr
+            rig = s.rig
+            if rig is None or context.mode != 'POSE':
+                return False
+            if not getattr(s, "mouth_gizmo", True):
+                return False
+            if overlays_hidden(context, s):
+                return False
+            if rig not in context.objects_in_mode_unique_data and \
+                    context.active_object is not rig:
+                return False
+            return bool(cls._grids(s, rig))
+        except Exception:
+            return False
+
+    def setup(self, context):
+        self.sig = None
+
+    def draw_prepare(self, context):
+        try:
+            s = context.scene.fskr
+            rig = s.rig
+            grids = self._grids(s, rig)
+            cells = {el["h"]: grid_cells(el) for el in grids}
+            sig = tuple((h, tuple(c[0] for c in cs))
+                        for h, cs in sorted(cells.items()))
+            if sig != self.sig:
+                self.gizmos.clear()
+                for h, cs in sorted(cells.items()):
+                    for c in cs:
+                        gz = self.gizmos.new(FSKR_GT_mouth_cell.bl_idname)
+                        gz.h, gz.cell = h, int(c[0])
+                        gz.color = (1.0, 1.0, 1.0)
+                        gz.alpha = 0.0
+                        gz.color_highlight = (1.0, 1.0, 1.0)
+                        gz.alpha_highlight = 0.18
+                        gz.use_draw_scale = False
+                        gz.scale_basis = 1.0
+                self.sig = sig
+            arr = bool(getattr(s, "arrange", False))
+            hid = set(_HID.get(rig.name) or ())
+            by = {el["h"]: el for el in grids}
+            geo = {h: {c[0]: c for c in cs} for h, cs in cells.items()}
+            mats = {}
+            for gz in self.gizmos:
+                el = by.get(gz.h)
+                c = geo.get(gz.h, {}).get(gz.cell)
+                if el is None or c is None or arr or gz.h in hid:
+                    gz.hide = True
+                    continue
+                if gz.h not in mats:
+                    mats[gz.h] = frame_matrix(rig, el)
+                gz.hide = False
+                gz.matrix_basis = mats[gz.h] @ Matrix.Translation(
+                    (c[1], c[2], 0.0)) @ Matrix.Diagonal(
+                        (c[3], c[4], 1.0, 1.0))
+        except Exception as e:
+            print("FSKR mouth cell gizmo:", e)
+
+
 def register():
     try:
         if _GUIDE[0] is None and not bpy.app.background:
@@ -3289,7 +3447,8 @@ def register():
     for cls in (FSKR_OT_mouth_grab, FSKR_OT_handle_key, FSKR_OT_handle_rotate,
                 FSKR_OT_handle_clear, FSKR_OT_handle_default,
                 FSKR_GT_mouth_handle, FSKR_GT_handle_arrow,
-                FSKR_GT_handle_arc, FSKR_GGT_mouth):
+                FSKR_GT_handle_arc, FSKR_GGT_mouth,
+                FSKR_GT_mouth_cell, FSKR_GGT_mouth_cells):
         try:
             bpy.utils.register_class(cls)
             _REG.append(cls)

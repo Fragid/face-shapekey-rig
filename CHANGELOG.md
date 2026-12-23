@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.365
+
+- Extra-mouth grid: click a cell to pick that mouth (hover highlight, click again or click the None box to clear), like the emote grid. Dragging the ring still works.
+
 ## v1.0.364
 
 - The anchor line on the mouth shows only while the anchor slider is selected or dragged (no longer for the open slider).
