@@ -1820,7 +1820,9 @@ def _sync_open(rig, it, m, d, b, last, from_frame):
             b.location[1] = cur * H
             raw = cur
     elif MO.ex_now(rig, it) < 0:             # 추가 입 전용: 제자리로
-        b.location[1] = cur * H
+        # (같은 값이어도 쓰면 리그 전체가 다시 계산된다: 달라졌을 때만)
+        if abs(b.location[1] - cur * H) > 1e-6:
+            b.location[1] = cur * H
         raw = cur
     elif last[rk] != raw:                    # 사용자가 끎
         MO.open_ensure(rig, it)

@@ -2607,6 +2607,8 @@ def _brow_tick():
                         from . import eye as EY
                         if EY.flat_vals_stale():
                             EY.flat_vals_setup(s.rig)
+                        if EY.hsh_light_stale(s):   # 그림자용 가벼운 사본
+                            EY.hsh_light_sync(s)
                     except Exception as e:
                         print("FSKR flatten upgrade:", e)
                     try:        # 예전 버전의 입 노드 그룹 · 핀 색을 지금 것으로

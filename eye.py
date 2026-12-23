@@ -8389,8 +8389,142 @@ def hsh_mods(sh=None):
         if m.type == 'NODES' and m.node_group is ng:
             it = PP._mod_input(m, ident)
             h = it.value if it is not None else m.get(ident)
-            out.append((m, h))
+            out.append((m, hsh_src_of(h)))      # (가벼운 사본이면 원래 머리카락)
     return out
+
+
+# ----- 그림자를 가볍게: 섭디비전을 한 단계 낮춘 사본으로 그림자를 계산 -----
+# 그림자는 머리카락의 '최종 모양'(섭디비전까지 적용된 것)의 점마다 얼굴에서 가장
+# 가까운 곳을 찾는다. 섭디비전 2단계면 점이 16배라 프레임마다 그만큼 느리다.
+# 그림자 계산에만 쓰는 숨김 사본(메시 데이터는 원본과 공유)을 두고 그쪽의
+# 뷰포트 섭디비전만 한 단계 낮춘다. 렌더 단계는 원본과 같다.
+HSH_SRC = "FSKR_HshSrc_"
+
+
+def hsh_src_of(o):
+    """그림자용 사본이면 원래 머리카락, 아니면 그대로."""
+    try:
+        if o is not None and o.name.startswith(HSH_SRC):
+            src = o.get("fskr_hsh_of")
+            if src is not None:
+                return src
+    except Exception:
+        pass
+    return o
+
+
+def _hsh_raw(sh=None):
+    """[(모디파이어, 실제로 꽂혀 있는 오브젝트)] (사본이면 사본 그대로)."""
+    sh = sh or hsh_object()
+    ng = bpy.data.node_groups.get(HSH_GROUP)
+    if sh is None or ng is None:
+        return []
+    from . import puppet as PP
+    ident = PP._sock_id(ng, "Hair")
+    out = []
+    for m in sh.modifiers:
+        if m.type == 'NODES' and m.node_group is ng:
+            it = PP._mod_input(m, ident)
+            out.append((m, it.value if it is not None else m.get(ident)))
+    return out
+
+
+def _hsh_light_wanted(h):
+    """가벼운 사본을 둘 만한 머리카락인가: 뷰포트 섭디비전이 2단계 이상."""
+    return any(m.type == 'SUBSURF' and m.show_viewport and m.levels >= 2
+               for m in h.modifiers)
+
+
+def _hsh_light_sig(h):
+    import json
+    return json.dumps([[m.type, m.name, bool(m.show_viewport),
+                        int(getattr(m, "levels", 0)),
+                        int(getattr(m, "render_levels", 0)),
+                        getattr(getattr(m, "object", None), "name", ""),
+                        getattr(getattr(m, "node_group", None), "name", "")]
+                       for m in h.modifiers]
+                      + [h.parent.name if h.parent else "", h.parent_type,
+                         h.parent_bone, h.data.name])
+
+
+def hsh_light_stale(s):
+    """사본을 다시 맞춰야 하는가 (설정을 바꿨거나 머리카락의 모디파이어가 바뀜)."""
+    try:
+        on = bool(getattr(s, "hsh_light", True))
+        for _m, cur in _hsh_raw():
+            if cur is None:
+                continue
+            src = hsh_src_of(cur)
+            is_px = src is not cur
+            want = on and _hsh_light_wanted(src)
+            if want != is_px:
+                return True
+            if is_px and cur.get("fskr_sig", "") != _hsh_light_sig(src):
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _hsh_light_proxy(h):
+    name = HSH_SRC + h.name
+    sig = _hsh_light_sig(h)
+    px = bpy.data.objects.get(name)
+    if px is not None and (px.get("fskr_sig", "") != sig
+                           or px.get("fskr_hsh_of") != h
+                           or px.data != h.data):
+        bpy.data.objects.remove(px)
+        px = None
+    if px is None:
+        px = h.copy()                   # 메시 데이터 · 버텍스 그룹 · 모디파이어 그대로
+        px.name = name
+        (h.users_collection[0] if h.users_collection
+         else bpy.context.scene.collection).objects.link(px)
+        for m in px.modifiers:
+            if m.type == 'SUBSURF' and m.levels >= 2:
+                m.levels = m.levels - 1         # 뷰포트만 한 단계 낮춤
+        px["fskr_hsh_of"] = h
+        px["fskr_sig"] = sig
+        px.hide_select = True
+        px.hide_render = True
+        px.hide_viewport = True
+        try:
+            px.visible_shadow = False
+        except Exception:
+            pass
+    return px
+
+
+def hsh_light_sync(s):
+    """설정(s.hsh_light)에 맞게 그림자의 입력을 사본 ↔ 원본으로 맞춘다.
+    바꾼 개수."""
+    sh = hsh_object()
+    if sh is None:
+        return 0
+    from . import puppet as PP
+    ng = bpy.data.node_groups.get(HSH_GROUP)
+    ident = PP._sock_id(ng, "Hair")
+    on = bool(getattr(s, "hsh_light", True))
+    n = 0
+    used = set()
+    for m, cur in _hsh_raw(sh):
+        if cur is None:
+            continue
+        src = hsh_src_of(cur)
+        tgt = src
+        if on and src is not None and _hsh_light_wanted(src):
+            tgt = _hsh_light_proxy(src)
+            used.add(tgt.name)
+        if tgt is not cur:
+            PP._mod_set(m, ident, tgt)
+            n += 1
+    for o in list(bpy.data.objects):        # 안 쓰는 사본 정리
+        if o.name.startswith(HSH_SRC) and o.name not in used:
+            bpy.data.objects.remove(o)
+            n += 1
+    if n:
+        sh.update_tag()
+    return n
 
 
 def hsh_sources():
@@ -9459,6 +9593,10 @@ def hsh_make(context, s, hairs):
         hsh_shared_node("PartLen").outputs[0].default_value = \
             hsh_mat_value("RayLen").default_value
     hsh_patch_all()
+    try:
+        hsh_light_sync(s)
+    except Exception as e:
+        print("FSKR hair shadow light:", e)
     sh.update_tag()
     return sh
 
@@ -9586,7 +9724,14 @@ class FSKR_OT_hair_shadow_remove(bpy.types.Operator):
                 bpy.data.objects.remove(sh)
                 if me is not None and me.users == 0:
                     bpy.data.meshes.remove(me)
+                for o in list(bpy.data.objects):    # 그림자용 사본도 같이
+                    if o.name.startswith(HSH_SRC):
+                        bpy.data.objects.remove(o)
             else:
+                try:
+                    hsh_light_sync(context.scene.fskr)
+                except Exception as e:
+                    print("FSKR hair shadow light:", e)
                 sh.update_tag()
         if hsh_object() is None and not hsh_old_objects():
             for m in _hsh_canvas_mats():

@@ -1340,10 +1340,36 @@ def _pick_cell_set(self, v):
 _NONE_NUM = 99999
 
 
+def _owner_find(self):
+    """소속 시트를 포인터 비교로 찾는다 (path_from_id 는 한 번에 1 ms 쯤 걸려서,
+    N패널이 그려질 때마다 수십 번 부르면 프레임이 눈에 띄게 느려진다)."""
+    ptr = self.as_pointer()
+    for at in self.id_data.fskr.atlases:
+        for pn in ("flaps", "cells", "msets", "mextras"):
+            col = getattr(at, pn, None)
+            if col is None:
+                continue
+            for x in col:
+                if x.as_pointer() == ptr:
+                    return at
+                sub = getattr(x, "slots", None)     # 입 세트 안의 칸
+                if sub is not None:
+                    for y in sub:
+                        if y.as_pointer() == ptr:
+                            return at
+    return None
+
+
 def _owner_atlas(self):
     """시퀀스 항목/시트 → 소속 시트."""
     if hasattr(self, "flaps"):
         return self
+    try:
+        at = _owner_find(self)
+        if at is not None:
+            return at
+    except Exception:
+        pass
     try:
         m = re.search(r"atlases\[(\d+)\]", self.path_from_id())
         return self.id_data.fskr.atlases[int(m.group(1))]

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.368
+
+- Hair shadow: new option "그림자 가볍게 계산" (on by default). Hair with subdivision level 2+ casts its shadow from a hidden copy one level lower (viewport only, render unchanged); shadow outline differs by at most 0.05% of the head height, point count 17k -> 5k in the test file.
+- N panel: the owner sheet of a mouth set item is found by pointer comparison instead of `path_from_id` (about 1 ms per call on the user's machine, ~20 ms per sidebar redraw).
+- Fix (regression from 1.0.361): with no extra mouth selected the open handle was rewritten on every depsgraph update, re-evaluating the whole rig a second time.
+
 ## v1.0.367
 
 - Head flatten: the strength values were passed through drivers on the geometry node group, which makes Blender treat the modifier as time-dependent and re-evaluate the head, the face canvas and the hair shadows on every frame change even when nothing moves. They now come from the location of a hidden helper empty (`FSKR_HeadFlatVals`); the result is identical. Existing files are upgraded on load.

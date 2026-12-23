@@ -182,6 +182,18 @@ for _pn, _fn, _nm, _lo, _hi, _st, _sc, _pr, _stp, _un in (
 
 EY.FSKR_Settings.__annotations__["show_hshadow_adv"] = bpy.props.BoolProperty(
     name="고급", default=False)
+def _hsh_light_cb(self, context):
+    try:
+        EY.hsh_light_sync(self)
+    except Exception as e:
+        print("FSKR hair shadow light:", e)
+
+
+EY.FSKR_Settings.__annotations__["hsh_light"] = bpy.props.BoolProperty(
+    name="그림자 가볍게 계산", default=True, update=_hsh_light_cb,
+    description="섭디비전이 2단계 이상인 머리카락은 한 단계 낮춘 모양으로 그림자를 "
+                "계산합니다 (뷰포트만. 렌더는 원래 단계). 머리카락 자체의 모습은 "
+                "그대로이고 그림자 윤곽만 아주 조금 달라집니다. 끄면 원래대로")
 EY.FSKR_Settings.__annotations__["show_hshadow"] = bpy.props.BoolProperty(
     name="앞머리 그림자", default=False)
 EY.FSKR_Settings.__annotations__["show_flatten"] = bpy.props.BoolProperty(
@@ -2169,6 +2181,14 @@ def _draw_hair_shadow(lay, context, s):
             w.alert = True
             w.label(text=_tr("얼굴 메시를 골라야 얼굴 밖 그림자가 숨겨집니다"),
                     icon='ERROR')
+    lr = fb.row(align=True)
+    lr.prop(s, "hsh_light", text=_tr("그림자 가볍게 계산 (빠름)"))
+    if EY.hsh_light_stale(s):       # 머리카락 모디파이어가 바뀜: 잠시 뒤 다시 맞춤
+        try:
+            from . import puppet as PP9
+            PP9.brow_link_request()
+        except Exception:
+            pass
     c = EY.hsh_mat_value("Color")
     if c is not None:
         r = fb.row(align=True)
