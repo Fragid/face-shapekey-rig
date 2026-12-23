@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.362
+
+- Fix: mouth shader groups built by older versions were never rebuilt, so the open slider did nothing to extra mouths in existing files. They are now upgraded once when the addon is enabled or a file is opened.
+- Selected pins are bright mint instead of white (thin white lines read as grey).
+
 ## v1.0.361
 
 - The open slider is its own value now (rig prop `…_OPEN`, default 1) and no longer changes the A·I·U·E·O values or the 2D pad; it is for extra mouths only and is locked (grey) when no extra mouth is selected.

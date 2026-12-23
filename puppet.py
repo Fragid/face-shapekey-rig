@@ -1026,8 +1026,8 @@ def apply_shapes(arm):
                 for c9 in (pb.color, b.color):
                     c9.palette = 'CUSTOM'
                     c9.custom.normal = col
-                    c9.custom.select = (1.0, 1.0, 1.0)    # 고르면 흰색
-                    c9.custom.active = (1.0, 1.0, 1.0)
+                    c9.custom.select = PIN_SEL            # 고르면 밝은 민트색
+                    c9.custom.active = PIN_SEL
             except Exception as e:
                 print("FSKR bone shape:", e)
             break
@@ -2603,10 +2603,32 @@ def _brow_tick():
             for sc in bpy.data.scenes:
                 s = getattr(sc, "fskr", None)
                 if s is not None and s.rig is not None and sc == c2.scene:
+                    try:        # 예전 버전의 입 노드 그룹 · 핀 색을 지금 것으로
+                        from . import mouth as MO
+                        MO.upgrade_all(s)
+                        for arm in pose_arms_all(s):
+                            if tuple(round(v, 2) for v in _sel_col(arm)) != \
+                                    tuple(round(v, 2) for v in PIN_SEL):
+                                apply_shapes(arm)
+                    except Exception as e:
+                        print("FSKR upgrade:", e)
                     brow_link_all(c2, s)
     except Exception as e:
         print("FSKR brow link tick:", e)
     return None
+
+
+def pose_arms_all(s):
+    """이 리그의 메시 파츠 아마추어 전부 (숨긴 것 포함)."""
+    return [o for o in bpy.data.objects
+            if o.type == 'ARMATURE' and o.name.startswith("FSKR_Puppet_")]
+
+
+def _sel_col(arm):
+    for pb in arm.pose.bones:
+        if _pin_kind(pb.bone):
+            return tuple(pb.color.custom.select)
+    return PIN_SEL
 
 
 def brow_link_request():
@@ -2625,6 +2647,8 @@ def brow_link_request():
 # 컨트롤러처럼 핀 위에 기즈모를 올려서, 누르고 끌면 바로 움직이게 한다.
 # 끄는 동안 핀 뼈의 위치만 바꾸므로 캐릭터 리그는 다시 계산되지 않는다.
 
+# 고른 핀: 흰색은 가는 선이라 어두운 배경에서 회색처럼 보였다 → 밝은 민트색
+PIN_SEL = (0.35, 1.0, 0.75)
 PIN_COL = {"fskr_pin": ((1.0, 0.82, 0.12), "Pin"),
            "fskr_root": ((0.35, 0.68, 1.0), "Root"),
            "fskr_ik": ((1.0, 0.36, 0.36), "IK")}

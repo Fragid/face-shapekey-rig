@@ -1615,7 +1615,7 @@ def live_set(rig, it, vals):
     ng = bpy.data.node_groups.get(group_name(it))
     if ng is None:
         return False
-    if "Live" not in ng.nodes or \
+    if "Live" not in ng.nodes or ("L_" + OPEN) not in ng.nodes or \
             ng.nodes["Live"].bl_idname != "ShaderNodeAttribute":
         # 예전 버전에서 만든 노드: 한 번만 새로 만듦
         try:
@@ -1658,6 +1658,29 @@ def live_off(it):
         if float(ob.get(n, 0.0)) > 0.5:
             ob[n] = 0.0
             ob.update_tag()
+
+
+def upgrade_all(s):
+    """예전 버전에서 만든 입 노드 그룹을 지금 구조로 다시 만든다 (애드온을 새로
+    깔았거나 파일을 열었을 때 한 번). 다시 만든 개수."""
+    n = 0
+    if s is None or s.rig is None:
+        return 0
+    for it in s.atlases:
+        try:
+            if not AT.is_morph(it):
+                continue
+            ng = bpy.data.node_groups.get(group_name(it))
+            if ng is None:
+                continue
+            if ng.get("fskr_sig", "") != _sig(s, it) or \
+                    ("W_" + OPEN) not in ng.nodes:
+                ensure_props(s.rig, it)
+                refresh(s, it)
+                n += 1
+        except Exception as e:
+            print("FSKR mouth upgrade:", it.name, e)
+    return n
 
 
 def refresh(s, it):

@@ -3277,6 +3277,11 @@ def register():
                 _note_draw, (), 'WINDOW', 'POST_PIXEL')
     except Exception as e:
         print("FSKR guide overlay register:", e)
+    try:        # 애드온을 새로 깐 직후: 열려 있는 파일의 입 노드 · 핀 색을 지금 것으로
+        from . import puppet as PP
+        PP.brow_link_request()
+    except Exception as e:
+        print("FSKR upgrade request:", e)
     for cls in (FSKR_OT_mouth_grab, FSKR_OT_handle_key, FSKR_OT_handle_rotate,
                 FSKR_OT_handle_clear, FSKR_OT_handle_default,
                 FSKR_GT_mouth_handle, FSKR_GT_handle_arrow,
