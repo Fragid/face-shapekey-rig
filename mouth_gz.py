@@ -2603,8 +2603,12 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
                 if gz.hide:
                     continue
                 try:
-                    if hb.color.palette == 'CUSTOM':
+                    if locked_el(s, rig, el):   # 못 움직이는 슬라이더: 회색
+                        gz.color = LOCK_COL[:3]
+                    elif hb.color.palette == 'CUSTOM':
                         gz.color = tuple(hb.color.custom.normal)
+                    else:
+                        gz.color = (1.0, 0.82, 0.12)
                 except Exception:
                     pass
                 gz.scale_basis = float(el.get("gs", 1.0))
@@ -2827,6 +2831,47 @@ def key_state(s, rig, el, idx=None):
     return st9
 
 
+LOCK_COL = (0.50, 0.50, 0.52, 1.0)      # 잠긴(못 움직이는) 슬라이더
+
+
+def locked_el(s, rig, el):
+    """지금 못 움직이는 슬라이더인가: 추가 입을 안 골랐거나(크기 · 가로 · 세로 ·
+    고정), '열림'이 끝까지가 아니라서(크기 · 가로 · 세로) 잠긴 것."""
+    if el.get("kind") != "tw":
+        return False
+    try:
+        from . import atlas as AT
+        from . import atlas_vp as AV
+        it = AT._find(s, el["uid"])
+        if it is None:
+            return False
+        k = int(el["d"].get("tw", 6))
+        return (not AV.tw_on(rig, it, k)) or AV.tw_locked(rig, it, k)
+    except Exception:
+        return False
+
+
+def lock_marks(s, rig):
+    """잠긴 슬라이더의 레일 · 손잡이 테를 회색으로 덧그릴 선."""
+    out = []
+    try:
+        hid = set(_HID.get(rig.name) or ())
+        for el in elements(s, rig):
+            if el["kind"] != "tw" or el["h"] in hid or \
+                    not locked_el(s, rig, el):
+                continue
+            pts = []
+            for nm in (el.get("f"), el["h"]):
+                pb = rig.pose.bones.get(nm or "")
+                if pb is not None:
+                    pts += _shape_lines(rig, pb)
+            if pts:
+                out.append((pts, LOCK_COL, KEY_WIDTH))
+    except Exception as e:
+        print("FSKR lock marks:", e)
+    return out
+
+
 def _shape_lines(rig, pb):
     """본 모양의 선들 (월드 좌표, 두 점씩)."""
     from . import atlas_vp as AV
@@ -2924,6 +2969,7 @@ def _guide_draw():
         if _AXIS.get("pts"):            # G 로 끄는 중의 축 고정 선
             ls.append((_AXIS["pts"], _AXIS["col"], 2.0))
         ls += key_marks(s, rig)         # 키가 있는 손잡이: 레일 · 틀 색
+        ls += lock_marks(s, rig)        # 잠긴 슬라이더: 회색
         for pb in rig.pose.bones:
             n = pb.name
             if not n.startswith("FP_eyp_") or not _sel_get(pb):

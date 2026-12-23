@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.358
+
+- Sliders that cannot be moved right now are shown grey (handle ring, rail and handle outline): size / width / height while the open slider is not at full, and size / width / height / anchor while no extra mouth is selected.
+
 ## v1.0.357
 
 - Mouth panel: with an extra mouth selected, the size / width / height sliders can only be changed while the "open" slider is fully open (the open slider also scales the mouth vertically, so sizes are defined for the fully open shape). A locked drag leaves the value unchanged and shows the reason in the status bar.
