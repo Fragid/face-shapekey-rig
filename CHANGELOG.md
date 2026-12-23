@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.374
+
+- While the rest mouth is showing, the size / width / height sliders are unlocked and edit the rest cell (cyan rings and rails, cyan note "상태 입이 편집됩니다"); the N panel box edits the rest cell too.
+
 ## v1.0.373
 
 - Rest mouth row: the panel frame now reserves a row under the grid (controllers rebuild once), the label sits under the None column and the thumbnail under the first grid column at cell size, with equal gaps above and below.

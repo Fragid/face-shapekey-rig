@@ -364,6 +364,14 @@ def rest_showing(rig, it):
         open_now(rig, it) <= float(it.mthr) + 1e-5
 
 
+def ex_edit(rig, it):
+    """위치 · 크기 설정을 지금 고치는 칸: 상태 입이 화면에 나오는 중이면 그 칸,
+    아니면 고른 추가 입."""
+    if rest_showing(rig, it):
+        return rest_now(rig, it)
+    return ex_now(rig, it)
+
+
 def prop_bend(it):
     """입꼬리 (-1 내려감 ~ 0 ~ +1 올라감)."""
     a = AT._apk(it)
@@ -2857,8 +2865,12 @@ def draw_place(col, s, rig, it):
     b = col.box().column(align=True)
     hr = b.row(align=True)
     xi = ex_now(rig, it)
+    rest_ed = rest_showing(rig, it)     # 상태 입이 나오는 중: 그 칸을 고침
+    if rest_ed:
+        xi = rest_now(rig, it)
     cols9 = max(1, int(it.cols))
-    hr.label(text=_tr("추가 입 위치·크기")
+    hr.label(text=(_tr("상태 입 위치·크기") if rest_ed
+                   else _tr("추가 입 위치·크기"))
              + ((" · %d-%d" % (xi // cols9, xi % cols9)) if xi >= 0 else ""),
              icon='OBJECT_ORIGIN')
     if xi < 0:
@@ -2872,7 +2884,7 @@ def draw_place(col, s, rig, it):
     r.prop(it, "mex_py", text=_tr("상하"))
     # 크기는 입을 다 벌린 모양을 기준으로 정한다: '열림'이 끝까지가 아니면 잠금
     # (뷰포트의 크기 · 가로 · 세로 슬라이더와 같은 규칙)
-    szlock = xi >= 0 and open_now(rig, it) < 0.999
+    szlock = xi >= 0 and not rest_ed and open_now(rig, it) < 0.999
     r = b.row(align=True)
     r.enabled = not szlock
     r.prop(it, "mex_sx", text=_tr("크기") if it.mex_lock else _tr("가로"))
@@ -2880,6 +2892,8 @@ def draw_place(col, s, rig, it):
         r.prop(it, "mex_sy", text=_tr("세로"))
     r.prop(it, "mex_lock", text="",
            icon='LINKED' if it.mex_lock else 'UNLINKED')
+    if rest_ed:
+        b.label(text=_tr("상태 입이 편집됩니다"), icon='HIDE_OFF')
     if szlock:
         w9 = b.row()
         w9.alert = True

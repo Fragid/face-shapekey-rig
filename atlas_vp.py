@@ -1736,6 +1736,19 @@ def tw_on(rig, it, k):
 OPEN_FULL = 0.999
 
 
+def tw_rest(rig, it, k):
+    """크기 · 가로 · 세로 슬라이더가 지금 '상태 입'을 고치는 중인가."""
+    from . import mouth as MO
+    return k in (0, 1, 8) and MO.rest_showing(rig, it)
+
+
+def tw_idx(rig, it, k):
+    """이 슬라이더가 고치는 칸: 상태 입이 나오는 중이면 크기 슬라이더는 그 칸."""
+    from . import mouth as MO
+    return MO.rest_now(rig, it) if tw_rest(rig, it, k) \
+        else MO.ex_now(rig, it)
+
+
 def tw_locked(rig, it, k):
     """크기 · 가로 · 세로 슬라이더가 잠겨 있는가: 추가 입을 골랐어도 '열림' 슬라이더가
     끝까지 가 있지 않으면 못 움직인다. ('열림'도 입을 세로로 늘이고 줄이므로,
@@ -1746,6 +1759,8 @@ def tw_locked(rig, it, k):
     idx = MO.ex_now(rig, it)
     if k not in (0, 1, 8) or idx < 0:
         return False
+    if MO.rest_showing(rig, it):
+        return False        # 상태 입은 눌리지 않으므로 닫힘에서 바로 맞춘다
     return MO.open_now(rig, it) < OPEN_FULL
 
 
@@ -1787,7 +1802,7 @@ def _sync_tw(rig, it, m, d, b, last, from_frame):
     from . import mouth as MO
     k = int(d.get("tw", 7))
     ax, H = tw_geo(m, d)
-    idx = MO.ex_now(rig, it)
+    idx = tw_idx(rig, it, k)
     on = tw_on(rig, it, k)
     v0 = tw_get(it, idx, k) if on else 0.0
     t = round(tw_to_t(k, v0), 4) if on else 0.0

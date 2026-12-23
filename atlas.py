@@ -1985,7 +1985,7 @@ def _mex_set(self, v):
 def _mextw_get(self, k):
     try:
         from . import mouth as MO
-        return float(MO.ex_tw(self, MO.ex_now(_rig(), self))[k])
+        return float(MO.ex_tw(self, MO.ex_edit(_rig(), self))[k])
     except Exception:
         return (100.0, 100.0, 0.0, 0.0, 1.0, 0.0, 30.0, 0.0)[k]
 
@@ -1993,7 +1993,7 @@ def _mextw_get(self, k):
 def _mextw_set(self, k, v):
     try:
         from . import mouth as MO
-        idx = MO.ex_now(_rig(), self)
+        idx = MO.ex_edit(_rig(), self)
         if idx < 0:
             return
         MO.ex_tw_set(self, idx, k, float(v))

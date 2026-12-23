@@ -217,6 +217,26 @@ def run():
         check("rest mouth: shown only when closed",
               r == ok_cells[1] and a and not b and "Rest" in ng.nodes
               and len(GZ.rest_marks(s, rig)) == 4)
+        # 상태 입이 나오는 동안: 크기 슬라이더가 풀리고 상태 입 칸을 고침
+        GZ.commit(s, rig, op, (0.0, 0.0))
+        tw2 = {e["h"][-3:]: e for e in GZ.elements(s, rig)
+               if e["kind"] == "tw"}
+        free = not [k for k in ("twS", "twX", "twY")
+                    if GZ.locked_el(s, rig, tw2[k])]
+        sel0 = tuple(MO.ex_tw(it, MO.ex_now(rig, it)))
+        GZ.commit(s, rig, tw2["twX"], (0.8, 0.0))
+        notes = [n[0] for n in GZ.lock_notes(s, rig)]
+        check("rest mouth: size sliders edit the rest cell while it shows",
+              free and tuple(MO.ex_tw(it, MO.ex_now(rig, it))) == sel0
+              and abs(MO.ex_tw(it, ok_cells[1])[0]
+                      - AV.tw_from_t(0, 0.8)) < 0.6
+              and GZ.rest_edit_el(s, rig, tw2["twX"]) and len(notes) == 1,
+              str(notes))
+        GZ.commit(s, rig, op, (0.5, 0.0))
+        check("rest mouth: above the threshold the sliders lock again",
+              sorted(k for k, e in tw2.items()
+                     if GZ.locked_el(s, rig, e)) == ["twS", "twX", "twY"]
+              and not GZ.rest_edit_el(s, rig, tw2["twX"]))
         check("rest mouth: Shift+click again clears it",
               GZ.grid_rest(s, rig, gr, ok_cells[1]) == -1
               and not GZ.rest_marks(s, rig))

@@ -732,7 +732,7 @@ def live(s, rig, el, uv):
         # 지금 고른 추가 입의 설정: 리그를 안 거치고 셰이더 숫자만 바뀜
         from . import atlas_vp as AV
         k = int(el["d"].get("tw", 6))
-        idx = MO.ex_now(rig, it)
+        idx = AV.tw_idx(rig, it, k)
         if not AV.tw_on(rig, it, k):
             return False
         if AV.tw_locked(rig, it, k):
@@ -1112,7 +1112,7 @@ def commit(s, rig, el, uv):
     if el["kind"] == "tw":
         from . import mouth as MO
         k = int(el["d"].get("tw", 6))
-        idx = MO.ex_now(rig, it)
+        idx = AV.tw_idx(rig, it, k)
         _GRID0.pop(el["h"], None)
         if not AV.tw_on(rig, it, k):
             return False
@@ -2708,6 +2708,8 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
                 try:
                     if locked_el(s, rig, el):   # 못 움직이는 슬라이더: 회색
                         gz.color = LOCK_COL[:3]
+                    elif rest_edit_el(s, rig, el):  # 상태 입을 고치는 중
+                        gz.color = REST_COL[:3]
                     elif hb.color.palette == 'CUSTOM':
                         gz.color = tuple(hb.color.custom.normal)
                     else:
@@ -2742,6 +2744,8 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
                     c9 = tuple(rig.pose.bones[el["h"]].color.custom.normal)
                     if locked_el(s, rig, el):
                         gz.color = LOCK_COL[:3]
+                    elif rest_edit_el(s, rig, el):
+                        gz.color = REST_COL[:3]
                     elif rig.pose.bones[el["h"]].color.palette == 'CUSTOM':
                         gz.color = c9
                     else:
@@ -2970,6 +2974,20 @@ def locked_el(s, rig, el):
         return False
 
 
+def rest_edit_el(s, rig, el):
+    """이 슬라이더가 지금 '상태 입'의 크기를 고치는 중인가."""
+    if el.get("kind") != "tw":
+        return False
+    try:
+        from . import atlas as AT
+        from . import atlas_vp as AV
+        it = AT._find(s, el["uid"])
+        return it is not None and AV.tw_rest(
+            rig, it, int(el["d"].get("tw", 6)))
+    except Exception:
+        return False
+
+
 def lock_reason(s, rig, el):
     """잠긴 까닭 (화면에 적을 글). 안 잠겼으면 ''."""
     try:
@@ -3021,13 +3039,17 @@ def lock_notes(s, rig):
             if el["kind"] != "tw" or el["h"] in hid or el.get("ax", 1) != 0:
                 continue                # (가로로 놓인 크기 · 가로 · 세로 레일만)
             why = lock_reason(s, rig, el)
+            col = (1.0, 0.74, 0.30, 1.0)
+            if not why and rest_edit_el(s, rig, el):
+                why, col = _tr("상태 입이 편집됩니다"), REST_COL
             if not why:
                 continue
             a = handle_matrix(rig, el, (0.0, 0.0)).translation
             b = handle_matrix(rig, el, (1.0, 0.0)).translation
             M3 = frame_matrix(rig, el).to_3x3()
             up = (M3 @ Vector((0.0, 1.0, 0.0))).normalized()
-            g = out.setdefault((el["uid"], why), {"rows": [], "up": up})
+            g = out.setdefault((el["uid"], why), {"rows": [], "up": up,
+                                                  "col": col})
             g["rows"].append((a, b))
         res = []
         for (uid, why), g in out.items():
@@ -3036,7 +3058,8 @@ def lock_notes(s, rig):
             gap = (b - a).length * 0.22
             if len(rows) > 1:
                 gap = abs((rows[1][0] - a).dot(g["up"])) * 0.62
-            res.append((why, a - g["up"] * gap, b - g["up"] * gap))
+            res.append((why, a - g["up"] * gap, b - g["up"] * gap,
+                        g["col"]))
         return res
     except Exception as e:
         print("FSKR lock notes:", e)
@@ -3055,8 +3078,8 @@ def _note_draw():
                 not getattr(s, "mouth_gizmo", True) or \
                 overlays_hidden(ctx, s):
             return
-        notes = [(w9, a9, b9, (1.0, 0.74, 0.30, 1.0), False)
-                 for w9, a9, b9 in lock_notes(s, rig)]
+        notes = [(w9, a9, b9, c9, False)
+                 for w9, a9, b9, c9 in lock_notes(s, rig)]
         for _img, _q, _uv, a9, b9, on9 in rest_thumbs(s, rig):
             notes.append((_tr("상태 입"), a9, b9,
                           REST_COL if on9 else (1.0, 1.0, 1.0, 1.0), True))
@@ -3117,16 +3140,20 @@ def lock_marks(s, rig):
     try:
         hid = set(_HID.get(rig.name) or ())
         for el in elements(s, rig):
-            if el["kind"] not in ("tw", "open") or el["h"] in hid or \
-                    not locked_el(s, rig, el):
+            if el["kind"] not in ("tw", "open") or el["h"] in hid:
                 continue
+            col9 = LOCK_COL
+            if not locked_el(s, rig, el):
+                if not rest_edit_el(s, rig, el):
+                    continue
+                col9 = REST_COL         # 상태 입을 고치는 중인 슬라이더: 하늘색
             pts = []
             for nm in (el.get("f"), el["h"]):
                 pb = rig.pose.bones.get(nm or "")
                 if pb is not None:
                     pts += _shape_lines(rig, pb)
             if pts:
-                out.append((pts, LOCK_COL, KEY_WIDTH))
+                out.append((pts, col9, KEY_WIDTH))
     except Exception as e:
         print("FSKR lock marks:", e)
     return out
