@@ -2635,10 +2635,14 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
                     continue
                 gz.el = el
                 gz.scale_basis = float(el.get("gs", 1.0))
-                try:                      # 고리 색 = 손잡이 색
+                try:                      # 고리 색 = 손잡이 색 (잠겼으면 회색)
                     c9 = tuple(rig.pose.bones[el["h"]].color.custom.normal)
-                    if rig.pose.bones[el["h"]].color.palette == 'CUSTOM':
+                    if locked_el(s, rig, el):
+                        gz.color = LOCK_COL[:3]
+                    elif rig.pose.bones[el["h"]].color.palette == 'CUSTOM':
                         gz.color = c9
+                    else:
+                        gz.color = (1.0, 0.82, 0.12)
                 except Exception:
                     pass
                 ov = _OVERRIDE.get(el["h"])
@@ -2851,6 +2855,138 @@ def locked_el(s, rig, el):
         return False
 
 
+def lock_reason(s, rig, el):
+    """잠긴 까닭 (화면에 적을 글). 안 잠겼으면 ''."""
+    try:
+        from . import atlas as AT
+        from . import atlas_vp as AV
+        it = AT._find(s, el["uid"])
+        if it is None or el.get("kind") != "tw":
+            return ""
+        k = int(el["d"].get("tw", 6))
+        if not AV.tw_on(rig, it, k):
+            return _tr("추가 입을 골라야 움직일 수 있습니다")
+        if AV.tw_locked(rig, it, k):
+            return _tr("입 벌림 슬라이더가 '열림'에 가 있어야 합니다")
+    except Exception:
+        pass
+    return ""
+
+
+_NOTE_FONT = {"id": None}
+
+
+def _note_font():
+    """한글이 나오는 글꼴 (컨트롤러 글자와 같은 것). 못 찾으면 기본 글꼴."""
+    if _NOTE_FONT["id"] is None:
+        fid = 0
+        try:
+            import blf
+            import os
+            from . import atlas_vp as AV
+            f = AV._cjk_font()
+            fp = bpy.path.abspath(f.filepath) if f is not None else ""
+            if fp and os.path.exists(fp):
+                v = blf.load(fp)
+                if v is not None and v >= 0:
+                    fid = v
+        except Exception as e:
+            print("FSKR note font:", e)
+        _NOTE_FONT["id"] = fid
+    return _NOTE_FONT["id"]
+
+
+def lock_notes(s, rig):
+    """잠긴 슬라이더 묶음 아래에 적을 글: [(글, 왼쪽 끝 · 오른쪽 끝 (월드))].
+    같은 패널에서 같은 까닭이면 맨 아래 슬라이더 밑에 한 번만."""
+    out = {}
+    try:
+        hid = set(_HID.get(rig.name) or ())
+        for el in elements(s, rig):
+            if el["kind"] != "tw" or el["h"] in hid or el.get("ax", 1) != 0:
+                continue                # (가로로 놓인 크기 · 가로 · 세로 레일만)
+            why = lock_reason(s, rig, el)
+            if not why:
+                continue
+            a = handle_matrix(rig, el, (0.0, 0.0)).translation
+            b = handle_matrix(rig, el, (1.0, 0.0)).translation
+            M3 = frame_matrix(rig, el).to_3x3()
+            up = (M3 @ Vector((0.0, 1.0, 0.0))).normalized()
+            g = out.setdefault((el["uid"], why), {"rows": [], "up": up})
+            g["rows"].append((a, b))
+        res = []
+        for (uid, why), g in out.items():
+            rows = sorted(g["rows"], key=lambda r: r[0].dot(g["up"]))
+            a, b = rows[0]              # 맨 아래 레일
+            gap = (b - a).length * 0.22
+            if len(rows) > 1:
+                gap = abs((rows[1][0] - a).dot(g["up"])) * 0.62
+            res.append((why, a - g["up"] * gap, b - g["up"] * gap))
+        return res
+    except Exception as e:
+        print("FSKR lock notes:", e)
+        return []
+
+
+def _note_draw():
+    """(화면 좌표) 잠긴 슬라이더 아래의 안내 글."""
+    try:
+        ctx = bpy.context
+        if ctx.mode != 'POSE':
+            return
+        s = ctx.scene.fskr
+        rig = s.rig
+        if rig is None or getattr(s, "arrange", False) or \
+                not getattr(s, "mouth_gizmo", True) or \
+                overlays_hidden(ctx, s):
+            return
+        notes = lock_notes(s, rig)
+        if not notes:
+            return
+        import blf
+        from bpy_extras import view3d_utils as V
+        reg, rv = ctx.region, ctx.region_data
+        fid = _note_font()
+        for why, a, b in notes:
+            pa = V.location_3d_to_region_2d(reg, rv, a)
+            pb = V.location_3d_to_region_2d(reg, rv, b)
+            if pa is None or pb is None:
+                continue
+            wpx = (pb - pa).length
+            if wpx < 60.0:
+                continue                # 너무 멀리서 보면 생략 (글자가 뭉개짐)
+            blf.size(fid, 100)
+            tw9 = max(1.0, blf.dimensions(fid, why)[0])
+            px = max(9.0, min(22.0, 100.0 * (wpx * 1.25) / tw9))
+            blf.size(fid, px)
+            w9, h9 = blf.dimensions(fid, why)
+            cx, cy = (pa.x + pb.x) * 0.5, (pa.y + pb.y) * 0.5
+            x, y = cx - w9 * 0.5, cy - h9 * 0.5
+            blf.enable(fid, blf.SHADOW)
+            blf.shadow(fid, 3, 0.0, 0.0, 0.0, 0.9)
+            blf.shadow_offset(fid, 1, -1)
+            blf.color(fid, 1.0, 0.74, 0.30, 1.0)
+            blf.position(fid, x, y, 0)
+            blf.draw(fid, why)
+            blf.disable(fid, blf.SHADOW)
+    except Exception as e:
+        print("FSKR lock note:", e)
+
+
+_EN.update({
+    "추가 입을 골라야 움직일 수 있습니다": "Select an extra mouth to use these",
+    "입 벌림 슬라이더가 '열림'에 가 있어야 합니다":
+        "The mouth-open slider must be at 'Open'"})
+_JA.update({
+    "추가 입을 골라야 움직일 수 있습니다": "追加の口を選ぶと動かせます",
+    "입 벌림 슬라이더가 '열림'에 가 있어야 합니다":
+        "口の開きスライダーを「開き」まで上げてください"})
+_ZH.update({
+    "추가 입을 골라야 움직일 수 있습니다": "选择追加嘴型后才能调整",
+    "입 벌림 슬라이더가 '열림'에 가 있어야 합니다":
+        "张嘴滑块需要推到“张开”"})
+
+
 def lock_marks(s, rig):
     """잠긴 슬라이더의 레일 · 손잡이 테를 회색으로 덧그릴 선."""
     out = []
@@ -3004,6 +3140,7 @@ def _guide_draw():
 
 
 _GUIDE = [None]
+_NOTE = [None]      # 잠긴 슬라이더 아래 안내 글 (화면 좌표로 그림)
 _REG = []
 _KM = []            # (키맵, 항목): 손잡이를 고르고 Alt+R = 회전 0, Alt+G = 위치 0
 
@@ -3038,6 +3175,9 @@ def register():
         if _GUIDE[0] is None and not bpy.app.background:
             _GUIDE[0] = bpy.types.SpaceView3D.draw_handler_add(
                 _guide_draw, (), 'WINDOW', 'POST_VIEW')
+        if _NOTE[0] is None and not bpy.app.background:
+            _NOTE[0] = bpy.types.SpaceView3D.draw_handler_add(
+                _note_draw, (), 'WINDOW', 'POST_PIXEL')
     except Exception as e:
         print("FSKR guide overlay register:", e)
     for cls in (FSKR_OT_mouth_grab, FSKR_OT_handle_key, FSKR_OT_handle_rotate,
@@ -3060,6 +3200,13 @@ def unregister():
     except Exception:
         pass
     _GUIDE[0] = None
+    try:
+        if _NOTE[0] is not None:
+            bpy.types.SpaceView3D.draw_handler_remove(_NOTE[0], 'WINDOW')
+    except Exception:
+        pass
+    _NOTE[0] = None
+    _NOTE_FONT["id"] = None
     while _REG:
         cls = _REG.pop()
         try:

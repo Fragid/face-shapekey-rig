@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.359
+
+- Locked sliders show the reason as text right below them in the viewport ("입 벌림 슬라이더가 '열림'에 가 있어야 합니다" / "추가 입을 골라야 움직일 수 있습니다").
+- The handle ring of a locked slider is grey too (1.0.358 only greyed the rail).
+- The open-slider lock from 1.0.357 now applies only to extra mouths with "말할 때 세로로 뻐끔" enabled, since only those are scaled vertically by the open value.
+
 ## v1.0.358
 
 - Sliders that cannot be moved right now are shown grey (handle ring, rail and handle outline): size / width / height while the open slider is not at full, and size / width / height / anchor while no extra mouth is selected.

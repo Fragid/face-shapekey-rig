@@ -1739,8 +1739,12 @@ def tw_locked(rig, it, k):
     모양을 기준으로 정한다.)"""
     from . import mouth as MO
     # 0 = 가로, 1 = 세로, 8 = 크기 (가로 · 세로를 같은 비율로 바꾸는 슬라이더)
-    return (k in (0, 1, 8) and MO.ex_now(rig, it) >= 0
-            and MO.open_now(rig, it) < OPEN_FULL)
+    idx = MO.ex_now(rig, it)
+    if k not in (0, 1, 8) or idx < 0:
+        return False
+    if MO.ex_tw(it, idx)[5] < 0.5:
+        return False        # '말할 때 세로로 뻐끔'이 꺼진 입: 열림이 크기를 안 바꿈
+    return MO.open_now(rig, it) < OPEN_FULL
 
 
 def tw_get(it, idx, k):
