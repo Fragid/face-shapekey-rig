@@ -7912,6 +7912,109 @@ def flat_fit_box(context, s, arm, bone, obs, cen, pad=1.3):
     return npts
 
 
+FLAT_VALS = "FSKR_HeadFlatVals"
+
+
+def flat_vals_stale():
+    """세기 값이 아직 노드 그룹의 드라이버로 들어오는가 (예전 방식)."""
+    ng = bpy.data.node_groups.get(FLAT_GROUP)
+    if ng is None or "Strength" not in ng.nodes:
+        return False
+    ad = ng.animation_data
+    return bool(ad is not None and len(ad.drivers)) or "Vals" not in ng.nodes
+
+
+def flat_vals_setup(rig):
+    """세기 · 옆모습 값을 '노드 그룹의 드라이버' 대신 도우미 Empty 의 위치로
+    넘긴다.
+
+    지오메트리 노드 그룹에 드라이버가 하나라도 있으면 블렌더가 그 모디파이어를
+    '시간에 따라 바뀌는 것'으로 취급해서, 프레임이 바뀔 때마다 (아무것도 안
+    움직여도) 머리 메시를 다시 계산한다. 그러면 머리에 붙은 얼굴 캔버스와
+    머리카락 그림자까지 프레임마다 전부 다시 계산된다 (실측: 프레임당
+    227 ms → 0.6 ms). 오브젝트의 위치에 건 드라이버는 그렇게 취급되지 않는다.
+    """
+    ng = bpy.data.node_groups.get(FLAT_GROUP)
+    if ng is None or "Strength" not in ng.nodes or "Side" not in ng.nodes:
+        return False
+    N, L = ng.nodes, ng.links
+    hp = bpy.data.objects.get(FLAT_VALS)
+    if hp is None:
+        hp = bpy.data.objects.new(FLAT_VALS, None)
+        cen = bpy.data.objects.get(FLAT_CENTER)
+        col = None
+        if cen is not None and cen.users_collection:
+            col = cen.users_collection[0]
+        if col is None:
+            col = bpy.context.scene.collection
+        col.objects.link(hp)
+        hp.empty_display_size = 0.001
+        hp.hide_select = True
+        hp.hide_render = True
+        hp.hide_viewport = True
+    hp.location = (float(N["Strength"].outputs[0].default_value),
+                   float(N["Side"].outputs[0].default_value), 0.0)
+    # 드라이버: 리그 값 → 도우미의 위치 x (세기), y (옆모습)
+    srcs = {}
+    ad = ng.animation_data
+    if ad is not None:
+        for fc in list(ad.drivers):
+            for i, nm in enumerate(("Strength", "Side")):
+                if ('nodes["%s"]' % nm) in fc.data_path:
+                    try:
+                        t = fc.driver.variables[0].targets[0]
+                        srcs[i] = (t.id, t.data_path)
+                    except Exception:
+                        pass
+            ad.drivers.remove(fc)
+        if not len(ad.drivers) and ad.action is None:
+            try:
+                ng.animation_data_clear()
+            except Exception:
+                pass
+    for i, (pn, _dv, _desc) in enumerate(FLAT_PROPS):
+        src = srcs.get(i)
+        if src is None and rig is not None and pn in rig.keys():
+            src = (rig, '["%s"]' % pn)
+        if src is None or src[0] is None:
+            continue
+        try:
+            hp.driver_remove("location", i)
+        except Exception:
+            pass
+        fc = hp.driver_add("location", i)
+        d = fc.driver
+        d.type = 'SCRIPTED'
+        for v in list(d.variables):
+            d.variables.remove(v)
+        var = d.variables.new()
+        var.name = "v"
+        var.type = 'SINGLE_PROP'
+        t = var.targets[0]
+        t.id_type = 'OBJECT'
+        t.id = src[0]
+        t.data_path = src[1]
+        d.expression = "v"
+    # 노드: 값 노드 대신 도우미의 위치를 읽음
+    oi = N.get("Vals")
+    if oi is None:
+        oi = N.new('GeometryNodeObjectInfo')
+        oi.name = oi.label = "Vals"
+        oi.transform_space = 'ORIGINAL'
+        oi.location = (-1900, -300)
+        sx = N.new('ShaderNodeSeparateXYZ')
+        sx.name = sx.label = "ValsXYZ"
+        sx.location = (-1750, -300)
+        L.new(oi.outputs['Location'], sx.inputs[0])
+        for i, nm in enumerate(("Strength", "Side")):
+            for lk in list(N[nm].outputs[0].links):
+                to = lk.to_socket
+                L.remove(lk)
+                L.new(sx.outputs[i], to)
+    oi.inputs['Object'].default_value = hp
+    return True
+
+
 def flat_value(name):
     ng = bpy.data.node_groups.get(FLAT_GROUP)
     n = ng.nodes.get(name) if ng is not None else None
@@ -8085,18 +8188,19 @@ def flat_apply(context, s, arm, bone, obs, cen):
             rig.id_properties_ui(pn).update(description=desc)
         except Exception:
             pass
-        sock = ng.nodes[node].outputs[0]
         try:
-            sock.driver_remove("default_value")
+            ng.nodes[node].outputs[0].default_value = float(rig[pn])
         except Exception:
             pass
-        _drv_vars(sock, None, "v", [("v", rig, '["%s"]' % pn)])
+    # (노드 그룹에 드라이버를 걸면 프레임마다 머리를 다시 계산한다: 도우미로)
+    flat_vals_setup(rig)
     for o in obs:
         _flat_add_mod(o, ng)
     # 새 드라이버는 의존 관계가 잡힌 뒤 한 번 더 건드려야 살아남
     context.view_layer.update()
-    if ng.animation_data is not None:
-        for fc in ng.animation_data.drivers:
+    hp9 = bpy.data.objects.get(FLAT_VALS)
+    if hp9 is not None and hp9.animation_data is not None:
+        for fc in hp9.animation_data.drivers:
             fc.driver.expression = fc.driver.expression
     rig.update_tag()
     context.view_layer.update()

@@ -2603,6 +2603,12 @@ def _brow_tick():
             for sc in bpy.data.scenes:
                 s = getattr(sc, "fskr", None)
                 if s is not None and s.rig is not None and sc == c2.scene:
+                    try:        # 머리 납작하게: 프레임마다 다시 계산되던 것
+                        from . import eye as EY
+                        if EY.flat_vals_stale():
+                            EY.flat_vals_setup(s.rig)
+                    except Exception as e:
+                        print("FSKR flatten upgrade:", e)
                     try:        # 예전 버전의 입 노드 그룹 · 핀 색을 지금 것으로
                         from . import mouth as MO
                         MO.upgrade_all(s)

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.367
+
+- Head flatten: the strength values were passed through drivers on the geometry node group, which makes Blender treat the modifier as time-dependent and re-evaluate the head, the face canvas and the hair shadows on every frame change even when nothing moves. They now come from the location of a hidden helper empty (`FSKR_HeadFlatVals`); the result is identical. Existing files are upgraded on load.
+
 ## v1.0.366
 
 - Scrubbing / playback: controller handles are no longer moved on every frame change (that re-evaluated the whole rig a second time per frame); they are synced once ~0.1 s after the frame stops changing.
