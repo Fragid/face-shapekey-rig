@@ -13,6 +13,7 @@
   - 아무것도 안 움직이는데 프레임마다 다시 계산됨
   - 표정 키 분리 전후로 화면에 나가는 값이 달라짐 / 리그로 값이 샘
 """
+import json
 import os
 import shutil
 import sys
@@ -491,6 +492,67 @@ def run():
               and not [o for o in bpy.data.objects
                        if o.name.startswith(EY.HSH_SRC)],
               "%d → %d points" % (full, light))
+
+    # ---- 번역: 영어 · 일본어 · 중국어 표가 빠짐없이 차 있는가 ----
+    import re
+    import pkgutil
+    import importlib
+    for m9 in pkgutil.iter_modules(A.__path__):
+        importlib.import_module("face_shapekey_rig." + m9.name)
+    HG = re.compile(r"[\uac00-\ud7a3]")
+    KANA = re.compile(r"[\u3040-\u30ff]")
+    LAT = re.compile(r"[A-Za-z]")
+    same_ok = {"아이폰 IP", "확인"}
+    miss = []
+    for k, e in CO._EN.items():
+        if not HG.search(k) or k in ("한국어", "Language / 언어"):
+            continue
+        j, z = CO._JA.get(k), CO._ZH.get(k)
+        if j is None or HG.search(j) or \
+                (j == e and LAT.search(j) and k not in same_ok):
+            miss.append("JA " + k)
+        if z is None or HG.search(z) or KANA.search(z) or \
+                (z == e and LAT.search(z) and k not in same_ok):
+            miss.append("ZH " + k)
+    check("translations: every string has Japanese and Chinese",
+          not miss, "; ".join(miss[:5]))
+
+    # ---- 언어를 바꾸면 뷰포트 글자가 그 언어 · 그 언어 글꼴로 ----
+    lg0 = CO._lang_get
+    wrong = []
+    try:
+        for lg in ("EN", "JA", "ZH", "KO"):
+            CO._lang_get = lambda lg=lg: lg
+            AV.relabel_all()
+            AV._auto_tick()
+            for ob in bpy.data.objects:
+                if ob.type != 'FONT' or "fskr_lbl" not in ob.keys():
+                    continue
+                b9 = ob.data.body
+                own = "".join(t9 for t9, tr9 in json.loads(ob["fskr_lbl"])
+                              if not tr9)      # (사용자가 지은 이름은 그대로)
+                b9 = b9.replace(own, "") if own else b9
+                if lg != "KO" and HG.search(b9):
+                    wrong.append("%s %s" % (lg, b9))
+                if lg == "ZH" and (KANA.search(b9) or re.search(
+                        r"[A-Za-z]{3,}", b9.replace("Shift", ""))):
+                    wrong.append("%s %s" % (lg, b9))
+                sc9 = AV.font_script(ob.data.body)
+                if any(ord(c9) > 127 for c9 in ob.data.body) and \
+                        os.path.basename(ob.data.font.filepath) not in [
+                            os.path.basename(p9)
+                            for p9 in AV.font_paths(ob.data.body)]:
+                    wrong.append("%s font %s" % (lg, ob.data.body))
+            if AV.font_script("情绪") != ("JA" if lg == "JA" else
+                                         "ZH" if lg == "ZH" else "KO") \
+                    or AV.font_script("일반") != "KO":
+                wrong.append("%s script" % lg)
+    finally:
+        CO._lang_get = lg0
+        AV.relabel_all()
+        AV._auto_tick()
+    check("language switch: viewport labels and fonts follow", not wrong,
+          "; ".join(wrong[:5]))
 
     print()
     print("\n".join(LV.diag_lines()))

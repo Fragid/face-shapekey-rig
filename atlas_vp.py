@@ -593,7 +593,7 @@ def _limit(pb, xr, yr):
     c.min_z = c.max_z = 0.0
 
 
-_FONT_PATHS = (
+_FONT_KO = (
     "C:/Windows/Fonts/malgun.ttf",
     "C:/Windows/Fonts/gulim.ttc",
     "/System/Library/Fonts/AppleSDGothicNeo.ttc",
@@ -601,16 +601,69 @@ _FONT_PATHS = (
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
 )
+_FONT_JA = (
+    "C:/Windows/Fonts/YuGothM.ttc",
+    "C:/Windows/Fonts/meiryo.ttc",
+    "C:/Windows/Fonts/msgothic.ttc",
+    "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
+    "/System/Library/Fonts/Hiragino Sans GB.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+)
+_FONT_ZH = (
+    "C:/Windows/Fonts/msyh.ttc",
+    "C:/Windows/Fonts/msyh.ttf",
+    "C:/Windows/Fonts/simhei.ttf",
+    "C:/Windows/Fonts/simsun.ttc",
+    "/System/Library/Fonts/PingFang.ttc",
+    "/System/Library/Fonts/STHeiti Medium.ttc",
+    "/System/Library/Fonts/Hiragino Sans GB.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+)
+_FONT_PATHS = _FONT_KO          # (예전 이름)
+_FONT_SETS = {'KO': _FONT_KO, 'JA': _FONT_JA, 'ZH': _FONT_ZH}
 
 
-def _cjk_font():
-    """한글/일본어/중국어 라벨용 시스템 폰트 (Blender 기본 폰트엔 한글 없음)."""
+def font_script(text=None):
+    """이 글을 그릴 글꼴 묶음: 'KO' · 'JA' · 'ZH'.
+    한글이 있으면 한국어 글꼴, 가나가 있으면 일본어 글꼴 (말굽고딕에는 간체자가,
+    중국어 글꼴에는 한글이 없어서 글자가 네모로 깨진다). 한자만 있으면 지금
+    언어를 따르고, 그 밖에는 지금 언어의 글꼴."""
+    from .core import _lang_get
+    lg = _lang_get()
+    lg = lg if lg in ('JA', 'ZH') else 'KO'
+    for ch in (text or ""):
+        o = ord(ch)
+        if 0xAC00 <= o <= 0xD7A3 or 0x1100 <= o <= 0x11FF \
+                or 0x3130 <= o <= 0x318F:
+            return 'KO'
+    for ch in (text or ""):
+        if 0x3040 <= ord(ch) <= 0x30FF:
+            return 'JA'
+    return lg
+
+
+def font_paths(text=None):
+    """글에 맞는 글꼴 파일 후보 (앞에서부터). 맞는 묶음에 없으면 다른 묶음도."""
+    sc = font_script(text)
+    out = list(_FONT_SETS[sc])
+    for k in ('KO', 'ZH', 'JA'):
+        for p in _FONT_SETS[k]:
+            if p not in out:
+                out.append(p)
+    return out
+
+
+def _cjk_font(text=None):
+    """한글/일본어/중국어 라벨용 시스템 폰트 (Blender 기본 폰트엔 한글 없음).
+    글(text)에 든 글자와 지금 언어에 맞는 글꼴을 고른다."""
     import os
-    for f in bpy.data.fonts:
-        if f.filepath and os.path.basename(f.filepath).lower() in {
-                os.path.basename(p).lower() for p in _FONT_PATHS}:
-            return f
-    for p in _FONT_PATHS:
+    for p in font_paths(text):
+        bn = os.path.basename(p).lower()
+        for f in bpy.data.fonts:
+            if f.filepath and os.path.basename(
+                    f.filepath.replace("\\", "/")).lower() == bn:
+                return f
         if os.path.exists(p):
             try:
                 return bpy.data.fonts.load(p, check_existing=True)
@@ -694,9 +747,28 @@ def _lbl_body(parts):
 
 def _lbl_font(cu):
     if any(ord(ch) > 127 for ch in cu.body):
-        fnt = _cjk_font()
+        fnt = _cjk_font(cu.body)
         if fnt is not None and cu.font != fnt:
             cu.font = fnt
+
+
+def fonts_refresh():
+    """컨트롤러 글자(FPLBL…)의 글꼴을 글 내용 · 지금 언어에 맞는 것으로 다시 고름.
+    (중국어로 바꿨는데 한국어 글꼴 그대로라 글자가 네모로 깨지던 것). 바꾼 개수."""
+    n = 0
+    for ob in bpy.data.objects:
+        if ob.type != 'FONT':
+            continue
+        if not (ob.name.startswith("FPLBL") or "fskr_lbl" in ob.keys()):
+            continue
+        try:
+            f0 = ob.data.font
+            _lbl_font(ob.data)
+            if ob.data.font != f0:
+                n += 1
+        except Exception:
+            pass
+    return n
 
 
 def relabel_all():
@@ -709,9 +781,25 @@ def relabel_all():
             body = _lbl_body(parts)
             if ob.data.body != body:
                 ob.data.body = body
-                _lbl_font(ob.data)
+            _lbl_font(ob.data)
         except Exception:
             pass
+    fonts_refresh()
+    try:        # 입 패널의 글은 만들 때의 언어로 적혀 있다: 낡았으면 다시 만듦
+        for sc in bpy.data.scenes:
+            s = getattr(sc, "fskr", None)
+            if s is None or s.rig is None:
+                continue
+            for it in s.atlases:
+                if vp_exists(s.rig, it) and vp_stale(s.rig, it):
+                    vp_schedule(it.uid)
+    except Exception as e:
+        print("FSKR relabel rebuild:", e)
+    try:                        # 안내 글(화면에 직접 그리는 글)의 글꼴도 새로
+        from . import mouth_gz as GZ
+        GZ._NOTE_FONT["id"] = None
+    except Exception:
+        pass
 
 
 def _label(context, rig, name, body, size, bone, pos_w, src=None):
@@ -726,7 +814,7 @@ def _label(context, rig, name, body, size, bone, pos_w, src=None):
     cu.body = body
     cu.size = size
     if any(ord(ch) > 127 for ch in body):
-        fnt = _cjk_font()
+        fnt = _cjk_font(body)
         if fnt is not None:
             cu.font = fnt
     cu.align_x = 'CENTER'

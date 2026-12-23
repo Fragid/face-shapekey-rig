@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.382
+
+- Translations: 329 strings that were missing or only filled with English
+  now have English, Japanese and Chinese text (new module `l10n.py`).
+- Viewport label fonts follow the text and the chosen language (Korean:
+  Malgun Gothic, Japanese: Yu Gothic, Chinese: Microsoft YaHei, with
+  fallbacks), so simplified Chinese no longer shows as empty boxes.
+- Switching language refreshes labels and fonts at once and rebuilds the
+  mouth panel; existing labels get their font fixed after installing.
+- tests/check.py: translation table and language-switch checks.
+
 ## v1.0.381
 
 - Extra-mouth grid: hint text above the grid ("Shift + click = set as rest

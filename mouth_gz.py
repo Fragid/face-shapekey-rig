@@ -3084,6 +3084,15 @@ def lock_reason(s, rig, el):
 _NOTE_FONT = {"id": None}
 
 
+def _note_ref():
+    """글 높이를 재는 기준 글자 (지금 글꼴에 있는 글자여야 높이가 나옴)."""
+    try:
+        from . import atlas_vp as AV
+        return {'JA': "あ", 'ZH': "中"}.get(AV.font_script(), "가")
+    except Exception:
+        return "가"
+
+
 def _note_font():
     """한글이 나오는 글꼴 (컨트롤러 글자와 같은 것). 못 찾으면 기본 글꼴."""
     if _NOTE_FONT["id"] is None:
@@ -3178,7 +3187,7 @@ def _note_draw():
             tw9 = max(1.0, blf.dimensions(fid, why)[0])
             px = min(hpx * 1.25, 100.0 * (pc - pa).length / tw9, 22.0)
             blf.size(fid, px)
-            h9 = blf.dimensions(fid, "가")[1]
+            h9 = blf.dimensions(fid, _note_ref())[1]
             blf.enable(fid, blf.SHADOW)
             blf.shadow(fid, 3, 0.0, 0.0, 0.0, 0.9)
             blf.shadow_offset(fid, 1, -1)
@@ -3202,7 +3211,7 @@ def _note_draw():
                 px = max(9.0, min(22.0, 100.0 * (wpx * 1.25) / tw9))
             blf.size(fid, px)
             w9, _h9 = blf.dimensions(fid, why)
-            h9 = blf.dimensions(fid, "가")[1]      # (글마다 높이가 달라 흔들리지 않게)
+            h9 = blf.dimensions(fid, _note_ref())[1]      # (글마다 높이가 달라 흔들리지 않게)
             cx, cy = (pa.x + pb.x) * 0.5, (pa.y + pb.y) * 0.5
             x, y = (pa.x if left9 else cx - w9 * 0.5), cy - h9 * 0.5
             blf.enable(fid, blf.SHADOW)

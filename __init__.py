@@ -133,6 +133,10 @@ from .panels import (
     FSKR_PT_mocap,
     FSKR_PT_help,
 )
+from . import (blink as _blink, brow as _brow, emote as _emote,  # noqa
+               emote_plate as _emote_plate, mouth_gz as _mouth_gz,
+               mouth_plate as _mouth_plate)
+from . import l10n as _l10n     # 맨 마지막: 영어로 채워 둔 자리를 번역으로 덮음
 
 
 classes = (FSKR_CollectionItem, FSKR_PresetItem, FSKR_ChainItem,
