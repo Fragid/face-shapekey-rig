@@ -1344,14 +1344,14 @@ ANCHOR_COL = (1.0, 0.45, 0.85, 1.0)
 
 
 def anchor_marks(s, rig):
-    """'열림' 또는 '고정' 손잡이를 골랐거나 끄는 중이면: 추가 입이 줄어들 때
+    """'고정' 손잡이를 골랐거나 끄는 중이면: 추가 입이 줄어들 때
     제자리에 남는 선을 얼굴 위에 그린다 (눈 감기의 기준 높이 선과 같은 뜻)."""
     out = []
     try:
         done = set()
         for el in elements(s, rig):
-            if not (el["kind"] == "open" or (
-                    el["kind"] == "tw" and int(el["d"].get("tw", 6)) == 7)):
+            # '고정' 슬라이더를 고르거나 끄는 동안에만 (열림/닫힘에서는 안 보임)
+            if not (el["kind"] == "tw" and int(el["d"].get("tw", 6)) == 7):
                 continue
             if el["uid"] in done:
                 continue

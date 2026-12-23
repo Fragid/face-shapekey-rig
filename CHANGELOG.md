@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.364
+
+- The anchor line on the mouth shows only while the anchor slider is selected or dragged (no longer for the open slider).
+
 ## v1.0.363
 
 - Fix: a pin stayed drawn in the selected colour after another controller was selected (it remained the armature's active bone); the active bone is cleared now.
