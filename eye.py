@@ -8626,6 +8626,58 @@ def _hsh_raw(sh=None):
     return out
 
 
+def hsh_prune():
+    """대상 머리카락이 비어 있는 그림자 모디파이어를 지운다 (머리카락을 지우거나
+    바꾼 뒤 남은 것. 아무것도 만들지 않으면서 매번 계산 줄에 낀다). 지운 수."""
+    sh = hsh_object()
+    if sh is None:
+        return 0
+    raw = _hsh_raw(sh)
+    dead = [m for m, h in raw if h is None]
+    if not dead or len(dead) == len(raw):
+        return 0                        # (전부 비었으면 건드리지 않음)
+    for m in dead:
+        sh.modifiers.remove(m)
+    sh.update_tag()
+    return len(dead)
+
+
+HELPERS = "FSKR_Helpers"
+
+
+def helpers_tidy(s):
+    """이 애드온이 만든 숨은 도우미 오브젝트(표정 값 보관함 · 그림자용 사본 ·
+    머리 납작하게 값)를 컬렉션 하나에 모은다. 실수로 지우지 않게. 옮긴 수."""
+    from .core import VALS_PREFIX
+    rig = s.rig
+    obs = [o for o in bpy.data.objects
+           if o.name.startswith(VALS_PREFIX) or o.name.startswith(HSH_SRC)
+           or o.name == FLAT_VALS]
+    if not obs or rig is None:
+        return 0
+    col = bpy.data.collections.get(HELPERS)
+    if col is None:
+        col = bpy.data.collections.new(HELPERS)
+        par = rig.users_collection[0] if rig.users_collection \
+            else bpy.context.scene.collection
+        par.children.link(col)
+        try:
+            col.color_tag = 'COLOR_05'
+        except Exception:
+            pass
+    n = 0
+    for o in obs:
+        if col in o.users_collection and len(o.users_collection) == 1:
+            continue
+        for c in list(o.users_collection):
+            if c is not col:
+                c.objects.unlink(o)
+        if o.name not in col.objects:
+            col.objects.link(o)
+        n += 1
+    return n
+
+
 def _hsh_light_wanted(h):
     """가벼운 사본을 둘 만한 머리카락인가: 뷰포트 섭디비전이 2단계 이상."""
     return any(m.type == 'SUBSURF' and m.show_viewport and m.levels >= 2

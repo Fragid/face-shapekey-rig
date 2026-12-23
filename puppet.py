@@ -2610,6 +2610,8 @@ def _brow_tick():
                             EY.flat_vals_setup(s.rig)
                         if EY.hsh_light_stale(s):   # 그림자용 가벼운 사본
                             EY.hsh_light_sync(s)
+                        EY.hsh_prune()              # 대상이 빈 그림자 모디파이어
+                        EY.helpers_tidy(s)          # 도우미 오브젝트를 한곳에
                     except Exception as e:
                         print("FSKR flatten upgrade:", e)
                     try:        # 예전 버전의 입 노드 그룹 · 핀 색을 지금 것으로

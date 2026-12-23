@@ -1534,6 +1534,10 @@ class FSKR_OT_vals_split(bpy.types.Operator):
             r = CO.vals_split(rig)
             EY.gaze_split(s, rig)
             CO.rig_action_tidy(rig)
+            try:
+                EY.helpers_tidy(s)
+            except Exception:
+                pass
             self.report({'INFO'},
                         _tr("표정 값 %d개 · 드라이버 %d개 · 키 채널 %d개를 "
                             "옮겼습니다") % (r.get("props", 0),

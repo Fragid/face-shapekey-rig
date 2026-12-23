@@ -364,6 +364,49 @@ def _vals_move_fcurves(src, dst):
     return n
 
 
+_FOLLOW = {}
+
+
+def vals_follow(r):
+    """리그의 액션을 바꾸면 표정 액션도 짝(<리그 액션>_Face)으로 따라 바꾼다.
+    새로 붙인 리그 액션 안에 예전 방식의 표정 키(리그의 값 F-커브)가 들어
+    있으면 그 자리에서 짝 액션으로 옮긴다. 바뀐 게 있으면 True."""
+    try:
+        h = r.get(VALS_KEY)
+        if h is None:
+            return False
+        ad = r.animation_data
+        act = ad.action if ad is not None else None
+        key = (r.name, act.name if act is not None else None)
+        if _FOLLOW.get(r.name) == key:
+            return False
+        _FOLLOW[r.name] = key
+        if act is None:
+            return False        # 몸에 액션이 없으면 표정 액션은 그대로 둠
+        want = act.name + "_Face"
+        if h.animation_data is None:
+            h.animation_data_create()
+        cur = h.animation_data.action
+        if cur is None or cur.name != want:
+            if cur is not None:
+                cur.use_fake_user = True        # 떼어도 사라지지 않게
+            a2 = bpy.data.actions.get(want)
+            if a2 is None:
+                a2 = bpy.data.actions.new(want)
+            a2.use_fake_user = True
+            h.animation_data.action = a2
+        n = _vals_move_fcurves(r, h)            # 예전 방식으로 든 표정 키
+        if n:
+            try:
+                h.update_tag()
+            except Exception:
+                pass
+        return True
+    except Exception as e:
+        print("FSKR vals follow:", e)
+        return False
+
+
 def rig_action_tidy(rig):
     """리그의 액션에 F-커브가 하나도 없으면 액션을 뗀다: 빈 액션이라도 붙어
     있으면 블렌더가 프레임마다 리그 전체를 다시 계산한다."""

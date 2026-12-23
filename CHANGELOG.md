@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.375
+
+- Face-key split: the holder's action follows the rig's action (`<rig action>_Face`, created if missing, fake user set); old-style value fcurves found in a newly assigned rig action are moved on the spot.
+- Hair shadow modifiers whose hair input is empty are removed on load.
+- Helper objects (`FSKR_Values_*`, `FSKR_HshSrc_*`, `FSKR_HeadFlatVals`) are gathered into one `FSKR_Helpers` collection.
+
 ## v1.0.374
 
 - While the rest mouth is showing, the size / width / height sliders are unlocked and edit the rest cell (cyan rings and rails, cyan note "상태 입이 편집됩니다"); the N panel box edits the rest cell too.

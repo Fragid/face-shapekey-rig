@@ -2241,6 +2241,12 @@ def _on_depsgraph(scene, depsgraph=None):
         rig9 = scene.fskr.rig
         if rig9 is not None and CO.PV(rig9) is not rig9:
             CO.vals_select_sync(rig9)
+            if CO.vals_follow(rig9):        # 리그 액션을 바꿈 → 표정 액션도
+                try:
+                    from . import eye as _EY9
+                    _EY9.gaze_sync(scene.fskr, rig9, True)
+                except Exception:
+                    pass
             CO.rig_action_tidy(rig9)
             CO.mirror_fix(rig9)
             CO.mirror_sync(rig9)

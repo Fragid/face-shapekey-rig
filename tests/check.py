@@ -328,6 +328,39 @@ def run():
                   and any(abs(k.co[0] - 24) < 0.5 for k in fc.keyframe_points)
                   for fc in CO._action_fcurves(hold.animation_data)))
     sc.tool_settings.use_keyframe_insert_auto = False
+    # 리그 액션을 바꾸면 표정 액션도 짝으로 따라가는가 (예전 방식 키도 옮김)
+    hb = rig.pose.bones[0]
+    a1 = bpy.data.actions.new("ShotA")
+    rig.animation_data_create()
+    rig.animation_data.action = a1
+    hb.keyframe_insert("location", index=0, frame=1)
+    face_a = hold.animation_data.action
+    handlers(sc)
+    ok_a = hold.animation_data.action.name == "ShotA_Face"
+    a2 = bpy.data.actions.new("ShotB")
+    rig.animation_data.action = a2
+    hb.keyframe_insert("location", index=0, frame=1)
+    pn = MO.prop(it, "A")
+    rig[pn] = 0.0                       # 예전 방식: 리그의 값에 든 키
+    rig.keyframe_insert('["%s"]' % pn, frame=3)
+    del rig[pn]
+    C.view_layer.update()
+    handlers(sc)
+    fb = hold.animation_data.action
+    ok_b = fb.name == "ShotB_Face" and any(
+        fc.data_path == '["%s"]' % pn
+        for fc in CO._action_fcurves(hold.animation_data)) and not any(
+        fc.data_path.startswith('["')
+        for fc in CO._action_fcurves(rig.animation_data))
+    rig.animation_data.action = a1
+    handlers(sc)
+    check("split: face action follows the rig's action",
+          ok_a and ok_b and hold.animation_data.action.name == "ShotA_Face",
+          "%s %s → %s" % (ok_a, ok_b, hold.animation_data.action.name))
+    rig.animation_data.action = None
+    hold.animation_data.action = face_a
+    CO._FOLLOW.clear()
+    C.view_layer.update()
     d1 = driven(C, sc)
     check("merge operator runs",
           bpy.ops.fskr.vals_split(merge=True) == {'FINISHED'})
