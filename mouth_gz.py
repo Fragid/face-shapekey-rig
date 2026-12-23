@@ -742,6 +742,16 @@ def live(s, rig, el, uv):
             _GRID0[el["h"]] = (idx, MO.pos_mul(it) if k == 9
                                else tuple(MO.ex_tw(it, idx)))
         AV.tw_set(it, idx, k, AV.tw_from_t(k, uv[0]))
+        try:    # (끄는 동안 동기화가 본 손잡이를 옮기지 않게: 옮기면 리그 전체 재계산)
+            lv = AV._LAST.setdefault(it.uid, {}).setdefault("lv", {})
+            for e2 in elements(s, rig):
+                if e2["kind"] == "tw" and e2["uid"] == el["uid"] and \
+                        e2["h"] in lv:
+                    k2 = int(e2["d"].get("tw", 6))
+                    i2 = AV.tw_idx(rig, it, k2)
+                    lv[e2["h"]] = (i2, round(AV.tw_get(it, i2, k2), 3))
+        except Exception:
+            pass
         return True
     if el["kind"] == "pos":
         return _pos_live(s, rig, it, el, uv)
@@ -930,6 +940,17 @@ def _pos_rest_set(rig, it, el, uv):
         _GRID0[el["h"]] = ("rest", idx, tuple(MO.ex_tw(it, idx)))
     MO.ex_tw_set(it, idx, 2, max(-100.0, min(100.0, uv[0] * R9)))
     MO.ex_tw_set(it, idx, 3, max(-100.0, min(100.0, uv[1] * R9)))
+    # 동기화 쪽이 "값이 바뀌었으니 본 손잡이를 옮기자"로 보지 않게 알려 둠:
+    # 끄는 동안 본을 옮기면 그때마다 캐릭터 전체가 다시 계산된다 (손을 뗄 때 한 번만)
+    try:
+        b = rig.pose.bones[el["h"]]
+        tw = MO.ex_tw(it, idx)
+        lv = AV._LAST.setdefault(it.uid, {}).setdefault("lv", {})
+        lv[el["h"]] = ((round(b.location[0], 5), round(b.location[1], 5)),
+                       ("rest", idx, round(tw[2], 3), round(tw[3], 3),
+                        MO.pos_mul(it)))
+    except Exception:
+        pass
     return idx
 
 

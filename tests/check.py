@@ -250,6 +250,33 @@ def run():
               and GZ.rest_edit_el(s, rig, pos)
               and abs(pbp.location[0] / pos["pm"] - 0.4) < 0.01,
               "%.1f %.1f" % (twr[2], twr[3]))
+        # 끄는 동안: 셰이더를 다시 만들지도, 본 손잡이를 옮기지도 않는가
+        tick(sc)
+        handlers(sc)
+        C.view_layer.update()
+        n_ref = [0]
+        ref0 = MO.refresh
+
+        def _cnt(*a, **k):
+            n_ref[0] += 1
+            return ref0(*a, **k)
+        MO.refresh = _cnt
+        loc0 = tuple(pbp.location)
+        tt = []
+        for i in range(8):
+            t0 = time.perf_counter()
+            GZ.live(s, rig, pos, (0.02 * i, -0.01 * i))
+            C.view_layer.update()
+            tt.append((time.perf_counter() - t0) * 1000.0)
+        MO.refresh = ref0
+        moved = tuple(pbp.location) != loc0
+        GZ.cancel(s, pos)
+        MO.tk_flush()
+        C.view_layer.update()
+        check("rest mouth: dragging the pad is live (no rebuild, no rig)",
+              n_ref[0] == 0 and not moved
+              and sorted(tt)[4] < max(15.0, base * 0.7),
+              "%.0f ms per move, %d refreshes" % (sorted(tt)[4], n_ref[0]))
         GZ.commit(s, rig, op, (0.5, 0.0))
         tick(sc)
         handlers(sc)

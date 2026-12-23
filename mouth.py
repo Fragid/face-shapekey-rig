@@ -939,7 +939,7 @@ def ex_tw_set(it, idx, k, val):
         v[1] = v[0]                      # 같이: 세로도 가로 값으로
     d[str(int(idx))] = [round(x, 3) for x in v]
     it["mex_tw"] = json.dumps(d)
-    if k in (0, 1, 4, 6, 7) and _tk_live(it, idx):
+    if k in (0, 1, 2, 3, 4, 6, 7) and _tk_live(it, idx):
         return          # 끄는 동안은 숫자만 넘기고, 손을 떼면 한 번에 적어 넣음
     on_change(it, bpy.context)
 
@@ -1027,7 +1027,8 @@ def _tk_live(it, idx):
     """다문 높이·고정할 곳의 값을 캔버스 속성으로 바로 넘김. 못 하면 False."""
     import time
     ng = bpy.data.node_groups.get(group_name(it))
-    if ng is None or "LT_tkrx" not in ng.nodes:
+    if ng is None or "LT_tkrx" not in ng.nodes or \
+            "LT_tkbx" not in ng.nodes:
         return False
     obs = _live_obs(it)
     if not obs:
@@ -1037,6 +1038,8 @@ def _tk_live(it, idx):
     for ob in obs:
         ob[live_name(it, "tkrx")] = float(xp9[2])
         ob[live_name(it, "tkry")] = float(xp9[3])
+        ob[live_name(it, "tkbx")] = float(xp9[0])      # 놓일 중심 (좌우 · 상하)
+        ob[live_name(it, "tkby")] = float(xp9[1])
         ob[live_name(it, "tkk")] = float(k9)
         ob[live_name(it, "tkd")] = float(d9)
         ob[live_name(it, "tkon")] = 1.0
@@ -1107,7 +1110,7 @@ def ex_place(it, idx):
 
 
 def _sig(s, it):
-    return json.dumps([14, consts(it), keys(it), float(it.mthr),
+    return json.dumps([15, consts(it), keys(it), float(it.mthr),
                        [ex_place(it, i9) + ex_talk(it, i9)
                         for i9 in ex_allowed(it)], prop_bend(it),
                        prop_set(it), [prop(it, k) for k in keys(it)[1:]],
@@ -1123,7 +1126,7 @@ def _topo(s, it, cs=None):
     ks = keys(it)
     same = [[[cs[si][k][lo:hi] == cs[0][k][lo:hi] for _f, lo, hi in _CF]
              for k in ks] for si in range(1, len(cs))]
-    return json.dumps([14, ks, len(cs), prop_set(it), prop_ex(it),
+    return json.dumps([15, ks, len(cs), prop_set(it), prop_ex(it),
                        list(ex_allowed(it)),
                        int(it.cols), int(it.rows),
                        [prop(it, k) for k in ks[1:]],
@@ -1478,6 +1481,16 @@ def _group_build(s, it):
         la.attribute_name = live_name(it, k8)
         Lk.new(la.outputs["Fac"], lt_r.inputs[i8])
     ex_one = vmix(ex_one, lt_r.outputs[0], lt_on.outputs["Fac"])
+    # 위치(놓일 중심)도 끄는 동안에는 캔버스 속성으로 바로 받음: 노드 숫자를 고치면
+    # 마우스가 움직일 때마다 머티리얼이 통째로 다시 평가돼서 심하게 버벅였다
+    lt_b = node("ShaderNodeCombineXYZ")
+    for i8, k8 in enumerate(("tkbx", "tkby")):
+        la = node("ShaderNodeAttribute")
+        la.name = la.label = "LT_" + k8
+        la.attribute_type = 'OBJECT'
+        la.attribute_name = live_name(it, k8)
+        Lk.new(la.outputs["Fac"], lt_b.inputs[i8])
+    ex_bc = vmix(ex_bc, lt_b.outputs[0], lt_on.outputs["Fac"])
     # 추가 입은 세로로만 뻐끔: 벌림 = 따로 있는 값 (W_OPEN)
     #   f = 1 - K·(1 - 벌림),  세로 비율 ÷ f,  놓일 중심 y += D·(1 - f)
     if best is not None:
@@ -1731,7 +1744,8 @@ def upgrade_all(s):
             if ng is None:
                 continue
             if ng.get("fskr_sig", "") != _sig(s, it) or \
-                    ("W_" + OPEN) not in ng.nodes or "Rest" not in ng.nodes:
+                    ("W_" + OPEN) not in ng.nodes or \
+                    "Rest" not in ng.nodes or "LT_tkbx" not in ng.nodes:
                 ensure_props(s.rig, it)
                 refresh(s, it)
                 n += 1
