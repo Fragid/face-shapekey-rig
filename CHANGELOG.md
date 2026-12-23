@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.370
+
+- Parts tab: the IME button next to name fields cached its `path_from_id` result (about 1 ms per call on the user's machine, 5 per sidebar redraw).
+
 ## v1.0.369
 
 - New, opt-in: "표정 키 분리" (N panel, under the performance box). Face values (mouth, eye parts, emotes, blink, brows, gaze) and their keys move from the rig object to a holder empty `FSKR_Values_<rig>`; all drivers are retargeted. With no keys left on the rig, scrubbing face-only animation no longer re-evaluates the character (159 -> 0.6 ms/frame with mouth keys, 130 -> 42 ms with mouth + gaze keys in the test file). Fully reversible with "되돌리기".

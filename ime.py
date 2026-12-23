@@ -539,10 +539,27 @@ class FSKR_OT_ime_input(bpy.types.Operator):
         return {'FINISHED'}
 
 
+_PATHS = {}
+
+
 def ime_btn(layout, owner, attr="name"):
     """이름 칸 옆 '가' 버튼. owner는 scene 아래 데이터."""
+    # path_from_id 는 한 번에 1 ms 쯤 걸린다 (패널을 그릴 때마다 칸 수만큼).
+    # 포인터로 기억해 두고, 그 경로가 아직 같은 것을 가리키는지만 빠르게 확인
     try:
-        p = owner.path_from_id()
+        ptr = owner.as_pointer()
+        p = _PATHS.get(ptr)
+        if p is not None:
+            try:
+                if owner.id_data.path_resolve(p).as_pointer() != ptr:
+                    p = None
+            except Exception:
+                p = None
+        if p is None:
+            p = owner.path_from_id()
+            if len(_PATHS) > 4000:
+                _PATHS.clear()
+            _PATHS[ptr] = p
     except Exception:
         return
     if getattr(owner, "id_data", None) is not None and \
