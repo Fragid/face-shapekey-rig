@@ -2679,6 +2679,183 @@ def brow_links(s, rig):
     return out
 
 
+# ------------------------------------------------------------------
+# 키프레임 표시: 값에 키가 있으면 손잡이 뒤의 레일 · 틀 색이 바뀐다
+# ------------------------------------------------------------------
+# 지금 프레임에 키 = 노랑, 다른 프레임에만 키가 있음(애니메이션 됨) = 연보라.
+# (블렌더 프로퍼티 칸의 노랑 / 초록과 같은 뜻.) 본 색을 바꾸면 캐릭터 리그를 다시
+# 계산해서 느려지므로, 레일 · 틀 위에 같은 모양의 선을 색만 바꿔 덧그린다.
+
+KEY_COL_ON = (1.0, 0.86, 0.12, 1.0)         # 지금 프레임에 키
+KEY_COL_ANIM = (0.80, 0.64, 1.0, 1.0)       # 키는 있지만 지금 프레임은 아님
+KEY_WIDTH = 3.0
+_KEYC = {"sig": None, "t": 0.0, "idx": {}}
+
+
+def key_paths(s, rig, el):
+    """이 손잡이의 값이 들어가는 F-커브 경로들 (리그 기준)."""
+    k = el["kind"]
+    props = []
+    try:
+        if k in ("bbase", "tw"):
+            return []                   # 설정값 (키 없음)
+        if k == "gaze":
+            return ['pose.bones["%s"].location' % el["h"]]
+        if k == "bpos":
+            from . import brow as BR
+            st9 = BR.stack_of(s, el["uid"])
+            if st9 is not None:
+                props = [BR.prop(s, st9, el["side"], ax) for ax in "xyr"]
+                if el.get("tilt"):
+                    props.append(BR.prop(s, st9, "T", "r"))
+        elif k == "blink":
+            from . import blink as BK
+            st9 = BK.stack_of(s, el["uid"])
+            if st9 is not None:
+                props = [BK.prop(s, st9, el.get("side", ""))]
+        elif k == "lrot":
+            from . import blink as BK
+            st9 = BK.stack_of(s, el["uid"])
+            if st9 is not None:
+                props = [BK.rot_prop(s, st9, sd) for sd in
+                         ((el["side"],) if el.get("side") else ("L", "R"))]
+        elif k in ("esz", "eps", "ero"):
+            from . import eye as EY
+            EM, est, k9 = _emo(s, el)
+            L9 = EM.slots(est)[k9] if est is not None else None
+            if L9 is not None:
+                props = [f(est, L9) for f in (
+                    EY._p_vis, EY._prop_cell, EY._p_sx, EY._p_sy,
+                    EY._p_px, EY._p_py, EY._p_rot)]
+        elif k == "pos":
+            d = el.get("d") or {}
+            props = [d.get("px"), d.get("py")]
+        elif k in ("open", "pad"):
+            props = list((el.get("props") or {}).values())
+        else:
+            props = [el.get("prop")]
+    except Exception as e:
+        print("FSKR key paths:", el.get("h"), e)
+    return ['["%s"]' % p for p in props if p]
+
+
+def _key_index(rig):
+    """{경로: (지금 프레임에 키가 있는가)} : 키가 하나라도 있는 경로만."""
+    import time
+    from .core import _action_fcurves
+    ad = rig.animation_data
+    act = ad.action if ad else None
+    fr = bpy.context.scene.frame_current
+    now = time.time()
+    if act is None:
+        _KEYC.update(sig=None, idx={}, t=now)
+        return _KEYC["idx"]
+    fcs = _action_fcurves(ad)
+    sig = (act.name, fr, len(fcs), sum(len(fc.keyframe_points) for fc in fcs))
+    if sig == _KEYC["sig"] and now - _KEYC["t"] < 0.5:
+        return _KEYC["idx"]             # (키를 옮기기만 한 경우는 0.5초 안에 반영)
+    idx = {}
+    for fc in fcs:
+        kp = fc.keyframe_points
+        if not len(kp):
+            continue
+        on = False
+        lo, hi = 0, len(kp) - 1         # 키는 프레임 순서로 정렬돼 있음
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            x = kp[mid].co[0]
+            if abs(x - fr) < 0.5:
+                on = True
+                break
+            if x < fr:
+                lo = mid + 1
+            else:
+                hi = mid - 1
+        idx[fc.data_path] = idx.get(fc.data_path, False) or on
+    _KEYC.update(sig=sig, idx=idx, t=now)
+    return idx
+
+
+def key_state(s, rig, el, idx=None):
+    """'ON' (지금 프레임에 키) / 'ANIM' (다른 프레임에 키) / None."""
+    idx = _key_index(rig) if idx is None else idx
+    st9 = None
+    for p in key_paths(s, rig, el):
+        v = idx.get(p)
+        if v is True:
+            return 'ON'
+        if v is False:
+            st9 = 'ANIM'
+    return st9
+
+
+def _shape_lines(rig, pb):
+    """본 모양의 선들 (월드 좌표, 두 점씩)."""
+    from . import atlas_vp as AV
+    sh = pb.custom_shape
+    if sh is None or sh.type != 'MESH':
+        return []
+    M = AV._shape_matrix(rig, pb)
+    return [M @ Vector(p) for p in AV._mesh_lines(sh.data)]
+
+
+def key_marks(s, rig):
+    """키가 있는 손잡이들의 레일 · 틀을 덧그릴 선: [(점들, 색, 굵기)]."""
+    out = []
+    try:
+        idx = _key_index(rig)
+        if not idx:
+            return out
+        els = elements(s, rig)
+        share = {}
+        for el in els:
+            share[el.get("f")] = share.get(el.get("f"), 0) + 1
+        hid = set(_HID.get(rig.name) or ())
+        for el in els:
+            st9 = key_state(s, rig, el, idx)
+            if st9 is None or el["h"] in hid:
+                continue
+            col = KEY_COL_ON if st9 == 'ON' else KEY_COL_ANIM
+            fb = rig.pose.bones.get(el.get("f") or "")
+            ax = axes_of(el)
+            pts = []
+            if fb is not None and share.get(el.get("f")) == 1 and \
+                    fb.custom_shape is not None and \
+                    not fb.custom_shape.name.startswith("WGT_FP_spr_none"):
+                pts = _shape_lines(rig, fb)         # 이 손잡이만의 틀: 그대로
+            elif ax[0] != ax[1] or el["kind"] in ("blink", "lrot", "esz",
+                                                  "ero"):
+                a = handle_matrix(rig, el, (0.0, 0.0)).translation
+                b = handle_matrix(rig, el, (1.0, 0.0)).translation
+                pts = [a, b]                        # 여럿이 함께 쓰는 판의 레일
+            elif el["kind"] == "eps":
+                c = [handle_matrix(rig, el, q).translation
+                     for q in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+                pts = [c[0], c[1], c[1], c[2], c[2], c[3], c[3], c[0]]
+            else:                                   # 시선 · 눈썹: 손잡이의 테
+                pb = rig.pose.bones.get(el["h"])
+                if pb is not None:
+                    pts = _shape_lines(rig, pb)
+            if pts:
+                out.append((pts, col, KEY_WIDTH))
+        # 드라이버 방식의 컨트롤러 (본 위치에 키가 들어감)
+        from .core import _is_handle_name
+        for pb in rig.pose.bones:
+            if not _is_handle_name(pb.name):
+                continue
+            v = idx.get('pose.bones["%s"].location' % pb.name)
+            if v is None:
+                continue
+            fb = rig.pose.bones.get(pb.name + "_frame")
+            pts = _shape_lines(rig, fb) if fb is not None else []
+            if pts:
+                out.append((pts, KEY_COL_ON if v else KEY_COL_ANIM,
+                            KEY_WIDTH))
+    except Exception as e:
+        print("FSKR key marks:", e)
+    return out
+
+
 def _guide_draw():
     """기준 높이 손잡이를 골라 두면 그 높이가, 속눈썹 회전 손잡이를 골라 두면
     그쪽 피벗이 얼굴 위에 보인다. 블렌더 이동 화살표로 옮길 때도 따라온다.
@@ -2708,6 +2885,7 @@ def _guide_draw():
         ls = brow_links(s, rig)         # 눈썹: 가운데 → 좌우 연결선 (항상)
         if _AXIS.get("pts"):            # G 로 끄는 중의 축 고정 선
             ls.append((_AXIS["pts"], _AXIS["col"], 2.0))
+        ls += key_marks(s, rig)         # 키가 있는 손잡이: 레일 · 틀 색
         for pb in rig.pose.bones:
             n = pb.name
             if not n.startswith("FP_eyp_") or not _sel_get(pb):

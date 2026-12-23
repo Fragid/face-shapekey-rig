@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.356
+
+- Keyframe indication on viewport controllers: the rail / frame behind a handle is redrawn yellow when its value has a key on the current frame and light purple when it is keyed on other frames. Covers mouth panel sliders, pads and grid, eye panel rails (blink, lash rotation, emote size / rotation / position), gaze and eyebrow handles, and driver-mode handles. Drawn as an overlay (no rig re-evaluation); key lookup is cached per frame.
+
 ## v1.0.355
 
 - Saved defaults for sprite-mode controllers (eyebrows incl. rotation / tilt, gaze, blink, lash rotation, emote position, mouth position / pad): "손잡이 기본값" box in the controller tab (save all / save selected / reset all / clear). Alt+G and Alt+R now return a handle to its saved default, or to 0 when none is saved. Stored on the rig as `fskr_handle_defaults`.
