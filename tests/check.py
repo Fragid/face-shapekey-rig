@@ -232,7 +232,31 @@ def run():
                       - AV.tw_from_t(0, 0.8)) < 0.6
               and GZ.rest_edit_el(s, rig, tw2["twX"]) and len(notes) == 1,
               str(notes))
+        # 입 위치 패드도 상태 입의 위치만 고침 (전체 입 위치 값은 그대로)
+        pos = next(e for e in GZ.elements(s, rig) if e["kind"] == "pos")
+        hv = CO.PV(rig)
+        g0 = (float(hv[pos["d"]["px"]]), float(hv[pos["d"]["py"]]))
+        GZ.commit(s, rig, pos, (0.4, -0.2))
+        twr = MO.ex_tw(it, ok_cells[1])
+        R9 = AV.REST_POS_R * MO.pos_mul(it)
+        handlers(sc)
+        C.view_layer.update()
+        pbp = rig.pose.bones[pos["h"]]
+        check("rest mouth: position pad moves only the rest cell",
+              abs(twr[2] - 0.4 * R9) < 0.01 and abs(twr[3] + 0.2 * R9) < 0.01
+              and g0 == (float(hv[pos["d"]["px"]]),
+                         float(hv[pos["d"]["py"]]))
+              and tuple(MO.ex_tw(it, MO.ex_now(rig, it)))[2:4] == sel0[2:4]
+              and GZ.rest_edit_el(s, rig, pos)
+              and abs(pbp.location[0] / pos["pm"] - 0.4) < 0.01,
+              "%.1f %.1f" % (twr[2], twr[3]))
         GZ.commit(s, rig, op, (0.5, 0.0))
+        tick(sc)
+        handlers(sc)
+        C.view_layer.update()
+        check("rest mouth: pad returns to the whole-mouth position after",
+              not GZ.rest_edit_el(s, rig, pos)
+              and abs(pbp.location[0] / pos["pm"] - 0.4) > 0.05)
         check("rest mouth: above the threshold the sliders lock again",
               sorted(k for k, e in tw2.items()
                      if GZ.locked_el(s, rig, e)) == ["twS", "twX", "twY"]

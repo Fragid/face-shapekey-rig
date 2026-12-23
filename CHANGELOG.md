@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.376
+
+- While the rest mouth is showing, the mouth position pad edits only the rest cell's offset (cyan ring and frame, no keys); it returns to the whole-mouth position otherwise.
+
 ## v1.0.375
 
 - Face-key split: the holder's action follows the rig's action (`<rig action>_Face`, created if missing, fake user set); old-style value fcurves found in a newly assigned rig action are moved on the spot.

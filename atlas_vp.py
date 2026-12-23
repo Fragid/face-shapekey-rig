@@ -125,6 +125,7 @@ _VOW_GAP = 0.05     # 모음 슬라이더 사이 간격
 _VOW_ROW = 0.055    # 가로 슬라이더 줄 간격
 _NONE_W = 0.7       # 추가 입 격자 왼쪽 '없음' 칸의 폭 (칸 폭 대비)
 REST_GAP = 0.012    # 격자 아랫변 ~ '상태 입' 줄 사이
+REST_POS_R = 50.0   # 상태 입을 고칠 때 입 위치 패드의 범위 (칸 크기의 ±%, × 배율)
 _POSM = 0.04        # 입 위치 패드 반지름
 _TW_H = 0.07        # '고정' 세로 슬라이더의 길이
 _SZ_W = 0.125       # 추가 입 가로·세로 크기 슬라이더의 길이
@@ -1866,6 +1867,31 @@ def _sync_pos(rig, it, m, d, b, last, from_frame):
     P = m.get("pp", _POSM)
     from .mouth import pos_mul
     mul = pos_mul(it)
+    from . import mouth as MO
+    if MO.rest_showing(rig, it):
+        # 상태 입이 나오는 중: 패드는 그 칸의 위치(좌우 · 상하 %)를 고친다
+        idx = MO.rest_now(rig, it)
+        tw = MO.ex_tw(it, idx)
+        R9 = REST_POS_R * mul
+        cur = ("rest", idx, round(tw[2], 3), round(tw[3], 3), mul)
+        loc = (round(max(-P, min(P, b.location[0])), 5),
+               round(max(-P, min(P, b.location[1])), 5))
+        h = d["h"]
+        prev = last.get(h)
+        if from_frame or prev is None or prev[1] != cur:
+            u = max(-1.0, min(1.0, tw[2] / R9))
+            v = max(-1.0, min(1.0, tw[3] / R9))
+            if abs(b.location[0] - u * P) > 1e-6 or \
+                    abs(b.location[1] - v * P) > 1e-6:
+                b.location[0], b.location[1] = u * P, v * P
+            loc = (round(b.location[0], 5), round(b.location[1], 5))
+        elif prev[0] != loc:                 # 본 손잡이를 직접 옮김
+            MO.ex_tw_set(it, idx, 2, loc[0] / P * R9)
+            MO.ex_tw_set(it, idx, 3, loc[1] / P * R9)
+            tw = MO.ex_tw(it, idx)
+            cur = ("rest", idx, round(tw[2], 3), round(tw[3], 3), mul)
+        last[h] = (loc, cur)
+        return
     R = float(d.get("R") or 0.04) * mul
     bx, by = d.get("base") or (0.0, 0.0)
     cur = (round(float(PV(rig)[px]), 6), round(float(PV(rig)[py]), 6), mul)

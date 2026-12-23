@@ -920,8 +920,25 @@ def _pos_ob(el):
     return ob
 
 
+def _pos_rest_set(rig, it, el, uv):
+    """상태 입이 나오는 중: 입 위치 패드로 그 칸의 위치(%)를 고침. 고친 칸."""
+    from . import atlas_vp as AV
+    from . import mouth as MO
+    idx = MO.rest_now(rig, it)
+    R9 = AV.REST_POS_R * float(el.get("mul", 1.0))
+    if el["h"] not in _GRID0:           # 취소하면 돌아갈 값
+        _GRID0[el["h"]] = ("rest", idx, tuple(MO.ex_tw(it, idx)))
+    MO.ex_tw_set(it, idx, 2, max(-100.0, min(100.0, uv[0] * R9)))
+    MO.ex_tw_set(it, idx, 3, max(-100.0, min(100.0, uv[1] * R9)))
+    return idx
+
+
 def _pos_live(s, rig, it, el, uv):
     from . import eye as EY
+    from . import mouth as MO
+    if MO.rest_showing(rig, it):
+        _pos_rest_set(rig, it, el, uv)
+        return True
     ob = _pos_ob(el)
     d = el["d"]
     if ob is None or d.get("px") not in PV(rig).keys():
@@ -952,6 +969,19 @@ def _pos_commit(s, rig, it, el, uv):
     from . import atlas_vp as AV
     from . import mouth as MO
     d = el["d"]
+    if MO.rest_showing(rig, it):        # 상태 입의 위치만 (키 없음: 칸 설정)
+        idx = _pos_rest_set(rig, it, el, uv)
+        _GRID0.pop(el["h"], None)
+        b = rig.pose.bones[el["h"]]
+        x, y = uv_local(el, uv)
+        b.location[0], b.location[1] = x, y
+        tw = MO.ex_tw(it, idx)
+        lv = AV._LAST.setdefault(it.uid, {}).setdefault("lv", {})
+        lv[el["h"]] = ((round(b.location[0], 5), round(b.location[1], 5)),
+                       ("rest", idx, round(tw[2], 3), round(tw[3], 3),
+                        MO.pos_mul(it)))
+        AV._tag(rig, it)
+        return True
     if d.get("px") not in PV(rig).keys():
         return False
     tx, ty = _pos_target(el, uv)
@@ -1024,6 +1054,10 @@ def cancel(s, el):
                 MO.ex_tw_put(it, v0[0], v0[1])
         return
     if el["kind"] == "pos":
+        v0 = _GRID0.pop(el["h"], None)
+        it = AT._find(s, el["uid"])
+        if v0 is not None and it is not None and v0[0] == "rest":
+            MO.ex_tw_put(it, v0[1], v0[2])      # 상태 입의 위치를 되돌림
         _pos_clear(el)
         return
     if el["kind"] == "gaze":
@@ -2976,12 +3010,15 @@ def locked_el(s, rig, el):
 
 def rest_edit_el(s, rig, el):
     """이 슬라이더가 지금 '상태 입'의 크기를 고치는 중인가."""
-    if el.get("kind") != "tw":
+    if el.get("kind") not in ("tw", "pos"):
         return False
     try:
         from . import atlas as AT
         from . import atlas_vp as AV
         it = AT._find(s, el["uid"])
+        if it is not None and el["kind"] == "pos":
+            from . import mouth as MO       # 입 위치 패드: 상태 입의 위치
+            return MO.rest_showing(rig, it)
         return it is not None and AV.tw_rest(
             rig, it, int(el["d"].get("tw", 6)))
     except Exception:
@@ -3140,7 +3177,7 @@ def lock_marks(s, rig):
     try:
         hid = set(_HID.get(rig.name) or ())
         for el in elements(s, rig):
-            if el["kind"] not in ("tw", "open") or el["h"] in hid:
+            if el["kind"] not in ("tw", "open", "pos") or el["h"] in hid:
                 continue
             col9 = LOCK_COL
             if not locked_el(s, rig, el):
