@@ -157,7 +157,7 @@ def _sliders_morph(it):
                     "s": b + "_opn_sel", "n": 2, "name": _tr("열림"),
                     "H": round(H9, 4),
                     "ticks": [_tr("닫힘"), _tr("열림")],
-                    "props": {k: MO.prop(it, k) for k in MO.keys(it)[1:]}})
+                    "props": {MO.OPEN: MO.prop_open(it)}})
     if ok:      # 지금 고른 추가 입의 '다문 높이'와 '고정할 곳'
         out.append({"kind": "tw", "h": b + "_twA", "f": b + "_twA_frame",
                     "s": b + "_twA_sel", "n": 2, "tw": 7,
@@ -1819,7 +1819,11 @@ def _sync_open(rig, it, m, d, b, last, from_frame):
         if raw != cur:                       # 값이 기준
             b.location[1] = cur * H
             raw = cur
+    elif MO.ex_now(rig, it) < 0:             # 추가 입 전용: 제자리로
+        b.location[1] = cur * H
+        raw = cur
     elif last[rk] != raw:                    # 사용자가 끎
+        MO.open_ensure(rig, it)
         vals = MO.open_vals(rig, it, raw)
         props = []
         for k, v in vals.items():

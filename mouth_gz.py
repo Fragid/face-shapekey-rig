@@ -69,7 +69,7 @@ def elements(s, rig):
                 if h in rig.pose.bones and (h + "_frame") in rig.pose.bones:
                     out.append({"uid": it.uid, "kind": "open", "h": h,
                                 "f": h + "_frame", "slots": {},
-                                "props": dict(d.get("props") or {}),
+                                "props": {MO.OPEN: MO.prop_open(it)},
                                 "prop": "", "snap": 0.0, "pm": 1.0,
                                 "vh": float(d.get("H") or 0.2),
                                 "d": d, "m": m, "target": it.target})
@@ -1140,6 +1140,9 @@ def commit(s, rig, el, uv):
     x, y = uv_local(el, uv)
     lv = AV._LAST.setdefault(it.uid, {}).setdefault("lv", {})
     if el["kind"] == "open":
+        if MO.ex_now(rig, it) < 0:          # 추가 입 전용
+            return False
+        MO.open_ensure(rig, it)
         props = {k: p for k, p in el["props"].items() if p in rig.keys()}
         for k, p in props.items():
             rig[p] = float(ws.get(k, 0.0))
@@ -2931,7 +2934,7 @@ LOCK_COL = (0.50, 0.50, 0.52, 1.0)      # 잠긴(못 움직이는) 슬라이더
 def locked_el(s, rig, el):
     """지금 못 움직이는 슬라이더인가: 추가 입을 안 골랐거나(크기 · 가로 · 세로 ·
     고정), '열림'이 끝까지가 아니라서(크기 · 가로 · 세로) 잠긴 것."""
-    if el.get("kind") != "tw":
+    if el.get("kind") not in ("tw", "open"):
         return False
     try:
         from . import atlas as AT
@@ -2939,6 +2942,9 @@ def locked_el(s, rig, el):
         it = AT._find(s, el["uid"])
         if it is None:
             return False
+        if el["kind"] == "open":            # 열림/닫힘은 추가 입 전용
+            from . import mouth as MO
+            return MO.ex_now(rig, it) < 0
         k = int(el["d"].get("tw", 6))
         return (not AV.tw_on(rig, it, k)) or AV.tw_locked(rig, it, k)
     except Exception:
@@ -3083,7 +3089,7 @@ def lock_marks(s, rig):
     try:
         hid = set(_HID.get(rig.name) or ())
         for el in elements(s, rig):
-            if el["kind"] != "tw" or el["h"] in hid or \
+            if el["kind"] not in ("tw", "open") or el["h"] in hid or \
                     not locked_el(s, rig, el):
                 continue
             pts = []

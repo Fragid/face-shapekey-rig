@@ -292,6 +292,32 @@ def prop(it, k):
     return ("%s_%s" % (a, k)) if a else ("fskr_at_%s_v%s" % (it.uid, k))
 
 
+OPEN = "OPEN"       # 추가 입의 벌림 (모음 A·I·U·E·O 와는 따로 있는 값)
+
+
+def prop_open(it):
+    """추가 입 벌림 (0 다묾 ~ 1 다 벌림) 리그 프로퍼티 이름."""
+    return prop(it, OPEN)
+
+
+def open_ensure(rig, it):
+    """벌림 프로퍼티가 없으면 만든다 (기본 1 = 다 벌림). 이름을 돌려줌."""
+    p = prop_open(it)
+    if rig is None:
+        return p
+    if p not in rig.keys():
+        rig[p] = 1.0
+        try:
+            rig.id_properties_ui(p).update(
+                min=0.0, max=1.0, soft_min=0.0, soft_max=1.0, default=1.0,
+                description="%s: extra mouth open" % it.name)
+        except Exception:
+            pass
+    elif not isinstance(rig[p], float):
+        rig[p] = float(rig[p])
+    return p
+
+
 def prop_set(it):
     a = AT._apk(it)
     return (a + "_MouthSet") if a else ("fskr_at_%s_ms" % it.uid)
@@ -598,6 +624,7 @@ def ensure_props(rig, it):
                 description="%s: %s" % (it.name, label(it, k)))
         except Exception:
             pass
+    open_ensure(rig, it)
     p = prop_bend(it)
     if p not in rig.keys():
         rig[p] = 0.0
@@ -874,19 +901,20 @@ def ex_tw_set(it, idx, k, val):
 
 
 def open_now(rig, it):
-    """지금 벌림 (0 다묾 ~ 1 다 벌림) = 모음 값 중 가장 큰 값."""
-    m = 0.0
-    for k in keys(it)[1:]:
-        try:
-            m = max(m, float(rig[prop(it, k)]))
-        except Exception:
-            pass
-    return max(0.0, min(1.0, m))
+    """지금 추가 입 벌림 (0 다묾 ~ 1 다 벌림). 모음 값과는 상관없는 따로 있는
+    값이다 (1.0.361 부터). 아직 없으면 1."""
+    try:
+        return max(0.0, min(1.0, float(rig[prop_open(it)])))
+    except Exception:
+        return 1.0
 
 
 def open_vals(rig, it, t):
-    """벌림을 t로 맞춘 모음 값 {키: 값}: 입 모양(모음 비율)은 그대로 두고 크기만
-    바꿈. 전부 0이면 첫 모음(A)으로 벌림."""
+    """벌림을 t로 맞춘 값 {OPEN: t}. 모음 값은 건드리지 않는다."""
+    return {OPEN: round(max(0.0, min(1.0, float(t))), 4)}
+
+
+def _open_vals_old(rig, it, t):
     ks = keys(it)[1:]
     cur = {}
     for k in ks:
@@ -1035,7 +1063,7 @@ def ex_place(it, idx):
 
 
 def _sig(s, it):
-    return json.dumps([consts(it), keys(it), float(it.mthr),
+    return json.dumps([13, consts(it), keys(it), float(it.mthr),
                        [ex_place(it, i9) + ex_talk(it, i9)
                         for i9 in ex_allowed(it)], prop_bend(it),
                        prop_set(it), [prop(it, k) for k in keys(it)[1:]],
@@ -1051,7 +1079,7 @@ def _topo(s, it, cs=None):
     ks = keys(it)
     same = [[[cs[si][k][lo:hi] == cs[0][k][lo:hi] for _f, lo, hi in _CF]
              for k in ks] for si in range(1, len(cs))]
-    return json.dumps([12, ks, len(cs), prop_set(it), prop_ex(it),
+    return json.dumps([13, ks, len(cs), prop_set(it), prop_ex(it),
                        list(ex_allowed(it)),
                        int(it.cols), int(it.rows),
                        [prop(it, k) for k in ks[1:]],
@@ -1289,6 +1317,19 @@ def _group_build(s, it):
         d9 = math('SUBTRACT', ln.outputs["Fac"], W[k])
         W[k] = math('MULTIPLY_ADD', d9, live.outputs["Fac"])
         Lk.new(ng.nodes["W_" + k].outputs[0], W[k].node.inputs[2])
+    # 추가 입 벌림: 모음과는 따로 있는 값 (끄는 동안에는 L_OPEN)
+    on9 = node("ShaderNodeValue")
+    on9.name = on9.label = "W_" + OPEN
+    on9.outputs[0].default_value = 1.0
+    if rig is not None:
+        _drive(on9.outputs[0], rig, "min(max(v,0),1)", open_ensure(rig, it))
+    lo9 = node("ShaderNodeAttribute")
+    lo9.name = lo9.label = "L_" + OPEN
+    lo9.attribute_type = 'OBJECT'
+    lo9.attribute_name = live_name(it, OPEN)
+    W_open = math('MULTIPLY_ADD', math('SUBTRACT', lo9.outputs["Fac"],
+                                       on9.outputs[0]), live.outputs["Fac"])
+    Lk.new(on9.outputs[0], W_open.node.inputs[2])
     thr = node("ShaderNodeValue")
     thr.name = thr.label = "Threshold"
     thr.outputs[0].default_value = float(it.mthr)
@@ -1381,12 +1422,12 @@ def _group_build(s, it):
         la.attribute_name = live_name(it, k8)
         Lk.new(la.outputs["Fac"], lt_r.inputs[i8])
     ex_one = vmix(ex_one, lt_r.outputs[0], lt_on.outputs["Fac"])
-    # 말할 때 세로로만 뻐끔: 벌림 = 모음 슬라이더 중 가장 큰 값
+    # 추가 입은 세로로만 뻐끔: 벌림 = 따로 있는 값 (W_OPEN)
     #   f = 1 - K·(1 - 벌림),  세로 비율 ÷ f,  놓일 중심 y += D·(1 - f)
     if best is not None:
         tks = node("ShaderNodeSeparateXYZ")
         Lk.new(ex_tk, tks.inputs[0])
-        omo = math('MAXIMUM', math('SUBTRACT', 1.0, best), 0.0)
+        omo = math('MAXIMUM', math('SUBTRACT', 1.0, W_open), 0.0)
         f9 = math('MAXIMUM', math('SUBTRACT', 1.0,
                                   math('MULTIPLY', tks.outputs[0], omo)),
                   0.02)
@@ -1590,14 +1631,14 @@ def live_set(rig, it, vals):
         return False
     for ob in obs:
         ch = False
-        for k in keys(it)[1:]:
+        for k in keys(it)[1:] + [OPEN]:
             if k in vals:
                 v = float(vals[k])
             else:
                 try:
                     v = max(0.0, min(1.0, float(rig[prop(it, k)])))
                 except Exception:
-                    v = 0.0
+                    v = 1.0 if k == OPEN else 0.0
             n = live_name(it, k)
             if abs(float(ob.get(n, -1.0)) - v) > 1e-6:
                 ob[n] = v
@@ -1875,7 +1916,10 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
             o = float(opens[f]) if f < len(opens) else full
             arr[k][f] = max(0.35, min(1.0, o / full))
     done = False
-    for k in VOWELS:
+    # 추가 입 벌림: 어느 모음이든 가장 큰 값 (추가 입도 같이 뻐끔거리게)
+    arr[OPEN] = [max(arr[k][i] for k in VOWELS) for i in range(n)]
+    open_ensure(rig, it)
+    for k in list(VOWELS) + [OPEN]:
         v = arr[k]
         # 구간 경계를 한 프레임씩 풀어 줌 (툭 끊기지 않게)
         sm = [0.0] * n

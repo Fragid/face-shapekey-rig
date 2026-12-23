@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.361
+
+- The open slider is its own value now (rig prop `…_OPEN`, default 1) and no longer changes the A·I·U·E·O values or the 2D pad; it is for extra mouths only and is locked (grey) when no extra mouth is selected.
+- Auto lipsync also bakes keys on the open value so extra mouths keep flapping (re-bake older lipsync once).
+
 ## v1.0.360
 
 - Extra mouths always follow the open slider vertically; the per-mouth "말할 때 세로로 뻐끔" switch is gone (closed height and anchor stay per mouth).
