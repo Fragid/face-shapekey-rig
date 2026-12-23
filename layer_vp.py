@@ -1290,6 +1290,107 @@ def _prof_count_ui():
     _PROF["ui"] += 1
 
 
+def diag_lines(scene=None):
+    """지금 상태를 글로 (성능 측정 파일 맨 위에 붙임): 버전 · 표정 키 분리 ·
+    키가 어디 있는지 · 입 · 그림자 설정. 문제를 볼 때 추측하지 않으려고."""
+    out = []
+
+    def add(k, v):
+        out.append("  %-26s %s" % (k, v))
+    try:
+        from . import core as CO
+        from . import atlas as AT
+        from . import atlas_vp as AV
+        from . import eye as EY
+        from . import mouth as MO
+        scene = scene or bpy.context.scene
+        s = scene.fskr
+        rig = s.rig
+        ver = ""
+        try:
+            import os
+            with open(os.path.join(os.path.dirname(__file__),
+                                   "blender_manifest.toml"),
+                      encoding="utf-8") as f:
+                for ln in f:
+                    if ln.startswith("version"):
+                        ver = ln.split("=")[1].strip().strip('"')
+                        break
+        except Exception:
+            pass
+        add("addon / blender", "%s / %s" % (ver, bpy.app.version_string))
+        add("file", bpy.data.filepath or "(unsaved)")
+        add("mode / frame", "%s / %d" % (bpy.context.mode,
+                                         scene.frame_current))
+        if rig is None:
+            add("rig", "None")
+            return out
+        hold = CO.PV(rig)
+        split = hold != rig
+        add("rig", "%s (bones %d)" % (rig.name, len(rig.pose.bones)))
+        add("face keys split", "ON → %s" % hold.name if split else "off")
+
+        def fcs(o):
+            ad = o.animation_data
+            if ad is None or ad.action is None:
+                return "no action"
+            f = CO._action_fcurves(ad)
+            nb = sum(1 for x in f if x.data_path.startswith("pose.bones"))
+            return "%s: %d fcurves (bones %d, values %d)" % (
+                ad.action.name, len(f), nb, len(f) - nb)
+        add("rig action", fcs(rig))
+        if split:
+            add("values action", fcs(hold))
+            add("rig mirrors", len([k for k in rig.keys()
+                                    if k.startswith(CO.VALS_MIRROR)]))
+        add("  → whole character re-evaluates on every frame",
+            "YES (rig has an action)" if rig.animation_data is not None
+            and rig.animation_data.action is not None else "no")
+        add("value props", len(hold.keys()))
+        add("scrub defer / pending", "%s / %s" % (AV.DEFER,
+                                                  AV.scrub_pending()))
+        add("overlays hidden opt", getattr(s, "labels_ovl_hide", "?"))
+        for it in s.atlases:
+            if not AT.is_morph(it):
+                continue
+            xi = MO.ex_now(rig, it)
+            ng = bpy.data.node_groups.get(MO.group_name(it))
+            add("mouth '%s'" % it.name,
+                "extra %d · open %.2f · vowels %s" % (
+                    xi, MO.open_now(rig, it),
+                    [round(float(hold.get(MO.prop(it, k), 0.0)), 2)
+                     for k in MO.VOWELS]))
+            if xi >= 0:
+                tw = MO.ex_tw(it, xi)
+                add("  this extra mouth",
+                    "size %.0f/%.0f%% · closed height %.0f%% · anchor %d"
+                    % (tw[0], tw[1], tw[6], int(round(tw[7]))))
+            add("  shader group", "missing" if ng is None else (
+                "ok" if ng.get("fskr_sig", "") == MO._sig(s, it)
+                and ("W_" + MO.OPEN) in ng.nodes else "STALE"))
+        sh = EY.hsh_object()
+        if sh is not None:
+            raw = EY._hsh_raw(sh)
+            add("hair shadow", "%d sources (%d empty modifiers) · light %s"
+                " · proxies %d · stale %s" % (
+                    sum(1 for _m, h in raw if h is not None),
+                    sum(1 for _m, h in raw if h is None),
+                    getattr(s, "hsh_light", "?"),
+                    len([o for o in bpy.data.objects
+                         if o.name.startswith(EY.HSH_SRC)]),
+                    EY.hsh_light_stale(s)))
+        if bpy.data.node_groups.get(EY.FLAT_GROUP) is not None:
+            add("head flatten", "stale drivers %s" % EY.flat_vals_stale())
+        add("stacks", ", ".join("%s(%d)" % (st.name, len(st.layers))
+                                for st in s.eyes))
+        H = bpy.app.handlers
+        add("handlers frame/depsgraph", "%d / %d" % (
+            len(H.frame_change_post), len(H.depsgraph_update_post)))
+    except Exception as e:
+        out.append("  diag error: %r" % (e,))
+    return out
+
+
 def _perf_end():
     import io
     import pstats
@@ -1308,12 +1409,25 @@ def _perf_end():
     el = max(1e-6, time.perf_counter() - _PROF["t0"])
     out = io.StringIO()
     st = pstats.Stats(pr, stream=out)
-    tot = sum(v[2] for v in st.stats.values())   # 파이썬 자체 시간 합
-    out.write("Face Rig perf  elapsed %.1fs  python self-time %.3fs "
-              "(%.1f%%)  viewport redraws %d (%.0f/s)  sidebar redraws %d "
-              "(%.0f/s)\n\n" % (el, tot, tot / el * 100, _PROF["win"],
-                                  _PROF["win"] / el, _PROF["ui"],
-                                  _PROF["ui"] / el))
+    # 파이썬 자체 시간 합. 스레드가 잠금을 기다린 시간은 일한 게 아니라서 뺀다
+    # (다른 애드온의 대기 스레드 때문에 'python 93%' 처럼 부풀어 보였음)
+    wait = sum(v[2] for (fn, ln, name), v in st.stats.items()
+               if "acquire" in name and "lock" in name)
+    tot = sum(v[2] for v in st.stats.values()) - wait
+    mine = sum(v[2] for (fn, ln, name), v in st.stats.items()
+               if "face_shapekey_rig" in fn.replace("\\", "/"))
+    per = el / max(1, _PROF["win"]) * 1000.0
+    out.write("Face Rig perf  elapsed %.1fs  python %.3fs (%.1f%%, this "
+              "add-on %.3fs)  lock wait excluded %.1fs  viewport redraws "
+              "%d (%.0f/s, %.0f ms each)  sidebar redraws %d (%.0f/s)\n"
+              % (el, tot, tot / el * 100, mine, wait, _PROF["win"],
+                 _PROF["win"] / el, per, _PROF["ui"], _PROF["ui"] / el))
+    out.write("  per redraw: python %.1f ms (this add-on %.1f ms), the rest "
+              "(Blender evaluation + drawing) %.1f ms\n\n" % (
+                  tot / max(1, _PROF["win"]) * 1000.0,
+                  mine / max(1, _PROF["win"]) * 1000.0,
+                  max(0.0, per - tot / max(1, _PROF["win"]) * 1000.0)))
+    out.write("==== state ====\n" + "\n".join(diag_lines()) + "\n\n")
     st.sort_stats("cumulative").print_stats(45)
     st.sort_stats("tottime").print_stats(30)
     out.write("\n==== callers (누가 불렀는지) ====\n")
@@ -1326,9 +1440,12 @@ def _perf_end():
             rows.append((v[3], v[1], name, fn.replace("\\", "/")
                          .rsplit("/", 1)[-1], ln))
     rows.sort(reverse=True)
-    summ = ["%.0f%%  python %.2fs / %.1fs  ·  %s %.0f/s · %s %.0f/s" % (
-        tot / el * 100, tot, el, _tr("화면"), _PROF["win"] / el,
-        _tr("N패널"), _PROF["ui"] / el)]
+    summ = ["%s %.0f/s (%.0f ms) · python %.0f ms (%s %.0f ms) · "
+            "%s %.0f/s" % (
+                _tr("화면"), _PROF["win"] / el, per,
+                tot / max(1, _PROF["win"]) * 1000.0, _tr("이 애드온"),
+                mine / max(1, _PROF["win"]) * 1000.0,
+                _tr("N패널"), _PROF["ui"] / el)]
     for ct, nc, name, f, ln in rows[:8]:
         summ.append("%.3fs  x%d  %s (%s:%d)" % (ct, nc, name, f, ln))
     _PROF["summary"] = summ

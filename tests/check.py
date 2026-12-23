@@ -1,0 +1,338 @@
+"""릴리스 전 점검 (화면 없이 돈다).
+
+    pip install bpy            # 블렌더와 같은 버전
+    python tests/check.py /path/to/character.blend
+
+캐릭터 파일은 Face Rig 스프라이트 방식으로 세팅된 것이어야 한다 (입 시트 + 추가 입,
+시선 패드). 파일은 고치지 않는다 (메모리에서만 바꿈). 끝에 PASS/FAIL 요약을 찍고,
+하나라도 실패하면 종료 코드 1.
+
+잡으려는 것 (모두 실제로 냈던 버그):
+  - 예전 파일을 열었을 때 셰이더 · 드라이버가 새 구조로 안 바뀜
+  - 손잡이를 값이 같아도 다시 써서 캐릭터 전체가 두 번씩 계산됨
+  - 아무것도 안 움직이는데 프레임마다 다시 계산됨
+  - 표정 키 분리 전후로 화면에 나가는 값이 달라짐 / 리그로 값이 샘
+"""
+import os
+import shutil
+import sys
+import tempfile
+import time
+import traceback
+
+BLEND = [a for a in sys.argv[1:] if a.endswith(".blend")]
+if not BLEND:
+    print(__doc__)
+    sys.exit(2)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TMP = tempfile.mkdtemp(prefix="fskr_check_")
+PKG = os.path.join(TMP, "face_shapekey_rig")
+os.makedirs(PKG)
+for f in os.listdir(ROOT):
+    if f.endswith(".py") or f == "blender_manifest.toml":
+        shutil.copy(os.path.join(ROOT, f), PKG)
+sys.path.insert(0, TMP)
+
+import bpy  # noqa: E402
+import face_shapekey_rig as A  # noqa: E402
+
+A.register()
+from face_shapekey_rig import (atlas as AT, atlas_vp as AV, core as CO,  # noqa
+                               eye as EY, eye_vp as EV, layer_vp as LV,
+                               mouth as MO, mouth_gz as GZ, puppet as PP)
+
+RES = []
+
+
+def check(name, ok, info=""):
+    RES.append((name, bool(ok)))
+    print("%s  %-58s %s" % ("PASS" if ok else "FAIL", name, info))
+
+
+def load():
+    bpy.ops.wm.open_mainfile(filepath=BLEND[0], load_ui=False)
+    C = bpy.context
+    s = C.scene.fskr
+    PP._brow_tick()                     # 파일을 열 때 도는 업그레이드
+    C.view_layer.update()
+    PP.pose_together(C, s, active=s.rig)
+    C.scene.tool_settings.use_keyframe_insert_auto = False
+    AV.DEFER = True                     # (화면 없이: 타이머 대신 tick() 을 부름)
+    bpy.app.timers.register = lambda *a, **k: None
+    return C, C.scene, s, s.rig
+
+
+def tick(sc):
+    AV._SCRUB["t"] = 0
+    AV._SCRUB["pending"] = True
+    AV._scrub_tick()
+    bpy.context.view_layer.update()
+
+
+def handlers(sc):
+    dg = bpy.context.evaluated_depsgraph_get()
+    for f in list(bpy.app.handlers.depsgraph_update_post):
+        f(sc, dg)
+
+
+def T(fn):
+    t = time.perf_counter()
+    fn()
+    return (time.perf_counter() - t) * 1000.0
+
+
+def full_eval(C, rig, n=5):
+    C.view_layer.update()
+    v = []
+    for _ in range(n):
+        rig.update_tag()
+        v.append(T(C.view_layer.update))
+    return sorted(v)[len(v) // 2]
+
+
+def frame_cost(C, sc, lo=1, hi=16, n=8):
+    C.view_layer.update()
+    sc.frame_set(hi + 20)
+    C.view_layer.update()
+    t = time.perf_counter()
+    for i in range(n):
+        sc.frame_set(lo + (i % (hi - lo)))
+        C.view_layer.update()
+    return (time.perf_counter() - t) / n * 1000.0
+
+
+def driven(C, sc, frames=(1, 4, 8, 12, 16)):
+    """머티리얼 · 노드 그룹의 드라이버가 내는 값 (= 화면에 나가는 값)."""
+    out = {}
+    for f in frames:
+        sc.frame_set(f)
+        C.view_layer.update()
+        dg = C.evaluated_depsgraph_get()
+        trees = [m.node_tree for m in bpy.data.materials if m.node_tree] + \
+            list(bpy.data.node_groups)
+        for nt in trees:
+            if nt.animation_data is None:
+                continue
+            ne = nt.evaluated_get(dg)
+            for fc in nt.animation_data.drivers:
+                try:
+                    v = ne.path_resolve(fc.data_path)
+                    v = float(v[fc.array_index]) if hasattr(v, "__len__") \
+                        else float(v)
+                except Exception:
+                    continue
+                out[(f, nt.name, fc.data_path, fc.array_index)] = round(v, 4)
+    return out
+
+
+def same(a, b, tol=3e-4):
+    bad = [k for k in a if abs(a[k] - b.get(k, 9e9)) > tol]
+    return (not bad), "%d values, %d differ %s" % (len(a), len(bad), bad[:2])
+
+
+def run():
+    C, sc, s, rig = load()
+    its = [i for i in s.atlases if AT.is_morph(i)]
+    if not its:
+        check("file has a slider mouth", False)
+        return
+    it = its[0]
+    els = GZ.elements(s, rig)
+    op = next(e for e in els if e["kind"] == "open")
+    gr = next(e for e in els if e["kind"] == "grid")
+    ok_cells = sorted(gr["d"].get("ok") or [])
+
+    # ---- 1. 예전 파일 업그레이드 ----
+    ng = bpy.data.node_groups.get(MO.group_name(it))
+    check("old file: mouth shader rebuilt on load",
+          ng is not None and ("W_" + MO.OPEN) in ng.nodes
+          and ng.get("fskr_sig", "") == MO._sig(s, it))
+    check("old file: head flatten has no node-tree drivers",
+          not EY.flat_vals_stale())
+    check("old file: light shadow sources in sync", not EY.hsh_light_stale(s))
+
+    # ---- 2. 쓸데없이 다시 계산하지 않는가 ----
+    base = full_eval(C, rig)
+    print("      (one full character evaluation here: %.0f ms)" % base)
+    for label, cell in (("no extra mouth", -1),
+                        ("extra mouth picked", ok_cells[0] if ok_cells
+                         else -1)):
+        GZ.commit(s, rig, gr, AV._grid_loc(gr["m"], gr["d"], cell))
+        C.view_layer.update()
+        handlers(sc)
+        C.view_layer.update()
+        rig.update_tag()
+        C.view_layer.update()
+        handlers(sc)
+        again = T(C.view_layer.update)
+        check("handlers do not re-dirty the rig (%s)" % label,
+              again < max(3.0, base * 0.2), "%.1f ms" % again)
+    idle = frame_cost(C, sc, 60, 75)
+    has_act = rig.animation_data is not None and \
+        rig.animation_data.action is not None
+    if not has_act:
+        check("frame change with no keys costs nothing",
+              idle < max(3.0, base * 0.15), "%.1f ms/frame" % idle)
+
+    # ---- 3. 손잡이 ----
+    n_err = 0
+    for el in GZ.elements(s, rig):
+        try:
+            if el["kind"] == "grid":
+                if ok_cells:
+                    GZ.grid_pick(s, rig, el, ok_cells[min(1, len(ok_cells) - 1)])
+            else:
+                GZ.commit(s, rig, el, (0.37, 0.21))
+            C.view_layer.update()
+        except Exception:
+            n_err += 1
+            traceback.print_exc()
+    check("every controller accepts a value", n_err == 0,
+          "%d controllers" % len(els))
+    h = CO.PV(rig)
+    h[MO.prop(it, "A")] = 0.6
+    GZ.commit(s, rig, op, (0.4, 0.0))
+    check("open slider leaves the vowels alone",
+          abs(float(h[MO.prop(it, "A")]) - 0.6) < 1e-6
+          and abs(MO.open_now(rig, it) - 0.4) < 1e-4)
+    tw = {e["h"][-3:]: e for e in els if e["kind"] == "tw"}
+    lk = sorted(k for k, e in tw.items() if GZ.locked_el(s, rig, e))
+    check("size sliders lock unless open is full",
+          lk == ["twS", "twX", "twY"], str(lk))
+    GZ.commit(s, rig, op, (1.0, 0.0))
+    check("size sliders unlock at full open",
+          not [k for k, e in tw.items() if GZ.locked_el(s, rig, e)])
+
+    # ---- 4. 키: 입 + 시선 ----
+    C, sc, s, rig = load()
+    it = [i for i in s.atlases if AT.is_morph(i)][0]
+    bones = EY.gaze_bones(s, rig)
+    for f, (gx, gy, a) in {1: (0.0, 0.0, 0.0), 8: (0.05, -0.03, 1.0),
+                           16: (-0.04, 0.02, 0.2)}.items():
+        for b in bones:
+            pb = rig.pose.bones[b]
+            pb.location[0], pb.location[1] = gx, gy
+            pb.keyframe_insert("location", index=0, frame=f, group=b)
+            pb.keyframe_insert("location", index=1, frame=f, group=b)
+        rig[MO.prop(it, "A")] = a
+        rig.keyframe_insert('["%s"]' % MO.prop(it, "A"), frame=f)
+    C.view_layer.update()
+    base = full_eval(C, rig)
+    keyed = frame_cost(C, sc)
+    check("scrubbing keyed frames evaluates the character once",
+          keyed < base * 1.5 + 20, "%.0f ms/frame vs %.0f ms per evaluation"
+          % (keyed, base))
+    d0 = driven(C, sc)
+    rig_props = None
+
+    # ---- 5. 표정 키 분리 ----
+    check("split operator runs", bpy.ops.fskr.vals_split() == {'FINISHED'})
+    C.view_layer.update()
+    hold = CO.PV(rig)
+    check("split: holder exists", hold != rig)
+    ok, info = same(d0, driven(C, sc))
+    check("split: values on screen unchanged", ok, info)
+    check("split: no action left on the rig",
+          rig.animation_data is None or rig.animation_data.action is None)
+    after = frame_cost(C, sc)
+    check("split: scrubbing is cheaper", after < keyed * 0.6,
+          "%.1f → %.1f ms/frame" % (keyed, after))
+
+    def reads(owner_is_rig, target):
+        n = 0
+        for idb in CO._vals_ids():
+            if (idb == rig) != owner_is_rig:
+                continue
+            ad = getattr(idb, "animation_data", None)
+            if ad is None:
+                continue
+            for fc in ad.drivers:
+                for v in fc.driver.variables:
+                    for t in v.targets:
+                        if t.id == target and t.data_path.startswith('["'):
+                            n += 1
+        return n
+    rig_props = set(rig.keys())
+    n_err = 0
+    for fn in ([lambda i=i: AV.vp_build(C, s, i) for i in s.atlases]
+               + [lambda st=st: EV.build(C, s, st) for st in s.eyes]
+               + [lambda st=st: LV.build_all(C, s, st) for st in s.eyes]
+               + [lambda: MO.refresh(s, it)]):
+        try:
+            fn()
+            C.view_layer.update()
+        except Exception:
+            n_err += 1
+            traceback.print_exc()
+    handlers(sc)
+    C.view_layer.update()
+    check("split: controllers rebuild without errors", n_err == 0)
+    leak = sorted(k for k in set(rig.keys()) - rig_props
+                  if not k.startswith(CO.VALS_MIRROR))
+    check("split: nothing written back onto the rig", not leak, str(leak[:4]))
+    check("split: no outside driver reads rig values",
+          reads(False, rig) == 0, str(reads(False, rig)))
+    check("split: rig bone drivers do not read keyed values",
+          reads(True, hold) == 0, str(reads(True, hold)))
+    sc.tool_settings.use_keyframe_insert_auto = True
+    sc.frame_set(24)
+    C.view_layer.update()
+    tick(sc)
+    gz = next(e for e in GZ.elements(s, rig)
+              if e["kind"] == "gaze" and e["h"] == bones[0])
+    GZ.commit(s, rig, gz, (0.5, -0.5))
+    C.view_layer.update()
+    handlers(sc)
+    check("split: gaze key goes to the holder",
+          (rig.animation_data is None or rig.animation_data.action is None)
+          and any(fc.data_path == '["%s"]' % EY.gz_prop(bones[0], 0)
+                  and any(abs(k.co[0] - 24) < 0.5 for k in fc.keyframe_points)
+                  for fc in CO._action_fcurves(hold.animation_data)))
+    sc.tool_settings.use_keyframe_insert_auto = False
+    d1 = driven(C, sc)
+    check("merge operator runs",
+          bpy.ops.fskr.vals_split(merge=True) == {'FINISHED'})
+    C.view_layer.update()
+    ok, info = same(d1, driven(C, sc))
+    check("merge: values on screen unchanged", ok, info)
+    check("merge: holder and mirrors gone",
+          CO.PV(rig) == rig and not [k for k in rig.keys()
+                                     if k.startswith(CO.VALS_MIRROR)])
+
+    # ---- 6. 그림자 가볍게 ----
+    sh = EY.hsh_object()
+    if sh is not None:
+        def nverts():
+            C.view_layer.update()
+            return len(sh.evaluated_get(
+                C.evaluated_depsgraph_get()).data.vertices)
+        s.hsh_light = False
+        full = nverts()
+        s.hsh_light = True
+        light = nverts()
+        s.hsh_light = False
+        check("light shadow: fewer points, off restores the original",
+              light <= full and nverts() == full
+              and not [o for o in bpy.data.objects
+                       if o.name.startswith(EY.HSH_SRC)],
+              "%d → %d points" % (full, light))
+
+    print()
+    print("\n".join(LV.diag_lines()))
+
+
+try:
+    run()
+except Exception:
+    traceback.print_exc()
+    RES.append(("script ran to the end", False))
+finally:
+    try:
+        A.unregister()
+    except Exception:
+        pass
+    shutil.rmtree(TMP, ignore_errors=True)
+bad = [n for n, ok in RES if not ok]
+print("\n%d checks, %d failed%s" % (len(RES), len(bad),
+                                    (": " + "; ".join(bad)) if bad else ""))
+sys.exit(1 if bad else 0)

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.371
+
+- Performance log: a `==== state ====` block (versions, face-key split, where the keys are, selected extra mouth settings, shader group freshness, hair shadow setup) is written at the top of `fskr_perf.txt`.
+- Performance summary no longer counts thread lock waits as Python time; it reports ms per viewport redraw, the Python share and this add-on's share.
+- `tests/check.py`: headless pre-release check (25 checks) for a character file. Not part of the add-on zip.
+
 ## v1.0.370
 
 - Parts tab: the IME button next to name fields cached its `path_from_id` result (about 1 ms per call on the user's machine, 5 per sidebar redraw).

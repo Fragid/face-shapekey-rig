@@ -160,3 +160,12 @@ See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## License
 GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+## Pre-release check
+
+```
+pip install bpy            # same version as your Blender
+python tests/check.py /path/to/character.blend
+```
+
+Opens a sprite-mode character file headless (the file is not modified) and checks upgrades of old files, redundant re-evaluation, every viewport controller, the face-key split / merge round trip and the light hair shadow. Exit code 1 if anything fails.
