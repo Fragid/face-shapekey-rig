@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.369
+
+- New, opt-in: "표정 키 분리" (N panel, under the performance box). Face values (mouth, eye parts, emotes, blink, brows, gaze) and their keys move from the rig object to a holder empty `FSKR_Values_<rig>`; all drivers are retargeted. With no keys left on the rig, scrubbing face-only animation no longer re-evaluates the character (159 -> 0.6 ms/frame with mouth keys, 130 -> 42 ms with mouth + gaze keys in the test file). Fully reversible with "되돌리기".
+- All custom-property access goes through `PV(rig)` (the holder, or the rig itself when not split), so unsplit files behave exactly as before.
+- Gaze becomes holder values when split (bones follow the values; bone keys are absorbed into value keys).
+- Rig bone drivers that show/hide handles read unkeyed mirror props on the rig so keyed values do not re-evaluate the pose.
+
 ## v1.0.368
 
 - Hair shadow: new option "그림자 가볍게 계산" (on by default). Hair with subdivision level 2+ casts its shadow from a hidden copy one level lower (viewport only, render unchanged); shadow outline differs by at most 0.05% of the head height, point count 17k -> 5k in the test file.

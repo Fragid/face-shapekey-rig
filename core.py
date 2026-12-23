@@ -23,6 +23,445 @@ def hide_labels_render():
     return n
 
 
+# ------------------------------------------------------------------
+# 표정 값 보관함 (1.0.369)
+# ------------------------------------------------------------------
+# 입 · 눈 · 감정표현 값(커스텀 프로퍼티)과 그 키를 리그가 아닌 따로 있는 Empty
+# ("FSKR_Values_<리그>")에 둔다. 리그 오브젝트에 키가 하나라도 있으면 블렌더는
+# 프레임마다 리그의 모든 드라이버 → 뼈 → 머리 · 얼굴 캔버스 · 머리카락 그림자를
+# 다시 계산한다 (표정 키만 있어도). 값이 다른 오브젝트에 있으면 표정 키만 훑을
+# 때는 셰이더 값만 바뀌고 캐릭터는 다시 계산되지 않는다.
+#
+# PV(리그) = 값이 실제로 들어 있는 오브젝트. 보관함이 아직 없으면(옮기기 전의
+# 파일) 리그 자신이라, 예전과 똑같이 동작한다.
+
+VALS_KEY = "fskr_vals"
+VALS_PREFIX = "FSKR_Values_"
+
+
+def PV(r):
+    """리그 → 표정 값이 들어 있는 오브젝트 (보관함. 없으면 리그 자신)."""
+    try:
+        h = r.get(VALS_KEY)
+        if h is not None:
+            return h
+    except Exception:
+        pass
+    return r
+
+
+VALS_MIRROR = "fskr_m_"
+
+
+def mirror_path(r, prop):
+    """리그의 '뼈'에 거는 드라이버(손잡이를 보이고 숨기는 것)가 읽을 경로.
+
+    뼈 드라이버가 보관함의 값을 직접 읽으면, 그 값에 키가 있을 때 리그 포즈가
+    프레임마다 다시 계산된다 (→ 캐릭터 전체). 그래서 리그에 둔 사본
+    (fskr_m_<이름>, 키 없음)을 읽게 하고, 사본은 값이 바뀌었을 때만 파이썬이
+    맞춘다 (mirror_sync)."""
+    h = PV(r)
+    if h == r:
+        return '["%s"]' % prop
+    m = VALS_MIRROR + prop
+    try:
+        if m not in r.keys():
+            r[m] = h.get(prop, 0.0)
+    except Exception:
+        pass
+    return '["%s"]' % m
+
+
+def mirror_sync(r):
+    """리그의 사본 값을 보관함에 맞춘다. 바뀐 게 있으면 True."""
+    try:
+        h = r.get(VALS_KEY)
+        if h is None:
+            return False
+        ch = False
+        for k in r.keys():
+            if not k.startswith(VALS_MIRROR):
+                continue
+            v = h.get(k[len(VALS_MIRROR):])
+            if v is not None and r[k] != v:
+                r[k] = v
+                ch = True
+        if ch:
+            r.update_tag()
+        return ch
+    except Exception as e:
+        print("FSKR mirror sync:", e)
+        return False
+
+
+def _mirror_rig_drivers(r, h, back=False):
+    """리그 자신의 드라이버가 보관함 값을 읽으면 리그의 사본을 읽게 돌린다
+    (back=True: 되돌리기 — 사본 대신 원래 이름으로)."""
+    ad = r.animation_data
+    if ad is None:
+        return 0
+    n = 0
+    for fc in ad.drivers:
+        hit = False
+        try:
+            for v in fc.driver.variables:
+                for t in v.targets:
+                    dp = t.data_path
+                    if not dp.startswith('["'):
+                        continue
+                    name = dp[2:].split('"]')[0]
+                    if back:
+                        if t.id == r and name.startswith(VALS_MIRROR):
+                            t.data_path = '["%s"]' % name[len(VALS_MIRROR):]
+                            hit = True
+                    elif t.id == h:
+                        m = VALS_MIRROR + name
+                        r[m] = h.get(name, 0.0)
+                        t.id = r
+                        t.data_path = '["%s"]' % m
+                        hit = True
+            if hit:
+                fc.driver.expression = fc.driver.expression
+                n += 1
+        except Exception as e:
+            print("FSKR mirror drivers:", e)
+    if back:
+        for k in [k for k in r.keys() if k.startswith(VALS_MIRROR)]:
+            try:
+                del r[k]
+            except Exception:
+                pass
+    return n
+
+
+_VID_DIRTY = [False]     # 보관함을 읽는 드라이버가 새로 생김 → 리그 것은 사본으로
+
+
+def mirror_fix(r):
+    """새로 만든 드라이버 가운데 리그 자신의 것이 보관함을 읽으면 사본으로 돌림
+    (컨트롤러를 다시 만든 뒤 한 번)."""
+    if not _VID_DIRTY[0]:
+        return 0
+    _VID_DIRTY[0] = False
+    try:
+        h = r.get(VALS_KEY)
+        if h is None:
+            return 0
+        return _mirror_rig_drivers(r, h)
+    except Exception as e:
+        print("FSKR mirror fix:", e)
+        return 0
+
+
+def VID(idv, path):
+    """드라이버 변수의 대상: 리그의 커스텀 프로퍼티를 읽는 것이면 보관함."""
+    try:
+        if isinstance(path, str) and path.startswith('["') and \
+                not path.startswith('["' + VALS_MIRROR):
+            h = PV(idv)
+            if h != idv:
+                _VID_DIRTY[0] = True
+            return h
+    except Exception:
+        pass
+    return idv
+
+
+def VT(r):
+    """값을 바꾼 뒤 갱신 표시: 보관함(값을 읽는 드라이버) + 리그(손잡이 뼈)."""
+    try:
+        h = r.get(VALS_KEY)
+        if h is not None:
+            h.update_tag()
+    except Exception:
+        pass
+    try:
+        r.update_tag()
+    except Exception:
+        pass
+
+
+def _vals_ids():
+    """드라이버가 달려 있을 수 있는 데이터 블록들."""
+    out = []
+    D = bpy.data
+    for coll in ("objects", "node_groups", "shape_keys", "meshes",
+                 "armatures", "cameras", "lights", "curves", "scenes"):
+        try:
+            out += list(getattr(D, coll))
+        except Exception:
+            pass
+    for coll in ("materials", "worlds", "scenes", "lights"):
+        try:
+            for x in getattr(D, coll):
+                nt = getattr(x, "node_tree", None)
+                if nt is not None:
+                    out.append(nt)
+        except Exception:
+            pass
+    return out
+
+
+def _vals_retarget(src, dst):
+    """src 의 커스텀 프로퍼티를 읽는 모든 드라이버 변수를 dst 로 돌린다.
+    → (바꾼 변수 수, 읽히던 프로퍼티 이름들)."""
+    n = 0
+    names = set()
+    for idb in _vals_ids():
+        ad = getattr(idb, "animation_data", None)
+        if ad is None:
+            continue
+        for fc in ad.drivers:
+            hit = False
+            try:
+                for v in fc.driver.variables:
+                    for t in v.targets:
+                        if t.id == src and t.data_path.startswith('["'):
+                            names.add(t.data_path[2:].split('"]')[0])
+                            t.id = dst
+                            n += 1
+                            hit = True
+                if hit:     # 의존 관계를 다시 잡게
+                    fc.driver.expression = fc.driver.expression
+            except Exception as e:
+                print("FSKR vals retarget:", e)
+    return n, names
+
+
+def _vals_copy_props(src, dst):
+    """src 의 숫자 · 글자 커스텀 프로퍼티를 dst 에 복사 (범위 · 설명 포함).
+    → 복사한 이름들."""
+    done = []
+    for k in list(src.keys()):
+        if k == VALS_KEY or k.startswith("_"):
+            continue
+        try:
+            v = src[k]
+        except Exception:
+            continue
+        if not isinstance(v, (int, float, str)) and \
+                not hasattr(v, "to_list"):
+            continue                    # (다른 애드온의 그룹 값 등은 그대로 둠)
+        try:
+            dst[k] = v.to_list() if hasattr(v, "to_list") else v
+            done.append(k)
+        except Exception:
+            continue
+        try:
+            ui = src.id_properties_ui(k).as_dict()
+            dst.id_properties_ui(k).update(**{
+                a: b for a, b in ui.items()
+                if a in ("min", "max", "soft_min", "soft_max", "default",
+                         "description", "step", "precision", "subtype")})
+        except Exception:
+            pass
+    return done
+
+
+def _vals_fc_remove(ad, fc):
+    act = ad.action
+    try:
+        act.fcurves.remove(fc)
+        return
+    except Exception:
+        pass
+    for layer in act.layers:
+        for strip in layer.strips:
+            for cb in strip.channelbags:
+                try:
+                    cb.fcurves.remove(fc)
+                    return
+                except Exception:
+                    continue
+
+
+def fc_move(ad, fc, dst, dst_path, index=None, group=None):
+    """F-커브 하나를 dst 의 dst_path (index) 로 옮긴다 (키 · 핸들 · 모디파이어
+    그대로). 원래 것은 지운다. 성공하면 True."""
+    try:
+        if not len(fc.keyframe_points):
+            _vals_fc_remove(ad, fc)
+            return False
+        kw = {"data_path": dst_path, "frame": fc.keyframe_points[0].co[0]}
+        if index is not None:
+            kw["index"] = index
+        if group:
+            kw["group"] = group
+        aid = dst.id_data               # (dst 가 포즈 본이면 그 리그)
+        full = dst_path if aid == dst else dst.path_from_id(dst_path)
+        if aid.animation_data is None:
+            aid.animation_data_create()
+        if aid.animation_data.action is None:
+            nm = ad.action.name if ad.action is not None else "Action"
+            if nm.endswith("_Face") and aid != dst:
+                nm = nm[:-5]
+            elif aid == dst:
+                nm = nm + "_Face"
+            aid.animation_data.action = bpy.data.actions.new(nm)
+        kfi(dst, **kw)
+        ix = 0 if index is None else index
+        nf = next((f for f in _action_fcurves(aid.animation_data)
+                   if f.data_path == full and f.array_index == ix), None)
+        if nf is None:
+            return False
+        pts = nf.keyframe_points
+        while len(pts):
+            pts.remove(pts[0], fast=True)
+        src_pts = fc.keyframe_points
+        pts.add(len(src_pts))
+        for a, b in zip(src_pts, pts):
+            b.co = a.co
+            b.interpolation = a.interpolation
+            b.easing = a.easing
+            b.handle_left_type = a.handle_left_type
+            b.handle_right_type = a.handle_right_type
+            b.handle_left = a.handle_left
+            b.handle_right = a.handle_right
+            b.select_control_point = a.select_control_point
+        nf.extrapolation = fc.extrapolation
+        nf.mute = fc.mute
+        for m in fc.modifiers:
+            try:
+                nm = nf.modifiers.new(m.type)
+                for pr in m.bl_rna.properties:
+                    if pr.is_readonly or pr.identifier in ("rna_type", "type"):
+                        continue
+                    try:
+                        setattr(nm, pr.identifier, getattr(m, pr.identifier))
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+        nf.update()
+        _vals_fc_remove(ad, fc)
+        return True
+    except Exception as e:
+        print("FSKR fcurve move:", fc.data_path, e)
+        return False
+
+
+def _vals_move_fcurves(src, dst):
+    """src 의 액션에서 커스텀 프로퍼티 F-커브를 dst 의 액션으로 옮긴다.
+    → 옮긴 수."""
+    ad = src.animation_data
+    if ad is None or ad.action is None:
+        return 0
+    fcs = [fc for fc in _action_fcurves(ad) if fc.data_path.startswith('["')]
+    n = 0
+    for fc in fcs:
+        name = fc.data_path[2:].split('"]')[0]
+        if name not in dst.keys():
+            _vals_fc_remove(ad, fc)
+            continue
+        try:
+            is_arr = hasattr(dst[name], "to_list")
+        except Exception:
+            is_arr = False
+        if fc_move(ad, fc, dst, fc.data_path,
+                   fc.array_index if is_arr else None,
+                   fc.group.name if fc.group is not None else None):
+            n += 1
+    return n
+
+
+def rig_action_tidy(rig):
+    """리그의 액션에 F-커브가 하나도 없으면 액션을 뗀다: 빈 액션이라도 붙어
+    있으면 블렌더가 프레임마다 리그 전체를 다시 계산한다."""
+    try:
+        if rig is None or PV(rig) is rig:
+            return False
+        ad = rig.animation_data
+        if ad is None or ad.action is None:
+            return False
+        if len(ad.nla_tracks):
+            return False
+        if _action_fcurves(ad):
+            return False
+        ad.action = None
+        return True
+    except Exception:
+        return False
+
+
+def vals_split(rig):
+    """표정 값과 그 키를 리그에서 보관함(Empty)으로 옮긴다. → 결과 dict."""
+    if rig is None or rig.get(VALS_KEY) is not None:
+        return {}
+    hold = bpy.data.objects.new(VALS_PREFIX + rig.name, None)
+    (rig.users_collection[0] if rig.users_collection
+     else bpy.context.scene.collection).objects.link(hold)
+    hold.parent = rig
+    hold.empty_display_size = 0.0001
+    hold.hide_render = True     # (선택은 돼야 함: 도프시트의 '선택한 것만 보기')
+    copied = _vals_copy_props(rig, hold)
+    nd, read = _vals_retarget(rig, hold)
+    _mirror_rig_drivers(rig, hold)      # 리그의 뼈 드라이버는 사본을 읽게
+    keyed = set()
+    ad = rig.animation_data
+    if ad is not None and ad.action is not None:
+        keyed = {fc.data_path[2:].split('"]')[0]
+                 for fc in _action_fcurves(ad)
+                 if fc.data_path.startswith('["')}
+    nk = _vals_move_fcurves(rig, hold)
+    # 리그 쪽 사본은 지움 (이 애드온의 것으로 확인되는 것만: 드라이버가 읽던 것,
+    # 키가 있던 것, fskr_ 로 시작하는 것). 다른 애드온의 프로퍼티는 그대로
+    gone = 0
+    for k in copied:
+        if k in read or k in keyed or k.startswith("fskr"):
+            try:
+                del rig[k]
+                gone += 1
+            except Exception:
+                pass
+    rig[VALS_KEY] = hold
+    tidy = rig_action_tidy(rig)
+    try:
+        hold.update_tag()
+        rig.update_tag()
+    except Exception:
+        pass
+    return {"props": len(copied), "drivers": nd, "fcurves": nk,
+            "removed": gone, "action_off": tidy}
+
+
+def vals_merge(rig):
+    """되돌리기: 보관함의 값과 키를 다시 리그로 옮기고 보관함을 지운다."""
+    hold = rig.get(VALS_KEY) if rig is not None else None
+    if hold is None:
+        return {}
+    _mirror_rig_drivers(rig, hold, back=True)
+    del rig[VALS_KEY]
+    copied = _vals_copy_props(hold, rig)
+    nd, _r = _vals_retarget(hold, rig)
+    nk = _vals_move_fcurves(hold, rig)
+    try:
+        act = hold.animation_data.action if hold.animation_data else None
+        bpy.data.objects.remove(hold)
+        if act is not None and act.users == 0:
+            bpy.data.actions.remove(act)
+    except Exception as e:
+        print("FSKR vals merge:", e)
+    try:
+        rig.update_tag()
+    except Exception:
+        pass
+    return {"props": len(copied), "drivers": nd, "fcurves": nk}
+
+
+def vals_select_sync(rig):
+    """리그를 고르면 보관함도 같이 고른 상태로: 도프시트 · 타임라인의 '선택한
+    것만 보기'에서 표정 키가 계속 보이게."""
+    try:
+        hold = rig.get(VALS_KEY)
+        if hold is None:
+            return
+        want = bool(rig.select_get())
+        if bool(hold.select_get()) != want:
+            hold.select_set(want)
+    except Exception:
+        pass
+
+
 def kfi(owner, *args, **kw):
     """keyframe_insert, Blender 환경설정의 'Only Insert Available'·'Only
     Insert Needed'에 막히지 않게 잠시 끄고 넣는다 (애드온이 넣는 키는 항상
@@ -3373,7 +3812,7 @@ def _add_driver(kb, rig, bone, expr, chain=False):
         var.name = "chx"
         var.type = 'SINGLE_PROP'
         t = var.targets[0]
-        t.id = rig
+        t.id = VID(rig, "name")
         t.data_path = "name"
     for vn, tt in (("x", 'LOC_X'), ("y", 'LOC_Y')):
         var = drv.variables.new()
@@ -3535,7 +3974,7 @@ def _char_snapshot(scene, rig=None):
         })
     snap = {"ver": 1, "settings": _pg_snap(s), "labels": labels}
     try:
-        rig["fskr_char"] = json.dumps(snap, ensure_ascii=False)
+        PV(rig)["fskr_char"] = json.dumps(snap, ensure_ascii=False)
     except Exception:
         return None
     return snap
@@ -3576,7 +4015,7 @@ def _char_switch_do(scene, s, rig):
         pass
     raw = ""
     try:
-        raw = str(rig.get("fskr_char", ""))
+        raw = str(PV(rig).get("fskr_char", ""))
     except Exception:
         pass
     s.rig = rig
@@ -3960,14 +4399,14 @@ def _text_toggle_driver(scene, rig, ob):
     var.name = "t"
     var.type = 'SINGLE_PROP'
     tg = var.targets[0]
-    tg.id = rig
+    tg.id = VID(rig, 'pose.bones["FP_toggle"].location[0]')
     tg.data_path = 'pose.bones["FP_toggle"].location[0]'
     var = d.variables.new()
     var.name = "lv"
     var.type = 'SINGLE_PROP'
     tg = var.targets[0]
     tg.id_type = 'SCENE'
-    tg.id = scene
+    tg.id = VID(scene, "fskr.labels_visible")
     tg.data_path = "fskr.labels_visible"
     # 오버레이를 꺼서 숨기는 조건 (atlas_vp._labels_apply 가 값을 바꿈)
     if hasattr(scene.fskr, "labels_ovl_hide"):
@@ -3977,7 +4416,7 @@ def _text_toggle_driver(scene, rig, ob):
         var.type = 'SINGLE_PROP'
         tg = var.targets[0]
         tg.id_type = 'SCENE'
-        tg.id = scene
+        tg.id = VID(scene, "fskr.labels_ovl_hide")
         tg.data_path = "fskr.labels_ovl_hide"
 
 
@@ -4410,7 +4849,7 @@ def _apply_ctl(context, s, rig, name, cfg):
                 var2.name = vn
                 var2.type = 'SINGLE_PROP'
                 t2 = var2.targets[0]
-                t2.id = rig
+                t2.id = VID(rig, dp)
                 t2.data_path = dp
 
     # 이전 버전(hide 드라이버) 잔재 제거

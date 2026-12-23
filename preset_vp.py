@@ -10,6 +10,7 @@
 """
 
 import bpy
+from .core import PV, VT
 from .core import app_handler_add, draw_add, draw_remove
 import json
 from math import floor
@@ -293,8 +294,8 @@ def pre_build(context, s, st):
 
     # 현재 표정 번호 프로퍼티
     P = prop_name(st)
-    if P not in rig.keys():
-        rig[P] = _clamp(st.preset_index, n)
+    if P not in PV(rig).keys():
+        PV(rig)[P] = _clamp(st.preset_index, n)
     _ensure_prop(rig, P, n)
     _LAST.pop(st.uid, None)
     _sync(context.scene, from_frame=True)
@@ -336,7 +337,7 @@ def note(s, st, idx, key):
         return
     P = prop_name(st)
     _ensure_prop(rig, P, n)
-    rig[P] = _clamp(idx, n)
+    PV(rig)[P] = _clamp(idx, n)
     if key:
         try:
             from .atlas import _key
@@ -344,9 +345,9 @@ def note(s, st, idx, key):
         except Exception:
             pass
     hb = rig.pose.bones.get(_base(st))
-    if hb is not None and _loc_index(hb.location[1], n) != rig[P]:
-        hb.location[1] = -rig[P] * STEP
-    _LAST[st.uid] = int(rig[P])
+    if hb is not None and _loc_index(hb.location[1], n) != PV(rig)[P]:
+        hb.location[1] = -PV(rig)[P] * STEP
+    _LAST[st.uid] = int(PV(rig)[P])
 
 
 def _pick(s, st, idx, key):
@@ -405,7 +406,7 @@ def _absorb(scene, s, rig, st, n):
                 preset_apply(s, st, st.presets[i], None, True, frame=f)
             except Exception as e:
                 print("FSKR preset absorb:", e)
-            rig[P] = i
+            PV(rig)[P] = i
             _key(rig, P, f)
         if keep is None:
             keep = _loc_index(ly.evaluate(cur), n)
@@ -522,7 +523,7 @@ def _sync_one(scene, s, rig, st, from_frame):
         from_frame = True
     P = prop_name(st)
     try:
-        cur = _clamp(int(round(float(rig.get(P, st.preset_index)))), n)
+        cur = _clamp(int(round(float(PV(rig).get(P, st.preset_index)))), n)
     except Exception:
         cur = _clamp(st.preset_index, n)
     loc = _loc_index(hb.location[1], n)
@@ -719,7 +720,7 @@ def row_click(context, s, st, idx):
         return False
     _pick(s, st, idx, _autokey(st))
     try:
-        s.rig.update_tag()
+        VT(s.rig)
     except Exception:
         pass
     return True

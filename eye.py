@@ -17,6 +17,7 @@
 드라이버는 모두 Simple Expression이라 Python 자동 실행이 꺼져 있어도 동작.
 """
 import bpy
+from .core import PV, VT, VID
 from .core import app_handler_add, draw_add, draw_remove, kfi
 import json
 import re
@@ -175,10 +176,10 @@ def _prop_cell_pv(cp):
 
 def _pv_cell_ensure(rig, cp, n):
     p = _prop_cell_pv(cp)
-    if p not in rig.keys():
-        rig[p] = -1
+    if p not in PV(rig).keys():
+        PV(rig)[p] = -1
     try:
-        rig.id_properties_ui(p).update(min=-1, max=max(0, n - 1))
+        PV(rig).id_properties_ui(p).update(min=-1, max=max(0, n - 1))
     except Exception:
         pass
 
@@ -186,7 +187,7 @@ def _pv_cell_ensure(rig, cp, n):
 def part_cell_now(rig, st, L):
     """지금 보이는 칸 번호 (편집 모드면 고정해 둔 칸)."""
     cp = _prop_cell(st, L)
-    pv = rig.get(_prop_cell_pv(cp), -1) if rig is not None else -1
+    pv = PV(rig).get(_prop_cell_pv(cp), -1) if rig is not None else -1
     try:
         pv = int(round(float(pv)))
     except Exception:
@@ -203,9 +204,9 @@ def part_edit_show(st, L, v):
         return
     cp = _prop_cell(st, L)
     _pv_cell_ensure(rig, cp, _ncells(L))
-    rig[_prop_cell_pv(cp)] = max(0, min(_ncells(L) - 1, int(v)))
+    PV(rig)[_prop_cell_pv(cp)] = max(0, min(_ncells(L) - 1, int(v)))
     try:
-        rig.update_tag()
+        VT(rig)
         ob = bpy.data.objects.get(st.target)
         if ob is not None:
             ob.update_tag()
@@ -244,9 +245,9 @@ def _part_edit_cb(self, context):
         _pv_wired_or_build(context.scene.fskr, st, cp)
     else:
         _pv_cell_ensure(rig, cp, _ncells(self))
-        rig[_prop_cell_pv(cp)] = -1
+        PV(rig)[_prop_cell_pv(cp)] = -1
         try:
-            rig.update_tag()
+            VT(rig)
         except Exception:
             pass
     _redraw_ui(context)
@@ -268,7 +269,7 @@ def _ncells(L):
 
 def _get(rig, prop):
     try:
-        return int(round(float(rig.get(prop, 0))))
+        return int(round(float(PV(rig).get(prop, 0))))
     except Exception:
         return 0
 
@@ -394,7 +395,7 @@ def _set_cell(st, L, v, key=None):
         return
     p = _prop_cell(st, L)
     _ensure_prop(rig, p, _ncells(L))
-    rig[p] = max(0, min(_ncells(L) - 1, int(v)))
+    PV(rig)[p] = max(0, min(_ncells(L) - 1, int(v)))
     if key is None:
         try:
             key = bool(st.autokey or bpy.context.scene.tool_settings
@@ -406,7 +407,7 @@ def _set_cell(st, L, v, key=None):
     if key:
         AT._key(rig, p)
     try:
-        rig.update_tag()
+        VT(rig)
         ob = bpy.data.objects.get(st.target)
         if ob is not None:
             ob.update_tag()
@@ -415,10 +416,10 @@ def _set_cell(st, L, v, key=None):
 
 
 def _ensure_prop(rig, prop, n):
-    if prop not in rig.keys():
-        rig[prop] = 0
+    if prop not in PV(rig).keys():
+        PV(rig)[prop] = 0
     try:
-        rig.id_properties_ui(prop).update(min=0, max=max(0, n - 1),
+        PV(rig).id_properties_ui(prop).update(min=0, max=max(0, n - 1),
                                           soft_min=0, soft_max=max(0, n - 1),
                                           step=1)
     except Exception:
@@ -475,7 +476,7 @@ def _vis_raw(rig, L, v):
     try:
         s = bpy.context.scene.fskr
         ast, aL = _anim_source(s, _owner(L), L)
-        rig[_p_vis(ast, aL)] = 1.0 if v else 0.0
+        PV(rig)[_p_vis(ast, aL)] = 1.0 if v else 0.0
         L["show"] = bool(v)
     except Exception:
         pass
@@ -500,10 +501,10 @@ def _symon_get(L):
         pm = _p_sym(ast, aL)
     except Exception:
         return bool(L.get("sym", False))
-    if pm not in rig.keys():
+    if pm not in PV(rig).keys():
         return bool(L.get("sym", False))
     try:
-        return float(rig[pm]) >= 0.5
+        return float(PV(rig)[pm]) >= 0.5
     except Exception:
         return False
 
@@ -517,9 +518,9 @@ def _symon_set(L, v):
     s = bpy.context.scene.fskr
     ast, aL = _anim_source(s, st, L)
     _ensure_anim_props(rig, ast, aL)
-    rig[_p_sym(ast, aL)] = 1.0 if v else 0.0
+    PV(rig)[_p_sym(ast, aL)] = 1.0 if v else 0.0
     try:
-        rig.update_tag()
+        VT(rig)
         ob = bpy.data.objects.get(st.target)
         if ob is not None:
             ob.update_tag()
@@ -557,10 +558,10 @@ def _side_prop(L):
 
 def _side_get(L):
     rig, p = _side_prop(L)
-    if rig is None or p not in rig.keys():
+    if rig is None or p not in PV(rig).keys():
         return 0
     try:
-        return max(0, min(2, int(round(float(rig[p])))))
+        return max(0, min(2, int(round(float(PV(rig)[p])))))
     except Exception:
         return 0
 
@@ -569,10 +570,10 @@ def _side_set(L, v):
     rig, p = _side_prop(L)
     if rig is None:
         return
-    rig[p] = float(v)
+    PV(rig)[p] = float(v)
     st = _owner(L)
     try:
-        rig.update_tag()
+        VT(rig)
         ob = bpy.data.objects.get(st.target) if st else None
         if ob is not None:
             ob.update_tag()
@@ -617,13 +618,13 @@ def _flip_prop(L):
 
 def _flip_get(L):
     rig, p = _flip_prop(L)
-    if rig is None or p not in rig.keys():
+    if rig is None or p not in PV(rig).keys():
         try:
             return bool(L.get("flip_x", False))
         except Exception:
             return False
     try:
-        return float(rig[p]) >= 0.5
+        return float(PV(rig)[p]) >= 0.5
     except Exception:
         return False
 
@@ -633,11 +634,11 @@ def _flip_set(L, v):
     rig, p = _flip_prop(L)
     if rig is None:
         return
-    new = p not in rig.keys()
-    rig[p] = 1.0 if v else 0.0
+    new = p not in PV(rig).keys()
+    PV(rig)[p] = 1.0 if v else 0.0
     st = _owner(L)
     try:
-        rig.update_tag()
+        VT(rig)
         ob = bpy.data.objects.get(st.target) if st else None
         if ob is not None:
             ob.update_tag()
@@ -658,13 +659,13 @@ def _flip_set(L, v):
 
 def _vis_get(L):
     rig, p = _vis_prop(L)
-    if rig is None or p not in rig.keys():
+    if rig is None or p not in PV(rig).keys():
         try:
             return bool(L.get("show", True))
         except Exception:
             return True
     try:
-        return float(rig[p]) >= 0.5
+        return float(PV(rig)[p]) >= 0.5
     except Exception:
         return True
 
@@ -685,15 +686,15 @@ def _vis_set(L, v):
         st9 = _owner(L)
         for G in (folder_group(st9, L) if st9 else ()):
             _vis_raw(rig, G, False)      # 폴더 하나만 켜기 (전환)
-    new = p not in rig.keys()
-    rig[p] = 1.0 if v else 0.0
+    new = p not in PV(rig).keys()
+    PV(rig)[p] = 1.0 if v else 0.0
     try:
-        rig.id_properties_ui(p).update(min=0.0, max=1.0, soft_min=0.0,
+        PV(rig).id_properties_ui(p).update(min=0.0, max=1.0, soft_min=0.0,
                                        soft_max=1.0)
     except Exception:
         pass
     try:
-        rig.update_tag()
+        VT(rig)
         st = _owner(L)
         ob = bpy.data.objects.get(st.target) if st else None
         if ob is not None:
@@ -791,15 +792,15 @@ def _chain_offset(s, st, L):
         return ox, oy
     for A in layer_ancestors(st, L):
         ast, aL = _anim_source(s, st, A)
-        ox += float(rig.get(_p_px(ast, aL), 0.0))
-        oy += float(rig.get(_p_py(ast, aL), 0.0))
+        ox += float(PV(rig).get(_p_px(ast, aL), 0.0))
+        oy += float(PV(rig).get(_p_py(ast, aL), 0.0))
     return ox, oy
 
 
 def _shift_prop(rig, prop, d):
     if abs(d) < 1e-9:
         return
-    rig[prop] = float(rig.get(prop, 0.0)) + d
+    PV(rig)[prop] = float(PV(rig).get(prop, 0.0)) + d
     for fc in AT._fcurves_for(rig, '["%s"]' % prop):
         for kp in fc.keyframe_points:
             kp.co.y += d
@@ -909,8 +910,8 @@ def _legacy_inh(s, st, L):
     for A in layer_ancestors(st, L):
         ast, aL = _anim_source(s, st, A)
         if rig is not None:
-            ox += float(rig.get(_p_px(ast, aL), 0.0))
-            oy += float(rig.get(_p_py(ast, aL), 0.0))
+            ox += float(PV(rig).get(_p_px(ast, aL), 0.0))
+            oy += float(PV(rig).get(_p_py(ast, aL), 0.0))
         c = _cell_vals(s, st, A)
         ox += c[0]
         oy += c[1]
@@ -960,7 +961,7 @@ def bind_migrate(s, st):
 def _scale_prop(rig, prop, k):
     if abs(k - 1.0) < 1e-9:
         return
-    rig[prop] = float(rig.get(prop, 1.0)) * k
+    PV(rig)[prop] = float(PV(rig).get(prop, 1.0)) * k
     for fc in AT._fcurves_for(rig, '["%s"]' % prop):
         for kp in fc.keyframe_points:
             kp.co.y *= k
@@ -1125,6 +1126,202 @@ def _mk_pick(field, items_fn):
 
 # ----- 시선 (패드 본 위치 프록시) -----
 
+# ----- 시선 값을 보관함에 (표정 키 분리) -----
+# 시선은 원래 '시선 패드 뼈의 위치'가 곧 값이었다 (셰이더 드라이버가 뼈 위치를 읽고
+# 키도 뼈에 찍힘). 그러면 시선 키가 있는 한 리그에 액션이 남아 캐릭터 전체가
+# 프레임마다 다시 계산된다. 표정 키를 분리한 상태에서는 시선도 보관함의 값
+# (fskr_gz_<뼈>_<축>)으로 두고, 뼈는 그 값을 따라가는 손잡이로만 쓴다.
+
+_GZ_LAST = {}
+
+
+def gz_prop(bone, i):
+    return "fskr_gz_%s_%d" % (bone, int(i))
+
+
+def gaze_bones(s, rig):
+    out = []
+    try:
+        for st in s.eyes:
+            for b in (_pad_name(st), tgt_child(st, 'L'), tgt_child(st, 'R')):
+                if b in rig.pose.bones and b not in out:
+                    out.append(b)
+    except Exception:
+        pass
+    return out
+
+
+def gaze_dp(rig, bone, i):
+    """셰이더 드라이버가 읽을 시선 값의 경로 (분리 전: 뼈 위치, 뒤: 보관함 값)."""
+    hold = PV(rig)
+    if hold is not rig:
+        p = gz_prop(bone, i)
+        if p not in hold.keys():
+            pb = rig.pose.bones.get(bone)
+            hold[p] = float(pb.location[i]) if pb is not None else 0.0
+        return '["%s"]' % p
+    return 'pose.bones["%s"].location[%d]' % (bone, i)
+
+
+def _gaze_drivers(src_id, dst_id, table):
+    """table: {(예전 경로): 새 경로}. src_id 를 읽는 드라이버 변수를 dst_id 의
+    새 경로로 돌린다. 바꾼 수."""
+    from .core import _vals_ids
+    n = 0
+    for idb in _vals_ids():
+        ad = getattr(idb, "animation_data", None)
+        if ad is None:
+            continue
+        for fc in ad.drivers:
+            hit = False
+            try:
+                for v in fc.driver.variables:
+                    for t in v.targets:
+                        if t.id == src_id and t.data_path in table:
+                            np_ = table[t.data_path]
+                            t.id = dst_id
+                            t.data_path = np_
+                            n += 1
+                            hit = True
+                if hit:
+                    fc.driver.expression = fc.driver.expression
+            except Exception as e:
+                print("FSKR gaze drivers:", e)
+    return n
+
+
+def gaze_absorb(rig, bones):
+    """시선 뼈에 찍힌 위치 키를 보관함의 값 키로 옮긴다. 옮긴 채널 수."""
+    from .core import _action_fcurves, fc_move
+    hold = PV(rig)
+    ad = rig.animation_data
+    if hold is rig or ad is None or ad.action is None:
+        return 0
+    paths = {'pose.bones["%s"].location' % b: b for b in bones}
+    n = 0
+    for fc in [f for f in _action_fcurves(ad)
+               if f.data_path in paths and f.array_index in (0, 1)]:
+        b = paths[fc.data_path]
+        p = gz_prop(b, fc.array_index)
+        if p not in hold.keys():
+            hold[p] = 0.0
+        if fc_move(ad, fc, hold, '["%s"]' % p, None, b):
+            n += 1
+    return n
+
+
+def gaze_split(s, rig):
+    """시선을 보관함 값으로: 값 만들기 · 드라이버 돌리기 · 뼈 키 옮기기."""
+    hold = PV(rig)
+    if hold is rig:
+        return 0
+    bones = gaze_bones(s, rig)
+    table = {}
+    for b in bones:
+        pb = rig.pose.bones[b]
+        for i in (0, 1):
+            p = gz_prop(b, i)
+            hold[p] = float(pb.location[i])
+            try:
+                hold.id_properties_ui(p).update(min=-PAD, max=PAD,
+                                                default=0.0)
+            except Exception:
+                pass
+            table['pose.bones["%s"].location[%d]' % (b, i)] = '["%s"]' % p
+    n = _gaze_drivers(rig, hold, table)
+    gaze_absorb(rig, bones)
+    _GZ_LAST.clear()
+    return n
+
+
+def gaze_merge(s, rig):
+    """되돌리기: 시선을 다시 뼈 위치로 (vals_merge 보다 먼저 부른다)."""
+    from .core import _action_fcurves, fc_move
+    hold = PV(rig)
+    if hold is rig:
+        return 0
+    bones = gaze_bones(s, rig)
+    table = {}
+    for b in bones:
+        for i in (0, 1):
+            table['["%s"]' % gz_prop(b, i)] = \
+                'pose.bones["%s"].location[%d]' % (b, i)
+    n = _gaze_drivers(hold, rig, table)
+    ad = hold.animation_data
+    if ad is not None and ad.action is not None:
+        for b in bones:
+            for i in (0, 1):
+                dp = '["%s"]' % gz_prop(b, i)
+                for fc in [f for f in _action_fcurves(ad)
+                           if f.data_path == dp]:
+                    fc_move(ad, fc, rig.pose.bones[b], "location", i, b)
+    for b in bones:
+        pb = rig.pose.bones[b]
+        for i in (0, 1):
+            p = gz_prop(b, i)
+            if p in hold.keys():
+                pb.location[i] = float(hold[p])
+                del hold[p]
+    _GZ_LAST.clear()
+    return n
+
+
+def gaze_key(rig, pb, index=None, group=None):
+    """시선 키: 분리했으면 보관함의 값에, 아니면 예전처럼 뼈에."""
+    hold = PV(rig) if rig is not None else None
+    idxs = (0, 1) if index is None else (int(index),)
+    if hold is None or hold is rig:
+        for i in idxs:
+            kfi(pb, "location", index=i, group=group or pb.name)
+        return
+    for i in idxs:
+        p = gz_prop(pb.name, i)
+        hold[p] = float(pb.location[i])
+        kfi(hold, data_path='["%s"]' % p, group=pb.name)
+    try:
+        hold.update_tag()
+    except Exception:
+        pass
+
+
+def gaze_sync(s, rig, from_frame=False):
+    """보관함의 시선 값 ↔ 시선 뼈(손잡이). 값이 바뀌었으면 뼈가 따라가고,
+    뼈를 직접 옮겼으면 값에 적는다. 뼈에 찍힌 키는 값 키로 옮긴다."""
+    hold = PV(rig)
+    if hold is rig:
+        return
+    bones = gaze_bones(s, rig)
+    if not bones:
+        return
+    try:
+        if gaze_absorb(rig, bones):
+            from_frame = True
+            hold.update_tag()
+    except Exception as e:
+        print("FSKR gaze absorb:", e)
+    for b in bones:
+        pb = rig.pose.bones[b]
+        p0, p1 = gz_prop(b, 0), gz_prop(b, 1)
+        if p0 not in hold.keys() or p1 not in hold.keys():
+            hold[p0], hold[p1] = float(pb.location[0]), float(pb.location[1])
+        val = (round(float(hold[p0]), 6), round(float(hold[p1]), 6))
+        loc = (round(pb.location[0], 6), round(pb.location[1], 6))
+        key = (rig.name, b)
+        prev = _GZ_LAST.get(key)
+        if from_frame or prev is None or prev[0] != val:
+            if abs(loc[0] - val[0]) > 2e-6 or abs(loc[1] - val[1]) > 2e-6:
+                pb.location[0], pb.location[1] = val
+                loc = (round(pb.location[0], 6), round(pb.location[1], 6))
+        elif prev[1] != loc:            # 뼈를 직접 옮김 (G · 패널 슬라이더 등)
+            hold[p0], hold[p1] = float(pb.location[0]), float(pb.location[1])
+            val = (round(float(hold[p0]), 6), round(float(hold[p1]), 6))
+            try:
+                hold.update_tag()
+            except Exception:
+                pass
+        _GZ_LAST[key] = (val, loc)
+
+
 def _gaze_bone(st):
     rig = _rig()
     if rig is None:
@@ -1145,7 +1342,7 @@ def _mk_gaze(i):
         try:
             ts = bpy.context.scene.tool_settings
             if self.autokey or ts.use_keyframe_insert_auto:
-                kfi(pb, "location", index=i, group="Eye Gaze")
+                gaze_key(_rig(), pb, i, "Eye Gaze")
         except Exception:
             pass
     return get, set_
@@ -1676,10 +1873,10 @@ def _pivot_shift(s, st, L, old_c, new_c):
         return
     ast, aL = _anim_source(s, st, L)
     _ensure_anim_props(rig, ast, aL)
-    sx = float(rig.get(_p_sx(ast, aL), 1.0))
+    sx = float(PV(rig).get(_p_sx(ast, aL), 1.0))
     sy = sx * float(L.aspect or 1.0) if L.scale_lock \
-        else float(rig.get(_p_sy(ast, aL), 1.0))
-    th = _m.radians(float(rig.get(_p_rot(ast, aL), 0.0)))
+        else float(PV(rig).get(_p_sy(ast, aL), 1.0))
+    th = _m.radians(float(PV(rig).get(_p_rot(ast, aL), 0.0)))
     dx, dy = old_c[0] - new_c[0], old_c[1] - new_c[1]
     ax, ay = sx * dx, sy * dy
     rx = _m.cos(th) * ax - _m.sin(th) * ay
@@ -1688,7 +1885,7 @@ def _pivot_shift(s, st, L, old_c, new_c):
     if abs(ddx) < 1e-7 and abs(ddy) < 1e-7:
         return
     for prop, d in ((_p_px(ast, aL), ddx), (_p_py(ast, aL), ddy)):
-        rig[prop] = float(rig.get(prop, 0.0)) + d
+        PV(rig)[prop] = float(PV(rig).get(prop, 0.0)) + d
         for fc in AT._fcurves_for(rig, '["%s"]' % prop):
             for kp in fc.keyframe_points:
                 kp.co.y += d
@@ -1832,7 +2029,7 @@ def _px_bind(rig, fc, spec, role):
         var.name = vn
         var.type = 'SINGLE_PROP'
         var.targets[0].id_type = 'OBJECT'
-        var.targets[0].id = rig
+        var.targets[0].id = VID(rig, '["%s"]' % dp)
         var.targets[0].data_path = '["%s"]' % dp
     _pv_cell_ensure(rig, cp, n)
     d.expression = "min(max(floor((c if pv<0 else pv)+0.5),0),%d)" % (n - 1)
@@ -1925,7 +2122,7 @@ class _CX:
                     except Exception as e:
                         print("FSKR part cell rebuild:", e)
         try:
-            self.s.rig.update_tag()
+            VT(self.s.rig)
         except Exception:
             pass
 
@@ -1962,7 +2159,7 @@ def _cx(L):
 
 def _cx_base(rig, P, k, d):
     try:
-        return float(rig.get(P[k], d))
+        return float(PV(rig).get(P[k], d))
     except Exception:
         return d
 
@@ -2027,14 +2224,14 @@ def _mk_cx(key):
             rig = x.s.rig
             if key == "op":
                 lop = float(e.lop) if e is not None else 1.0
-                rig[x.P["op"]] = (float(v) / lop) if abs(lop) > 1e-6 \
+                PV(rig)[x.P["op"]] = (float(v) / lop) if abs(lop) > 1e-6 \
                     else float(v)
             else:
                 add = float(getattr(e, _CX_ADD[key])) if e is not None \
                     else 0.0
-                rig[x.P[key]] = float(v) - add
+                PV(rig)[x.P[key]] = float(v) - add
             try:
-                rig.update_tag()
+                VT(rig)
             except Exception:
                 pass
             return
@@ -2085,13 +2282,13 @@ def _mk_cx_size(which):
             rig = x.s.rig
             both = which == 'both' or cx_locked(self, e)
             if both or which == 'x':
-                rig[x.P["sx"]] = sx * k
+                PV(rig)[x.P["sx"]] = sx * k
             if (both or which == 'y') and not self.scale_lock:
-                rig[x.P["sy"]] = sy * k
+                PV(rig)[x.P["sy"]] = sy * k
             elif which == 'y' and self.scale_lock:
-                rig[x.P["sx"]] = sx * k
+                PV(rig)[x.P["sx"]] = sx * k
             try:
-                rig.update_tag()
+                VT(rig)
             except Exception:
                 pass
             return
@@ -2161,12 +2358,12 @@ def _lock_cb(self, context):
     c = _lk_ctx(self)
     if c is not None:
         s, st, rig, psx, psy = c
-        sx = float(rig.get(psx, 1.0))
+        sx = float(PV(rig).get(psx, 1.0))
         if self.scale_lock:      # 켬: 지금 세로/가로 비율 기억
-            sy = float(rig.get(psy, sx))
+            sy = float(PV(rig).get(psy, sx))
             self["aspect"] = (sy / sx) if abs(sx) > 1e-9 else 1.0
         else:                    # 끔: 기억한 비율로 세로 값을 채움
-            rig[psy] = sx * float(self.aspect)
+            PV(rig)[psy] = sx * float(self.aspect)
     _rebuild_cb(self, context)
 
 
@@ -2176,8 +2373,8 @@ def _sylk_get(self):
         return 1.0
     s, st, rig, psx, psy = c
     if self.scale_lock:
-        return float(rig.get(psx, 1.0)) * float(self.aspect)
-    return float(rig.get(psy, 1.0))
+        return float(PV(rig).get(psx, 1.0)) * float(self.aspect)
+    return float(PV(rig).get(psy, 1.0))
 
 
 def _sylk_set(self, v):
@@ -2187,11 +2384,11 @@ def _sylk_set(self, v):
     s, st, rig, psx, psy = c
     if self.scale_lock:
         a = float(self.aspect) or 1.0
-        rig[psx] = float(v) / a
+        PV(rig)[psx] = float(v) / a
     else:
-        rig[psy] = float(v)
+        PV(rig)[psy] = float(v)
     try:
-        rig.update_tag()
+        VT(rig)
     except Exception:
         pass
 
@@ -2615,7 +2812,7 @@ def part_set_apply(s, st, idx, key=False):
             except Exception:
                 pass
     try:
-        rig.update_tag()
+        VT(rig)
         ob = bpy.data.objects.get(st.target)
         if ob is not None:
             ob.update_tag()
@@ -2965,7 +3162,7 @@ def _drv_vars(sock, idx, expr, pairs):
         var.type = 'SINGLE_PROP'
         t = var.targets[0]
         t.id_type = 'OBJECT'
-        t.id = idv
+        t.id = VID(idv, dp)
         t.data_path = dp
     d.expression = expr
     return fc
@@ -3072,10 +3269,10 @@ def _p_py(st, L):
 
 
 def _ensure_float(rig, prop, default, lo, hi, soft=None):
-    if prop not in rig.keys():
-        rig[prop] = float(default)
+    if prop not in PV(rig).keys():
+        PV(rig)[prop] = float(default)
     try:
-        ui = rig.id_properties_ui(prop)
+        ui = PV(rig).id_properties_ui(prop)
         if soft:
             ui.update(min=lo, max=hi, soft_min=soft[0], soft_max=soft[1],
                       precision=3, step=1)
@@ -3166,23 +3363,23 @@ def _ensure_anim_props(rig, st, L):
     for side in "tblr":
         _ensure_float(rig, _p_crop(st, L, side), 0.0, 0.0, 1.0)
     pv = _p_vis(st, L)
-    if pv not in rig.keys():
+    if pv not in PV(rig).keys():
         # 예전 파일: 레이어에 저장된 👁 값을 한 번 옮겨 옴
         raw = L.get("show", True) if hasattr(L, "get") else True
-        rig[pv] = 1.0 if raw else 0.0
+        PV(rig)[pv] = 1.0 if raw else 0.0
     _ensure_float(rig, pv, 1.0, 0.0, 1.0)
     pf = _p_flip(st, L)
-    if pf not in rig.keys():
+    if pf not in PV(rig).keys():
         # 예전 파일: 레이어에 저장된 좌우 반전 값을 한 번 옮겨 옴
         raw = L.get("flip_x", False) if hasattr(L, "get") else False
-        rig[pf] = 1.0 if raw else 0.0
+        PV(rig)[pf] = 1.0 if raw else 0.0
     _ensure_float(rig, pf, 0.0, 0.0, 1.0)
     _ensure_float(rig, _p_side(st, L), 0.0, 0.0, 2.0)
     pm = _p_sym(st, L)
-    if pm not in rig.keys():
+    if pm not in PV(rig).keys():
         # 예전 파일: 레이어에 저장된 대칭 복사 값을 한 번 옮겨 옴
         raw = bool(L.get("sym", False)) if hasattr(L, "get") else False
-        rig[pm] = 1.0 if raw else 0.0
+        PV(rig)[pm] = 1.0 if raw else 0.0
         if raw:
             L["sym_built"] = True
     _ensure_float(rig, pm, 0.0, 0.0, 1.0)
@@ -3244,14 +3441,14 @@ def pin_rest(L, n, f=0.0):
 def pin_state(rig, st, L, f=None):
     """지금 켜진 핀들 [(n, 제자리 t, 지금 위치 s)] (반전 반영)."""
     if f is None:
-        f = 1.0 if float(rig.get(_p_flip(st, L), 0.0)) >= 0.5 else 0.0
+        f = 1.0 if float(PV(rig).get(_p_flip(st, L), 0.0)) >= 0.5 else 0.0
     out = []
     for n in range(PIN_MAX):
         if not L.pin_act[n]:
             continue
         tx, ty = pin_rest(L, n, f)
-        ox = float(rig.get(_p_pin(st, L, n, 0), 0.0))
-        oy = float(rig.get(_p_pin(st, L, n, 1), 0.0))
+        ox = float(PV(rig).get(_p_pin(st, L, n, 0), 0.0))
+        oy = float(PV(rig).get(_p_pin(st, L, n, 1), 0.0))
         out.append((n, (tx, ty), (tx + ox, ty + oy)))
     return out
 
@@ -3364,11 +3561,11 @@ def pin_clear_keys(rig, st, L, n):
             frs = []
         for fr in frs:   # 마지막 키를 지우면 채널도 같이 사라짐
             try:
-                rig.keyframe_delete(data_path='["%s"]' % p, frame=fr)
+                PV(rig).keyframe_delete(data_path='["%s"]' % p, frame=fr)
             except Exception:
                 pass
-        if p in rig.keys():
-            rig[p] = 0.0
+        if p in PV(rig).keys():
+            PV(rig)[p] = 0.0
 
 
 def draw_pins(layout, s, st, L):
@@ -4095,18 +4292,18 @@ def _rename_props(rig, mapping):
     for phase in (tmp, {tmp[o]: n for o, n in mapping.items()}):
         paths = {'["%s"]' % o: '["%s"]' % n for o, n in phase.items()}
         for o, n in phase.items():
-            if o not in rig.keys():
+            if o not in PV(rig).keys():
                 continue
             ui = None
             try:
-                ui = rig.id_properties_ui(o).as_dict()
+                ui = PV(rig).id_properties_ui(o).as_dict()
             except Exception:
                 pass
-            rig[n] = rig[o]
-            del rig[o]
+            PV(rig)[n] = PV(rig)[o]
+            del PV(rig)[o]
             if ui:
                 try:
-                    rig.id_properties_ui(n).update(**{
+                    PV(rig).id_properties_ui(n).update(**{
                         k: v for k, v in ui.items()
                         if k in ("min", "max", "soft_min", "soft_max",
                                  "step", "precision", "subtype",
@@ -4127,7 +4324,7 @@ def _rename_props(rig, mapping):
                     if np_ is not None:
                         t.data_path = np_
     try:
-        rig.update_tag()
+        VT(rig)
     except Exception:
         pass
 
@@ -4522,9 +4719,9 @@ def brow_center(s, st, side):
 def brow_ready(s, st):
     """눈썹 이동 · 회전이 셰이더에 들어가 있는가."""
     rig = s.rig
-    if rig is None or brow_prop(s, st, "L", "x") not in rig.keys():
+    if rig is None or brow_prop(s, st, "L", "x") not in PV(rig).keys():
         return False
-    if brow_prop(s, st, "B", "x") not in rig.keys():
+    if brow_prop(s, st, "B", "x") not in PV(rig).keys():
         return False
     m = bpy.data.materials.get(_MAT_PREFIX + st.uid)
     nd = m.node_tree.nodes.get("BRW_c_L") if m is not None and \
@@ -4611,7 +4808,7 @@ def lash_values(s, st):
 def lash_ready(s, st):
     """속눈썹 회전이 셰이더에 들어가 있는가."""
     rig = s.rig
-    return rig is not None and lash_prop(s, st, "L") in rig.keys() and any(
+    return rig is not None and lash_prop(s, st, "L") in PV(rig).keys() and any(
         m.node_tree.nodes.get("LSH_c_L") is not None for m in blink_mats(st))
 
 
@@ -4810,8 +5007,10 @@ def _eye_mat(s, st, over=False, plate=False):
         sgn = -sgn
     if mall:
         sgn = -sgn  # 반전된 공간에서 같은 방향을 보도록
-    gx_dp = 'pose.bones["%s"].location[0]' % gpad
-    gy_dp = 'pose.bones["%s"].location[1]' % gpad
+    gx_dp = gaze_dp(rig, gpad, 0) if gpad in rig.pose.bones \
+        else 'pose.bones["%s"].location[0]' % gpad
+    gy_dp = gaze_dp(rig, gpad, 1) if gpad in rig.pose.bones \
+        else 'pose.bones["%s"].location[1]' % gpad
     # 끄는 중인 시선 (mouth_gz): 패드 본을 옮기지 않고 캔버스 오브젝트의 값만
     # 바꿔서 눈을 움직인다. 평소에는 0 이라 아무 영향 없음.
     gob = bpy.data.objects.get(gsrc.target) if gsrc.target else None
@@ -5286,10 +5485,8 @@ def _eye_mat(s, st, over=False, plate=False):
                 if has_c:        # 한쪽 눈 타깃 (전체 타깃에 더해짐)
                     sx9 += "+cx"
                     sy9 += "+cy"
-                    px_.append(("cx", rig,
-                                'pose.bones["%s"].location[0]' % tc))
-                    py_.append(("cy", rig,
-                                'pose.bones["%s"].location[1]' % tc))
+                    px_.append(("cx", rig, gaze_dp(rig, tc, 0)))
+                    py_.append(("cy", rig, gaze_dp(rig, tc, 1)))
                 if gob is not None:   # 끄는 중인 값 (본을 옮기지 않고)
                     sx9 += "+lx"
                     sy9 += "+ly"
@@ -5989,7 +6186,7 @@ def _eye_mat(s, st, over=False, plate=False):
     _assign(ob, st, mat)
     st.built = True
     try:
-        rig.update_tag()
+        VT(rig)
         ob.update_tag()
     except Exception:
         pass
@@ -6113,8 +6310,8 @@ def layer_copy_point(s, st, lst, L, ci, mall=None):
     ast, aL = _anim_source(s, lst, X)
     mu, mv = marker_uv(lst, X.tag)
     try:
-        u = mu + float(rig.get(_p_px(ast, aL), 0.0))
-        v = mv + float(rig.get(_p_py(ast, aL), 0.0))
+        u = mu + float(PV(rig).get(_p_px(ast, aL), 0.0))
+        v = mv + float(PV(rig).get(_p_py(ast, aL), 0.0))
     except Exception:
         u, v = mu, mv
     if ci:
@@ -6399,7 +6596,7 @@ def _pad_build(context, s, st):
                 v = d.variables.new()
                 v.name = "t"
                 v.type = 'SINGLE_PROP'
-                v.targets[0].id = rig
+                v.targets[0].id = VID(rig, 'pose.bones["FP_toggle"].location[0]')
                 v.targets[0].data_path = 'pose.bones["FP_toggle"].location[0]'
     gob = _canvas_ob(st)
     if gob is not None:
@@ -7974,7 +8171,7 @@ def flat_vals_setup(rig):
                 pass
     for i, (pn, _dv, _desc) in enumerate(FLAT_PROPS):
         src = srcs.get(i)
-        if src is None and rig is not None and pn in rig.keys():
+        if src is None and rig is not None and pn in PV(rig).keys():
             src = (rig, '["%s"]' % pn)
         if src is None or src[0] is None:
             continue
@@ -7992,7 +8189,7 @@ def flat_vals_setup(rig):
         var.type = 'SINGLE_PROP'
         t = var.targets[0]
         t.id_type = 'OBJECT'
-        t.id = src[0]
+        t.id = VID(src[0], src[1])
         t.data_path = src[1]
         d.expression = "v"
     # 노드: 값 노드 대신 도우미의 위치를 읽음
@@ -8185,11 +8382,11 @@ def flat_apply(context, s, arm, bone, obs, cen):
     for (pn, dv, desc), node in zip(FLAT_PROPS, ("Strength", "Side")):
         _ensure_float(rig, pn, dv, 0.0, 1.0)
         try:
-            rig.id_properties_ui(pn).update(description=desc)
+            PV(rig).id_properties_ui(pn).update(description=desc)
         except Exception:
             pass
         try:
-            ng.nodes[node].outputs[0].default_value = float(rig[pn])
+            ng.nodes[node].outputs[0].default_value = float(PV(rig)[pn])
         except Exception:
             pass
     # (노드 그룹에 드라이버를 걸면 프레임마다 머리를 다시 계산한다: 도우미로)
@@ -8202,7 +8399,7 @@ def flat_apply(context, s, arm, bone, obs, cen):
     if hp9 is not None and hp9.animation_data is not None:
         for fc in hp9.animation_data.drivers:
             fc.driver.expression = fc.driver.expression
-    rig.update_tag()
+    VT(rig)
     context.view_layer.update()
     if "fskr_pending" in cen:
         del cen["fskr_pending"]
@@ -8798,7 +8995,7 @@ def hsh_offset_empty(context, sh):
             v.type = 'SINGLE_PROP'
             t = v.targets[0]
             t.id_type = 'NODETREE'
-            t.id = gn
+            t.id = VID(gn, 'nodes["%s"].outputs[0].default_value' % nm)
             t.data_path = 'nodes["%s"].outputs[0].default_value' % nm
         d.expression = ex
     tc = shg.nodes.get("Ofs")
@@ -9904,7 +10101,7 @@ class FSKR_OT_eye_folder_add(bpy.types.Operator):
         if rig is not None:
             _ensure_anim_props(rig, st, F)
             for p9, v9 in zip(_anim_props(st, F), ANIM_DEFAULTS):
-                rig[p9] = v9         # 폴더는 이동 0 · 크기 1 · 보임
+                PV(rig)[p9] = v9         # 폴더는 이동 0 · 크기 1 · 보임
         # 같은 자리의 다른 폴더가 이미 켜져 있으면 새 폴더는 꺼 둠
         Fo = _layer(st, flid)
         if any(G.show for G in folder_group(st, Fo)):
@@ -10013,7 +10210,7 @@ class FSKR_OT_part_set(bpy.types.Operator):
                 _vis_raw(s.rig, L, True)
             st.part_set_active = -1
             try:
-                s.rig.update_tag()
+                VT(s.rig)
             except Exception:
                 pass
         _redraw_ui(context)
@@ -10078,8 +10275,8 @@ class FSKR_OT_eye_layer_remove(bpy.types.Operator):
         rig = s.rig
         if rig is not None:
             p = _prop_cell(st, st.layers[i])
-            if p in rig.keys():
-                del rig[p]
+            if p in PV(rig).keys():
+                del PV(rig)[p]
         st.layers.remove(i)
         for L in st.layers:
             if L.clip == lid:
@@ -10105,13 +10302,13 @@ def _dup_name(st, name):
 
 def _copy_rig_prop(rig, src, dst):
     """리그 커스텀 프로퍼티 값·범위·키프레임 복사."""
-    if src not in rig.keys():
+    if src not in PV(rig).keys():
         return
-    v = rig[src]
-    rig[dst] = v.to_list() if hasattr(v, "to_list") else v
+    v = PV(rig)[src]
+    PV(rig)[dst] = v.to_list() if hasattr(v, "to_list") else v
     try:
-        rig.id_properties_ui(dst).update(
-            **rig.id_properties_ui(src).as_dict())
+        PV(rig).id_properties_ui(dst).update(
+            **PV(rig).id_properties_ui(src).as_dict())
     except Exception:
         pass
     path_s, path_d = '["%s"]' % src, '["%s"]' % dst
@@ -10119,9 +10316,9 @@ def _copy_rig_prop(rig, src, dst):
         kps = fc.keyframe_points
         if not len(kps):
             continue
-        arr = hasattr(rig[dst], "__len__")
+        arr = hasattr(PV(rig)[dst], "__len__")
         try:
-            kfi(rig, data_path=path_d,
+            kfi(PV(rig), data_path=path_d,
                                 index=fc.array_index if arr else -1,
                                 frame=kps[0].co.x,
                                 group=fc.group.name if fc.group else "")
@@ -10349,9 +10546,9 @@ def over_measure(context, s, st):
             continue
         ast, aL = _anim_source(s, lst, L)
         mu, mv = marker_uv(lst, L.tag)
-        px = float(rig.get(_p_px(ast, aL), 0.0)) if rig else 0.0
-        py = float(rig.get(_p_py(ast, aL), 0.0)) if rig else 0.0
-        sx = float(rig.get(_p_sx(ast, aL), 0.2)) if rig else 0.2
+        px = float(PV(rig).get(_p_px(ast, aL), 0.0)) if rig else 0.0
+        py = float(PV(rig).get(_p_py(ast, aL), 0.0)) if rig else 0.0
+        sx = float(PV(rig).get(_p_sx(ast, aL), 0.2)) if rig else 0.2
         pts = []
         for du in (-0.35, 0.0, 0.35):
             u, v = mu + px + du * sx, mv + py
@@ -10538,7 +10735,7 @@ def key_layer(s, st, L, only=None, interp=None):
         if only is not None and p not in only:
             continue
         try:
-            kfi(rig, data_path='["%s"]' % p, group="Face Parts")
+            kfi(PV(rig), data_path='["%s"]' % p, group="Face Parts")
             n += 1
         except Exception:
             continue
@@ -10565,7 +10762,7 @@ def key_layer(s, st, L, only=None, interp=None):
     else:
         cst, cL = _cell_source(s, st, L)
         p = _prop_cell(cst, cL)
-        if p in rig.keys() and (only is None or p in only):
+        if p in PV(rig).keys() and (only is None or p in only):
             AT._key(rig, p)
             n += 1
     return n
@@ -10686,7 +10883,7 @@ def layer_key_props(s, st, L):
     else:
         cst, cL = _cell_source(s, st, L)
         out.append(_prop_cell(cst, cL))
-    return [p for p in out if p in rig.keys()]
+    return [p for p in out if p in PV(rig).keys()]
 
 
 class FSKR_OT_eye_key(bpy.types.Operator):
@@ -10742,7 +10939,7 @@ class FSKR_OT_eye_key(bpy.types.Operator):
             _ensure_anim_props(rig, st, L)
             for p in _anim_props(st, L):
                 try:
-                    kfi(rig, data_path='["%s"]' % p,
+                    kfi(PV(rig), data_path='["%s"]' % p,
                                         group="Eye Parts")
                 except Exception:
                     pass
@@ -10757,8 +10954,7 @@ class FSKR_OT_eye_key(bpy.types.Operator):
             pb = _gaze_bone(st)
             if pb is None:
                 return {'CANCELLED'}
-            kfi(pb, "location", index=0, group="Eye Gaze")
-            kfi(pb, "location", index=1, group="Eye Gaze")
+            gaze_key(rig, pb, None, "Eye Gaze")
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -10784,8 +10980,8 @@ class FSKR_OT_eye_place_reset(bpy.types.Operator):
             if p.endswith(("_Flip", "_flip", "_Side", "_side", "_Mirror",
                            "_mirror")):
                 continue      # 배치 초기화는 반전·보일 쪽·대칭은 그대로
-            rig[p] = v
-        rig.update_tag()
+            PV(rig)[p] = v
+        VT(rig)
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -11189,7 +11385,7 @@ class FSKR_PT_eyes(bpy.types.Panel):
         # 배치: 위치 / 크기 / 회전 / 불투명도 (리그 프로퍼티, 키 가능)
         ast, aL = _anim_source(s, st, L)
         _p = _anim_props(ast, aL)
-        if all(p in rig.keys() for p in _p):
+        if all(p in PV(rig).keys() for p in _p):
             tb = db.box().column(align=True)
             r = tb.row(align=True)
             r.label(text=_tr("배치"), icon='OBJECT_ORIGIN')
@@ -11199,16 +11395,16 @@ class FSKR_PT_eyes(bpy.types.Panel):
             op = r.operator("fskr.eye_key", text="", icon='KEY_HLT')
             op.uid, op.lid, op.what = ast.uid, aL.lid, 'ANIM'
             r = tb.row(align=True)
-            r.prop(rig, '["%s"]' % _p[1], text=_tr("위치 X"))
-            r.prop(rig, '["%s"]' % _p[2], text=_tr("위치 Y"))
+            r.prop(PV(rig), '["%s"]' % _p[1], text=_tr("위치 X"))
+            r.prop(PV(rig), '["%s"]' % _p[2], text=_tr("위치 Y"))
             r = tb.row(align=True)
-            r.prop(rig, '["%s"]' % _p[3], text=_tr("가로"))
+            r.prop(PV(rig), '["%s"]' % _p[3], text=_tr("가로"))
             r.prop(L, "size_y_lk", text=_tr("세로"))
             r.prop(L, "scale_lock", text="",
                    icon='LINKED' if L.scale_lock else 'UNLINKED')
             r = tb.row(align=True)
-            r.prop(rig, '["%s"]' % _p[5], text=_tr("회전"))
-            r.prop(rig, '["%s"]' % _p[0], text=_tr("불투명도"), slider=True)
+            r.prop(PV(rig), '["%s"]' % _p[5], text=_tr("회전"))
+            r.prop(PV(rig), '["%s"]' % _p[0], text=_tr("불투명도"), slider=True)
         else:
             db.operator("fskr.eye_build", icon='FILE_REFRESH').uid = st.uid
         r = db.row(align=True)

@@ -27,6 +27,7 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 
 from . import eye as EY
+from .core import PV, VT, VID
 from .core import _EN, _JA, _ZH, _redraw_ui, _tr
 
 OLD_BN = "FSKR_EP_"                 # 1.0.303~304: 본 방식
@@ -74,10 +75,10 @@ def ensure_props(s, est):
                          (prop_auto(s, est), 0.0, 1.0,
                           "emote plane: follow the camera automatically (1) "
                           "or use the slider (0)")):
-        if p not in rig.keys():
-            rig[p] = 0.0
+        if p not in PV(rig).keys():
+            PV(rig)[p] = 0.0
         try:
-            rig.id_properties_ui(p).update(min=lo, max=hi, soft_min=lo,
+            PV(rig).id_properties_ui(p).update(min=lo, max=hi, soft_min=lo,
                                            soft_max=hi, default=0.0,
                                            description=d)
         except Exception:
@@ -94,12 +95,12 @@ def _old_remove(context, s, est):
         return
     from .core import _to_object_mode
     for p in (prop_side(s, est), prop_auto(s, est)):
-        if p in rig.keys():
-            rig[p] = 0.0
+        if p in PV(rig).keys():
+            PV(rig)[p] = 0.0
     pb = rig.pose.bones.get(names[0])
     if pb is not None:
         pb.matrix_basis = Matrix.Identity(4)
-    rig.update_tag()
+    VT(rig)
     context.view_layer.update()
     head = est.get("esp_head", "")
     if ob is not None and head in rig.data.bones and \
@@ -171,9 +172,9 @@ def _detach(context, s, est):
     if S is not None:
         S["live_on"] = 0.0
     for p in (prop_side(s, est), prop_auto(s, est)):
-        if p in rig.keys():
-            rig[p] = 0.0
-    rig.update_tag()
+        if p in PV(rig).keys():
+            PV(rig)[p] = 0.0
+    VT(rig)
     for k in KINDS:
         o = obj(est, k)
         if o is not None:
@@ -198,7 +199,7 @@ def build(context, s, est):
     prev_act = context.view_layer.objects.active
     prev_mode = context.mode
     ensure_props(s, est)
-    side0, auto0 = rig[prop_side(s, est)], rig[prop_auto(s, est)]
+    side0, auto0 = PV(rig)[prop_side(s, est)], PV(rig)[prop_auto(s, est)]
     _old_remove(context, s, est)
     if obj(est, "Adj") is not None:
         _detach(context, s, est)
@@ -264,10 +265,10 @@ def build(context, s, est):
     if getattr(est, "eside_cam", None) is None and context.scene.camera:
         est.eside_cam = context.scene.camera
     refresh(s, est)
-    rig[prop_side(s, est)] = side0
-    rig[prop_auto(s, est)] = auto0
+    PV(rig)[prop_side(s, est)] = side0
+    PV(rig)[prop_auto(s, est)] = auto0
     _restore_mode(context, prev_act, prev_mode, rig)
-    rig.update_tag()
+    VT(rig)
     return ""
 
 
@@ -307,7 +308,7 @@ def _drv(ob, path, idx, expr, vars_):
         v.name = nm
         if kind == 'prop':
             v.type = 'SINGLE_PROP'
-            v.targets[0].id = idv
+            v.targets[0].id = VID(idv, '["%s"]' % a)
             v.targets[0].data_path = '["%s"]' % a
         else:
             v.type = 'TRANSFORMS'
@@ -390,7 +391,7 @@ def slider_get(est):
     try:
         if S is not None and float(S.get("live_on", 0.0)) > 0.5:
             return float(S.get("live", 0.0))
-        return float(s.rig.get(prop_side(s, est), 0.0))
+        return float(PV(s.rig).get(prop_side(s, est), 0.0))
     except Exception:
         return 0.0
 
@@ -419,16 +420,16 @@ def flush(s, est, key=None):
     if rig is None or S is None or float(S.get("live_on", 0.0)) < 0.5:
         return
     p = prop_side(s, est)
-    rig[p] = float(S.get("live", 0.0))
+    PV(rig)[p] = float(S.get("live", 0.0))
     S["live_on"] = 0.0
     try:
         if key is None:
             key = bpy.context.scene.tool_settings.use_keyframe_insert_auto
         if key:
-            rig.keyframe_insert('["%s"]' % p)
+            PV(rig).keyframe_insert('["%s"]' % p)
     except Exception:
         pass
-    rig.update_tag()
+    VT(rig)
     S.update_tag()
 
 
@@ -459,7 +460,7 @@ def _flush_tick():
 def edit_side(s, est):
     rig = s.rig
     try:
-        v = float(rig.get(prop_side(s, est), 0.0)) * \
+        v = float(PV(rig).get(prop_side(s, est), 0.0)) * \
             float(est.get("esp_sgn", 1.0))
     except Exception:
         return None
@@ -481,9 +482,9 @@ def edit_begin(context, s, est, side):
     rig = s.rig
     ob = EY._canvas_ob(est)
     flush(s, est, key=False)
-    rig[prop_side(s, est)] = (1.0 if side else -1.0) * \
+    PV(rig)[prop_side(s, est)] = (1.0 if side else -1.0) * \
         float(est.get("esp_sgn", 1.0))
-    rig.update_tag()
+    VT(rig)
     est["esp_m0"] = _flat(ob.matrix_basis)
     est["esp_hs"] = 1 if ob.hide_select else 0
     est["esp_mode"] = context.mode
@@ -614,13 +615,13 @@ class FSKR_OT_emote_side_mode(bpy.types.Operator):
         ensure_props(s, est)
         flush(s, est)
         p = prop_auto(s, est)
-        rig[p] = 1.0 if self.auto else 0.0
+        PV(rig)[p] = 1.0 if self.auto else 0.0
         try:
             if context.scene.tool_settings.use_keyframe_insert_auto:
-                rig.keyframe_insert('["%s"]' % p)
+                PV(rig).keyframe_insert('["%s"]' % p)
         except Exception:
             pass
-        rig.update_tag()
+        VT(rig)
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -640,7 +641,7 @@ class FSKR_OT_emote_side_key(bpy.types.Operator):
             return {'CANCELLED'}
         flush(s, est, key=False)
         for p in (prop_side(s, est), prop_auto(s, est)):
-            rig.keyframe_insert('["%s"]' % p)
+            PV(rig).keyframe_insert('["%s"]' % p)
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -682,14 +683,14 @@ class FSKR_OT_emote_side_edit(bpy.types.Operator):
             edit_end(context, s, est, True)
             self.report({'INFO'}, _tr("옆 자리를 저장했습니다"))
         else:
-            if float(rig.get(prop_auto(s, est), 0.0)) > 0.5:
-                rig[prop_auto(s, est)] = 0.0          # 편집은 수동에서
+            if float(PV(rig).get(prop_auto(s, est), 0.0)) > 0.5:
+                PV(rig)[prop_auto(s, est)] = 0.0          # 편집은 수동에서
             side = edit_side(s, est)
             if side is None:
                 self.report({'WARNING'}, warn)
                 return {'CANCELLED'}
             edit_begin(context, s, est, side)
-        rig.update_tag()
+        VT(rig)
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -726,7 +727,7 @@ def draw(col, s, est):
     op.uid, op.off = est.uid, False
     b.separator(factor=0.5)
     editing = int(est.get("esp_edit", 0)) != 0
-    auto = float(rig.get(prop_auto(s, est), 0.0)) > 0.5
+    auto = float(PV(rig).get(prop_auto(s, est), 0.0)) > 0.5
     r = b.row(align=True)
     r.enabled = not editing
     op = r.operator("fskr.emote_side_mode", text=_tr("수동"), depress=not auto)

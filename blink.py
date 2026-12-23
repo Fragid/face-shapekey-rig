@@ -15,6 +15,7 @@
 import bpy
 
 from . import eye as EY
+from .core import PV, VT
 from .core import _EN, _JA, _ZH, _redraw_ui, _tr
 
 SIDES = ("", "L", "R")
@@ -59,14 +60,14 @@ def candidates(st):
 def ready(s, st):
     rig = s.rig
     return bool(st.blink_on) and rig is not None and \
-        prop(s, st) in rig.keys() and \
+        prop(s, st) in PV(rig).keys() and \
         any(m.node_tree.nodes.get("BLK_base") is not None
             for m in EY.blink_mats(st))
 
 
 def value(s, st, side=""):
     try:
-        return max(0.0, min(1.0, float(s.rig.get(prop(s, st, side), 0.0))))
+        return max(0.0, min(1.0, float(PV(s.rig).get(prop(s, st, side), 0.0))))
     except Exception:
         return 0.0
 
@@ -107,13 +108,13 @@ def commit(s, st, side, target, key=False):
     rig = s.rig
     p = prop(s, st, side)
     live_clear(st, side)
-    rig[p] = max(0.0, min(1.0, float(target)))
+    PV(rig)[p] = max(0.0, min(1.0, float(target)))
     if key:
         try:
-            rig.keyframe_insert('["%s"]' % p)
+            PV(rig).keyframe_insert('["%s"]' % p)
         except Exception:
             pass
-    rig.update_tag()
+    VT(rig)
 
 
 # ---- 속눈썹 회전 (왼쪽 · 오른쪽 눈 따로, 찍은 피벗 기준) ----
@@ -124,7 +125,7 @@ def rot_prop(s, st, side):
 
 def rot_value(s, st, side):
     try:
-        return float(s.rig.get(rot_prop(s, st, side), 0.0))
+        return float(PV(s.rig).get(rot_prop(s, st, side), 0.0))
     except Exception:
         return 0.0
 
@@ -164,15 +165,15 @@ def rot_commit(s, st, side, target, key=False):
     rig = s.rig
     p = rot_prop(s, st, side)
     rot_live_clear(st, side)
-    if p not in rig.keys():
+    if p not in PV(rig).keys():
         return False
-    rig[p] = float(target)
+    PV(rig)[p] = float(target)
     if key:
         try:
-            rig.keyframe_insert('["%s"]' % p)
+            PV(rig).keyframe_insert('["%s"]' % p)
         except Exception:
             pass
-    rig.update_tag()
+    VT(rig)
     return True
 
 
@@ -454,12 +455,12 @@ class FSKR_OT_blink_key(bpy.types.Operator):
             return {'CANCELLED'}
         for sd in SIDES:
             p = prop(s, st, sd)
-            if p in rig.keys():
-                rig.keyframe_insert('["%s"]' % p)
+            if p in PV(rig).keys():
+                PV(rig).keyframe_insert('["%s"]' % p)
         for sd in ("L", "R"):               # 속눈썹 회전도 같이
             p = rot_prop(s, st, sd)
-            if p in rig.keys():
-                rig.keyframe_insert('["%s"]' % p)
+            if p in PV(rig).keys():
+                PV(rig).keyframe_insert('["%s"]' % p)
         return {'FINISHED'}
 
 
@@ -482,14 +483,14 @@ def draw(lay, s, st):
         return
     op = r.operator("fskr.blink_setup", text="", icon='X', emboss=False)
     op.uid, op.off = st.uid, True
-    if rig is not None and prop(s, st) in rig.keys():
+    if rig is not None and prop(s, st) in PV(rig).keys():
         sl = col.column(align=True)
-        sl.prop(rig, '["%s"]' % prop(s, st), text=_tr("양쪽 (0 뜸 · 1 감음)"),
+        sl.prop(PV(rig), '["%s"]' % prop(s, st), text=_tr("양쪽 (0 뜸 · 1 감음)"),
                 slider=True)
         rr = sl.row(align=True)
-        rr.prop(rig, '["%s"]' % prop(s, st, "L"), text=_tr("화면 왼쪽 눈"),
+        rr.prop(PV(rig), '["%s"]' % prop(s, st, "L"), text=_tr("화면 왼쪽 눈"),
                 slider=True)
-        rr.prop(rig, '["%s"]' % prop(s, st, "R"), text=_tr("화면 오른쪽 눈"),
+        rr.prop(PV(rig), '["%s"]' % prop(s, st, "R"), text=_tr("화면 오른쪽 눈"),
                 slider=True)
         col.operator("fskr.blink_key", text=_tr("깜빡임 키 넣기"),
                      icon='KEY_HLT').uid = st.uid
@@ -565,8 +566,8 @@ def draw(lay, s, st):
                 icon='ERROR')
         return
     rr = col.row(align=True)
-    rr.prop(rig, '["%s"]' % rot_prop(s, st, "L"), text=_tr("화면 왼쪽 눈"))
-    rr.prop(rig, '["%s"]' % rot_prop(s, st, "R"), text=_tr("화면 오른쪽 눈"))
+    rr.prop(PV(rig), '["%s"]' % rot_prop(s, st, "L"), text=_tr("화면 왼쪽 눈"))
+    rr.prop(PV(rig), '["%s"]' % rot_prop(s, st, "R"), text=_tr("화면 오른쪽 눈"))
     for sd, nm in (("L", "피벗 선택 (왼쪽)"), ("R", "피벗 선택 (오른쪽)")):
         pr = col.row(align=True)
         op = pr.operator("fskr.lash_pivot", text=_tr(nm), icon='PIVOT_CURSOR')

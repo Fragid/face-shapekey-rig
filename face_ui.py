@@ -12,6 +12,7 @@ import json
 from mathutils import Vector, geometry
 from bpy_extras import view3d_utils
 
+from .core import PV, VT
 from .core import (
     kfi,
     _EN,
@@ -1404,11 +1405,11 @@ class FSKR_OT_part_add(bpy.types.Operator):
             L["atlas"] = it.uid
         else:
             EY._ensure_prop(rig, EY._prop_cell(st, L), EY._ncells(L))
-            rig[EY._prop_cell(st, L)] = idx
+            PV(rig)[EY._prop_cell(st, L)] = idx
         EY._ensure_anim_props(rig, st, L)
-        rig[EY._p_sx(st, L)] = g.size
-        rig[EY._p_sy(st, L)] = g.size
-        rig[EY._p_py(st, L)] = g.dy
+        PV(rig)[EY._p_sx(st, L)] = g.size
+        PV(rig)[EY._p_sy(st, L)] = g.size
+        PV(rig)[EY._p_py(st, L)] = g.dy
         if sel_par and EY._layer(st, sel_par) is not None:
             nlid = L.lid
             EY.set_parent(s, st, L, sel_par, build=False)
@@ -1448,8 +1449,8 @@ def _mouth_atlas_for(context, s, st, sh, idx):
     rig = s.rig
     AT._ensure_prop(rig, AT._prop_row(it), max(1, int(it.rows)))
     AT._ensure_prop(rig, AT._prop_col(it), cols)
-    rig[AT._prop_row(it)] = idx // cols
-    rig[AT._prop_col(it)] = idx % cols
+    PV(rig)[AT._prop_row(it)] = idx // cols
+    PV(rig)[AT._prop_col(it)] = idx % cols
     AT._build(s, it)
     return it
 
@@ -1473,11 +1474,11 @@ def _layer_state(s, st, L, rig):
             MO.state_capture(d, rig, ait)    # 입 세트
     else:
         p = EY._prop_cell(st, L)
-        d["cell"] = int(EY.part_cell_now(rig, st, L)) if p in rig.keys() \
+        d["cell"] = int(EY.part_cell_now(rig, st, L)) if p in PV(rig).keys() \
             else 0
     for k, p, dv in zip(EY.ANIM_KEYS, EY._anim_props(st, L),
                         EY.ANIM_DEFAULTS):
-        d[k] = float(rig.get(p, dv))
+        d[k] = float(PV(rig).get(p, dv))
     return d
 
 
@@ -1509,7 +1510,7 @@ def layer_states_apply(s, st, states, key=False):
             d["flip"] = 1.0 if d["flip_x"] else 0.0
         for k, p in zip(EY.ANIM_KEYS, EY._anim_props(st, L)):
             if k in d:
-                rig[p] = float(d[k])   # 예전 폴더의 bool(sym)도 숫자로
+                PV(rig)[p] = float(d[k])   # 예전 폴더의 bool(sym)도 숫자로
                 if k == "sym" and d[k] and not L.get("sym_built", False):
                     L["sym_built"] = True
                     rebuild = True
@@ -1519,7 +1520,7 @@ def layer_states_apply(s, st, states, key=False):
         if ait is not None and "mr" in d:
             pr_ = AT._prop_row(AT._row_source(s, ait))
             pc_ = AT._prop_col(ait)
-            rig[pr_], rig[pc_] = d["mr"], d["mc"]
+            PV(rig)[pr_], PV(rig)[pc_] = d["mr"], d["mc"]
             if key:
                 AT._key(rig, pr_)
                 AT._key(rig, pc_)
@@ -1529,13 +1530,13 @@ def layer_states_apply(s, st, states, key=False):
         elif "cell" in d:
             p = EY._prop_cell(st, L)
             EY._ensure_prop(rig, p, EY._ncells(L))
-            rig[p] = d["cell"]
+            PV(rig)[p] = d["cell"]
             if key:
                 AT._key(rig, p)
     if rebuild:
         EY.eye_build(s, st)
     try:
-        rig.update_tag()
+        VT(rig)
         ob = bpy.data.objects.get(st.target)
         if ob is not None:
             ob.update_tag()
@@ -1546,9 +1547,9 @@ def layer_states_apply(s, st, states, key=False):
 def _key_const(rig, prop, frame=None):
     try:
         if frame is None:
-            kfi(rig, data_path='["%s"]' % prop, group="Expression")
+            kfi(PV(rig), data_path='["%s"]' % prop, group="Expression")
         else:
-            kfi(rig, data_path='["%s"]' % prop, frame=frame,
+            kfi(PV(rig), data_path='["%s"]' % prop, frame=frame,
                 group="Expression")
         AT._make_constant(rig, '["%s"]' % prop)
     except Exception:
@@ -1577,7 +1578,7 @@ def preset_apply(s, st, pr, groups, key, frame=None):
         props = EY._anim_props(st, L)
         d = lay.get(L.lid)
         if d is None:   # 이 표정에 없는 파츠는 숨김
-            rig[props[0]] = 0.0
+            PV(rig)[props[0]] = 0.0
             if key:
                 _key_const(rig, props[0], frame)
             continue
@@ -1591,14 +1592,14 @@ def preset_apply(s, st, pr, groups, key, frame=None):
                 d = dict(d)
                 d[k] = dv
             if k in d:
-                rig[p] = d[k]
+                PV(rig)[p] = d[k]
                 if key:
                     _key_const(rig, p, frame)
         ait = EY._layer_atlas(s, L)
         if ait is not None and "mr" in d:
             pr_ = AT._prop_row(AT._row_source(s, ait))
             pc_ = AT._prop_col(ait)
-            rig[pr_], rig[pc_] = d["mr"], d["mc"]
+            PV(rig)[pr_], PV(rig)[pc_] = d["mr"], d["mc"]
             if key:
                 AT._key(rig, pr_, frame)
                 AT._key(rig, pc_, frame)
@@ -1608,11 +1609,11 @@ def preset_apply(s, st, pr, groups, key, frame=None):
         elif "cell" in d:
             p = EY._prop_cell(st, L)
             EY._ensure_prop(rig, p, EY._ncells(L))
-            rig[p] = d["cell"]
+            PV(rig)[p] = d["cell"]
             if key:
                 AT._key(rig, p, frame)
     try:
-        rig.update_tag()
+        VT(rig)
         ob = bpy.data.objects.get(st.target)
         if ob is not None:
             ob.update_tag()
@@ -1630,7 +1631,7 @@ def unmute_leftover(s):
     if any(getattr(st, "preset_edit", False) for st in s.eyes):
         return 0
     rig = s.rig
-    ad = rig.animation_data if rig else None
+    ad = PV(rig).animation_data if rig else None
     if ad is None:
         return 0
     paths = _fskr_paths(s)
@@ -1648,7 +1649,7 @@ def preset_edit_begin(context, s, st):
     """프리셋 편집 시작: 이 애드온 채널의 키를 잠시 멈춤(뮤트) → 프리셋 값을
     그대로 고칠 수 있음. 키·자동 키는 넣지 않음."""
     rig = s.rig
-    ad = rig.animation_data if rig else None
+    ad = PV(rig).animation_data if rig else None
     paths = _fskr_paths(s)
     muted = []
     for fc in AT._action_fcurves(ad):
@@ -1679,7 +1680,7 @@ def preset_edit_begin(context, s, st):
 def preset_edit_end(context, s, st):
     """프리셋 편집 끝: 멈췄던 키를 되살리고 현재 프레임 값으로 되돌림."""
     rig = s.rig
-    ad = rig.animation_data if rig else None
+    ad = PV(rig).animation_data if rig else None
     try:
         muted = {(a, int(b)) for a, b in json.loads(st.get("pe_muted", "[]"))}
     except Exception:
@@ -1769,7 +1770,7 @@ class FSKR_OT_preset_edit(bpy.types.Operator):
                 cur = -1
                 try:
                     from .preset_vp import prop_name
-                    cur = int(round(float(s.rig.get(prop_name(st), -1))))
+                    cur = int(round(float(PV(s.rig).get(prop_name(st), -1))))
                 except Exception:
                     pass
                 if 0 <= cur < len(st.presets) and cur != idx:
@@ -2291,8 +2292,8 @@ def _draw_flatten(lay, context, s):
         return
     for pn, lab in (("Head_Flatten", _tr("세기")),
                     ("Head_Flatten_Side", _tr("옆모습일수록 더"))):
-        if rig is not None and pn in rig.keys():
-            fb.prop(rig, '["%s"]' % pn, text=lab, slider=True)
+        if rig is not None and pn in PV(rig).keys():
+            fb.prop(PV(rig), '["%s"]' % pn, text=lab, slider=True)
     cen = bpy.data.objects.get(EY.FLAT_CENTER)
     if EY.flat_is_box():
         # 영역 상자: 이 상자 안에 있는 부분만 눌림
@@ -3599,33 +3600,33 @@ def _place_fields(b, rig, L, P, cell):
         r.prop(L, "cell_cl", text=_tr("왼쪽에서"), slider=True)
         r.prop(L, "cell_cr", text=_tr("오른쪽에서"), slider=True)
         return True
-    if not all(p in rig.keys() for p in P[:6]):
+    if not all(p in PV(rig).keys() for p in P[:6]):
         return False
-    r.prop(rig, '["%s"]' % P[1], text=_tr("위치 X"))
-    r.prop(rig, '["%s"]' % P[2], text=_tr("위치 Y"))
+    r.prop(PV(rig), '["%s"]' % P[1], text=_tr("위치 X"))
+    r.prop(PV(rig), '["%s"]' % P[2], text=_tr("위치 Y"))
     r = b.row(align=True)
     # 🔗 고정이어도 가로·세로를 모두 보여 줌 (비율 유지하며 같이 바뀜)
-    r.prop(rig, '["%s"]' % P[3], text=_tr("가로"))
+    r.prop(PV(rig), '["%s"]' % P[3], text=_tr("가로"))
     if L.scale_lock:
         r.prop(L, "size_y_lk", text=_tr("세로"))
     else:
-        r.prop(rig, '["%s"]' % P[4], text=_tr("세로"))
+        r.prop(PV(rig), '["%s"]' % P[4], text=_tr("세로"))
     r.prop(L, "scale_lock", text="",
            icon='LINKED' if L.scale_lock else 'UNLINKED')
     r = b.row(align=True)
-    r.prop(rig, '["%s"]' % P[5], text=_tr("회전"))
-    r.prop(rig, '["%s"]' % P[0], text=_tr("불투명도"), slider=True)
+    r.prop(PV(rig), '["%s"]' % P[5], text=_tr("회전"))
+    r.prop(PV(rig), '["%s"]' % P[0], text=_tr("불투명도"), slider=True)
     cb9 = b.column(align=True)
-    cb9.enabled = all(p in rig.keys() for p in P[6:])
+    cb9.enabled = all(p in PV(rig).keys() for p in P[6:])
     cb9.label(text=_tr("크롭 (그림 영역 기준으로 잘라내기)"),
               icon='SELECT_SUBTRACT')
     if cb9.enabled:
         r = cb9.row(align=True)
-        r.prop(rig, '["%s"]' % P[6], text=_tr("위에서"), slider=True)
-        r.prop(rig, '["%s"]' % P[7], text=_tr("아래서"), slider=True)
+        r.prop(PV(rig), '["%s"]' % P[6], text=_tr("위에서"), slider=True)
+        r.prop(PV(rig), '["%s"]' % P[7], text=_tr("아래서"), slider=True)
         r = cb9.row(align=True)
-        r.prop(rig, '["%s"]' % P[8], text=_tr("왼쪽에서"), slider=True)
-        r.prop(rig, '["%s"]' % P[9], text=_tr("오른쪽에서"), slider=True)
+        r.prop(PV(rig), '["%s"]' % P[8], text=_tr("왼쪽에서"), slider=True)
+        r.prop(PV(rig), '["%s"]' % P[9], text=_tr("오른쪽에서"), slider=True)
     return True
 
 
@@ -3826,7 +3827,7 @@ def _ak_mouth(ctx, s, rig):
             continue
         try:
             props = AT.mouth_watch_props(s, it)
-            snap = {p: float(rig[p]) for p in props}
+            snap = {p: float(PV(rig)[p]) for p in props}
         except Exception:
             continue
         old = _AKM.get(it.uid)
@@ -3865,7 +3866,7 @@ def _ak_tick():
     L = st.layers[st.layer_index]
     try:
         props = EY.layer_key_props(s, st, L)
-        snap = {p: float(rig[p]) for p in props}
+        snap = {p: float(PV(rig)[p]) for p in props}
     except Exception:
         return 0.4
     key = (st.uid, L.lid, ctx.scene.frame_current)
@@ -3995,17 +3996,17 @@ def _port_rig_values(s, st, atlases):
     if rig is None:
         return out
     p = prop_name(st)
-    if p in rig.keys():
-        out["preset"] = _port_plain(rig[p])
+    if p in PV(rig).keys():
+        out["preset"] = _port_plain(PV(rig)[p])
     for L in st.layers:
         d = {}
         cp = EY._prop_cell(st, L)
-        if cp in rig.keys():
-            d["cell"] = _port_plain(rig[cp])
+        if cp in PV(rig).keys():
+            d["cell"] = _port_plain(PV(rig)[cp])
         an = {}
         for k, pn in zip(EY.ANIM_KEYS, EY._anim_props(st, L)):
-            if pn in rig.keys():
-                an[k] = _port_plain(rig[pn])
+            if pn in PV(rig).keys():
+                an[k] = _port_plain(PV(rig)[pn])
         d["anim"] = an
         out["layers"][L.lid] = d
     for it in atlases:
@@ -4013,8 +4014,8 @@ def _port_rig_values(s, st, atlases):
         for k, fn in (("row", AT._prop_row), ("col", AT._prop_col),
                       ("talk", AT._prop_talk), ("seq", AT._prop_q)):
             pn = fn(it)
-            if pn in rig.keys():
-                d[k] = _port_plain(rig[pn])
+            if pn in PV(rig).keys():
+                d[k] = _port_plain(PV(rig)[pn])
         out["atlases"][it.uid] = d
     return out
 
@@ -4122,8 +4123,8 @@ def _port_clear_canvas(context, s, st):
             cp = EY._prop_cell(st, L)
             for pn in (cp, EY._prop_cell_pv(cp)) + tuple(
                     EY._anim_props(st, L)):
-                if pn in rig.keys():
-                    del rig[pn]
+                if pn in PV(rig).keys():
+                    del PV(rig)[pn]
     for sh in st.sheets:
         try:
             AT._thumbs_free(sh.uid)
@@ -4255,16 +4256,16 @@ def canvas_import(context, s, st, filepath):
     if rig is not None:
         from .preset_vp import prop_name
         if rv.get("preset") is not None:
-            rig[prop_name(st)] = rv["preset"]
+            PV(rig)[prop_name(st)] = rv["preset"]
         for L in st.layers:
             d = rv.get("layers", {}).get(L.lid)
             if not d:
                 continue
             if d.get("cell") is not None:
-                rig[EY._prop_cell(st, L)] = d["cell"]
+                PV(rig)[EY._prop_cell(st, L)] = d["cell"]
             for k, pn in zip(EY.ANIM_KEYS, EY._anim_props(st, L)):
                 if k in d.get("anim", {}):
-                    rig[pn] = d["anim"][k]
+                    PV(rig)[pn] = d["anim"][k]
         for old, d in rv.get("atlases", {}).items():
             it = AT._find(s, amap.get(old, ""))
             if it is None:
@@ -4272,8 +4273,8 @@ def canvas_import(context, s, st, filepath):
             for k, fn in (("row", AT._prop_row), ("col", AT._prop_col),
                           ("talk", AT._prop_talk), ("seq", AT._prop_q)):
                 if k in d:
-                    rig[fn(it)] = d[k]
-        rig.update_tag()
+                    PV(rig)[fn(it)] = d[k]
+        VT(rig)
     for it in new_atl:
         try:
             AT._lut_refresh(it)
@@ -4497,10 +4498,10 @@ class _PartTransformBase:
         P = self.P
         if self.cell:
             return [L.cell_px, L.cell_py, L.cell_sx, L.cell_sy, L.cell_rot]
-        sx = float(rig.get(P[3], 1.0))
-        sy = float(L.size_y_lk) if L.scale_lock else float(rig.get(P[4], 1.0))
-        return [float(rig.get(P[1], 0.0)), float(rig.get(P[2], 0.0)), sx, sy,
-                float(rig.get(P[5], 0.0))]
+        sx = float(PV(rig).get(P[3], 1.0))
+        sy = float(L.size_y_lk) if L.scale_lock else float(PV(rig).get(P[4], 1.0))
+        return [float(PV(rig).get(P[1], 0.0)), float(PV(rig).get(P[2], 0.0)), sx, sy,
+                float(PV(rig).get(P[5], 0.0))]
 
     def _locked(self):
         L = self._L()
@@ -4544,11 +4545,11 @@ class _PartTransformBase:
                 if abs(cur[3] - sy) > 1e-9:
                     L.cell_sy = sy
         else:
-            rig[P[1]], rig[P[2]], rig[P[5]] = px, py, rot
-            rig[P[3]] = sx
+            PV(rig)[P[1]], PV(rig)[P[2]], PV(rig)[P[5]] = px, py, rot
+            PV(rig)[P[3]] = sx
             if not L.scale_lock:
-                rig[P[4]] = sy
-            rig.update_tag()
+                PV(rig)[P[4]] = sy
+            VT(rig)
         self.cur = list(v)
 
     # ----- 기하 -----
@@ -5043,8 +5044,8 @@ class _PartTransformBase:
                 None)
         rig = s.rig
         context.view_layer.update()
-        pxr = float(rig.get(self.P[1], 0.0))
-        pyr = float(rig.get(self.P[2], 0.0))
+        pxr = float(PV(rig).get(self.P[1], 0.0))
+        pyr = float(PV(rig).get(self.P[2], 0.0))
         cur = self._get()
         if mv is not None:
             loc = mv.inputs["Location"].default_value
@@ -5329,10 +5330,10 @@ class FSKR_OT_pin_reset(bpy.types.Operator):
             else:
                 for ax in (0, 1):
                     p = EY._p_pin(st, L, n, ax)
-                    if p in rig.keys():
-                        rig[p] = 0.0
+                    if p in PV(rig).keys():
+                        PV(rig)[p] = 0.0
         EY.pin_refresh(st, L)
-        rig.update_tag()
+        VT(rig)
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -5406,7 +5407,7 @@ class FSKR_OT_pin_tool(_PartTransformBase, bpy.types.Operator):
 
     def _flip(self):
         ast, aL = self._AL()
-        return 1.0 if float(self._s().rig.get(EY._p_flip(ast, aL), 0.0)) \
+        return 1.0 if float(PV(self._s().rig).get(EY._p_flip(ast, aL), 0.0)) \
             >= 0.5 else 0.0
 
     def _snap(self):
@@ -5414,7 +5415,7 @@ class FSKR_OT_pin_tool(_PartTransformBase, bpy.types.Operator):
         ast, aL = self._AL()
         rig = self._s().rig
         return (tuple(aL.pin_rest), tuple(aL.pin_act),
-                tuple(float(rig.get(p, 0.0))
+                tuple(float(PV(rig).get(p, 0.0))
                       for p in EY._pin_props(ast, aL)))
 
     def _restore(self, sn):
@@ -5422,9 +5423,9 @@ class FSKR_OT_pin_tool(_PartTransformBase, bpy.types.Operator):
         rig = self._s().rig
         aL.pin_rest, aL.pin_act = sn[0], sn[1]
         for p, v in zip(EY._pin_props(ast, aL), sn[2]):
-            rig[p] = v
+            PV(rig)[p] = v
         EY.pin_refresh(ast, aL)
-        rig.update_tag()
+        VT(rig)
 
     def _ppush(self):
         self.phist.append(self._snap())
@@ -5625,10 +5626,10 @@ class FSKR_OT_pin_tool(_PartTransformBase, bpy.types.Operator):
         a = list(aL.pin_act)
         a[n] = True
         aL.pin_act = a
-        rig[EY._p_pin(ast, aL, n, 0)] = q.x - float(t[0])
-        rig[EY._p_pin(ast, aL, n, 1)] = q.y - float(t[1])
+        PV(rig)[EY._p_pin(ast, aL, n, 0)] = q.x - float(t[0])
+        PV(rig)[EY._p_pin(ast, aL, n, 1)] = q.y - float(t[1])
         EY.pin_refresh(ast, aL)
-        rig.update_tag()
+        VT(rig)
         return n
 
     def _del_sel(self):
@@ -5644,7 +5645,7 @@ class FSKR_OT_pin_tool(_PartTransformBase, bpy.types.Operator):
         aL.pin_act = a
         self.sel = set()
         EY.pin_refresh(ast, aL)
-        rig.update_tag()
+        VT(rig)
 
     def _drag_to(self, mp):
         J, q0, offs = self.drag
@@ -5653,9 +5654,9 @@ class FSKR_OT_pin_tool(_PartTransformBase, bpy.types.Operator):
         ast, aL = self._AL()
         rig = self._s().rig
         for n, (ox, oy) in offs.items():
-            rig[EY._p_pin(ast, aL, n, 0)] = ox + dq[0]
-            rig[EY._p_pin(ast, aL, n, 1)] = oy + dq[1]
-        rig.update_tag()
+            PV(rig)[EY._p_pin(ast, aL, n, 0)] = ox + dq[0]
+            PV(rig)[EY._p_pin(ast, aL, n, 1)] = oy + dq[1]
+        VT(rig)
         self.moved = True
 
     def _autokey(self, idx):
@@ -5741,8 +5742,8 @@ class FSKR_OT_pin_tool(_PartTransformBase, bpy.types.Operator):
                     ast, aL = self._AL()
                     rig = self._s().rig
                     for p in EY._pin_props(ast, aL):
-                        rig[p] = 0.0
-                    rig.update_tag()
+                        PV(rig)[p] = 0.0
+                    VT(rig)
                     self._autokey([i for i in range(EY.PIN_MAX)
                                    if aL.pin_act[i]])
                     return {'RUNNING_MODAL'}
@@ -5766,8 +5767,8 @@ class FSKR_OT_pin_tool(_PartTransformBase, bpy.types.Operator):
                     self.sel = {k}
                 ast, aL = self._AL()
                 rig = self._s().rig
-                offs = {n9: (float(rig.get(EY._p_pin(ast, aL, n9, 0), 0.0)),
-                             float(rig.get(EY._p_pin(ast, aL, n9, 1), 0.0)))
+                offs = {n9: (float(PV(rig).get(EY._p_pin(ast, aL, n9, 0), 0.0)),
+                             float(PV(rig).get(EY._p_pin(ast, aL, n9, 1), 0.0)))
                         for n9 in self.sel}
                 self.drag = (self.J, self._s2q(mp, self.J), offs)
                 self.moved = False

@@ -19,6 +19,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 from . import atlas as AT
+from .core import PV, VT, VID
 from .core import _EN, _JA, _ZH, _redraw_ui, _tr
 
 OB_PREFIX = "FSKR_MouthPlate_"
@@ -78,10 +79,10 @@ def _mouth_uv(s, st, L):
     X = EY._layer_root(lst, L)
     ast, aL = EY._anim_source(s, lst, X)
     mu, mv = EY.marker_uv(lst, X.tag)
-    u = mu + float(rig.get(EY._p_px(ast, aL), 0.0))
-    v = mv + float(rig.get(EY._p_py(ast, aL), 0.0))
-    sx = abs(float(rig.get(EY._p_sx(ast, aL), 0.2))) or 0.2
-    sy = abs(float(rig.get(EY._p_sy(ast, aL), 0.1))) or 0.1
+    u = mu + float(PV(rig).get(EY._p_px(ast, aL), 0.0))
+    v = mv + float(PV(rig).get(EY._p_py(ast, aL), 0.0))
+    sx = abs(float(PV(rig).get(EY._p_sx(ast, aL), 0.2))) or 0.2
+    sy = abs(float(PV(rig).get(EY._p_sy(ast, aL), 0.1))) or 0.1
     return u, v, sx, sy
 
 
@@ -195,10 +196,10 @@ def ensure_props(rig, it):
                           "(-1 screen left … +1 screen right)"),
                          (prop_auto(it), 0.0, 1.0, "mouth side: follow the "
                           "camera automatically (1) or use the slider (0)")):
-        if p not in rig.keys():
-            rig[p] = 0.0
+        if p not in PV(rig).keys():
+            PV(rig)[p] = 0.0
         try:
-            rig.id_properties_ui(p).update(min=lo, max=hi, soft_min=lo,
+            PV(rig).id_properties_ui(p).update(min=lo, max=hi, soft_min=lo,
                                            soft_max=hi, default=0.0,
                                            description="%s: %s" % (it.name, d))
         except Exception:
@@ -431,7 +432,7 @@ def _drv(rig, path, idx, expr, vars_):
         v.name = nm
         if kind == 'prop':
             v.type = 'SINGLE_PROP'
-            v.targets[0].id = rig
+            v.targets[0].id = VID(rig, '["%s"]' % a)
             v.targets[0].data_path = '["%s"]' % a
         else:
             v.type = 'TRANSFORMS'
@@ -563,7 +564,7 @@ def refresh(s, it):
          "s * %.6f" % (math.pi / 2.0 * sgn), W)
     panel_link(rig, it)
     try:
-        rig.update_tag()
+        VT(rig)
     except Exception:
         pass
 
@@ -571,7 +572,7 @@ def refresh(s, it):
 def edit_side(rig, it):
     """지금 '옆으로' 값이 가리키는 쪽 (본 +X쪽이면 True). ±1이 아니면 None."""
     try:
-        v = float(rig.get(prop_side(it), 0.0)) * float(it.get("msp_sgn", 1.0))
+        v = float(PV(rig).get(prop_side(it), 0.0)) * float(it.get("msp_sgn", 1.0))
     except Exception:
         return None
     if abs(v) < 0.5:
@@ -667,13 +668,13 @@ class FSKR_OT_mouth_side_mode(bpy.types.Operator):
         if it is None or rig is None:
             return {'CANCELLED'}
         ensure_props(rig, it)
-        rig[prop_auto(it)] = 1.0 if self.auto else 0.0
+        PV(rig)[prop_auto(it)] = 1.0 if self.auto else 0.0
         try:
             if AT._autokey_on(it):
                 AT._key(rig, prop_auto(it))
         except Exception:
             pass
-        rig.update_tag()
+        VT(rig)
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -719,14 +720,14 @@ class FSKR_OT_mouth_side_edit(bpy.types.Operator):
             edit_save(s, it)
             self.report({'INFO'}, _tr("옆 자리를 저장했습니다"))
         else:
-            if float(rig.get(prop_auto(it), 0.0)) > 0.5:
-                rig[prop_auto(it)] = 0.0          # 편집은 수동에서
+            if float(PV(rig).get(prop_auto(it), 0.0)) > 0.5:
+                PV(rig)[prop_auto(it)] = 0.0          # 편집은 수동에서
             side = edit_side(rig, it)
             if side is None:
                 self.report({'WARNING'}, _tr("'옆으로'를 −1이나 +1에 두고 누르세요"))
                 return {'CANCELLED'}
             sg = float(it.get("msp_sgn", 1.0))
-            rig[prop_side(it)] = (1.0 if side else -1.0) * sg
+            PV(rig)[prop_side(it)] = (1.0 if side else -1.0) * sg
             it["msp_edit"] = 1 if side else -1
             # 주황 본을 골라 바로 G·R·S 할 수 있게
             try:
@@ -741,7 +742,7 @@ class FSKR_OT_mouth_side_edit(bpy.types.Operator):
                 rig.data.bones.active = rig.data.bones[bone(it)]
             except Exception as e:
                 print("FSKR mouth side edit select:", e)
-        rig.update_tag()
+        VT(rig)
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -779,18 +780,18 @@ def draw(col, s, it):
     editing = int(it.get("msp_edit", 0)) != 0
     r = b.row(align=True)
     r.enabled = not editing
-    auto = rig is not None and float(rig.get(prop_auto(it), 0.0)) > 0.5
+    auto = rig is not None and float(PV(rig).get(prop_auto(it), 0.0)) > 0.5
     op = r.operator("fskr.mouth_side_mode", text=_tr("수동"), depress=not auto)
     op.uid, op.auto = it.uid, False
     op = r.operator("fskr.mouth_side_mode", text=_tr("자동 (카메라 따라)"),
                     depress=auto)
     op.uid, op.auto = it.uid, True
-    if rig is not None and prop_side(it) in rig.keys():
+    if rig is not None and prop_side(it) in PV(rig).keys():
         sr = b.row(align=True)
         sl = sr.row(align=True)
         sl.active = not auto
         sl.enabled = not editing
-        sl.prop(rig, '["%s"]' % prop_side(it),
+        sl.prop(PV(rig), '["%s"]' % prop_side(it),
                 text=_tr("옆으로 (− 화면 왼쪽 · + 오른쪽)"), slider=True)
         op = sr.operator("fskr.mouth_side_edit", text="",
                          icon='GREASEPENCIL', depress=editing)

@@ -12,6 +12,7 @@
 칸 키로 변환한 뒤 핸들 키는 지운다.
 """
 import bpy
+from .core import PV, VT, VID
 from .core import app_handler_add, draw_add, draw_remove
 import json
 from math import floor, radians
@@ -558,7 +559,7 @@ def _drv(owner, path, exprs, vars_, n=None):
             var.name = vn
             var.type = 'SINGLE_PROP'
             t = var.targets[0]
-            t.id = idv
+            t.id = VID(idv, dp)
             t.data_path = dp
 
 
@@ -1531,8 +1532,8 @@ def _absorb(scene, s, rig, it, m):
     lh = locs(nm["h"])
     for f in frames(lh):
         r, c = _loc_cell(m, ev(lh, 0, f), ev(lh, 1, f))
-        rig[pr] = r
-        rig[pc] = c
+        PV(rig)[pr] = r
+        PV(rig)[pc] = c
         _key(rig, pr, f)
         _key(rig, pc, f)
         n += 1
@@ -1550,8 +1551,8 @@ def _absorb(scene, s, rig, it, m):
                                  ev(ld, 1, f) / pmx)
                 for k9, w9 in ws.items():
                     p9 = d["props"].get(k9)
-                    if p9 in rig.keys():
-                        rig[p9] = float(w9)
+                    if p9 in PV(rig).keys():
+                        PV(rig)[p9] = float(w9)
                         key_lin(rig, p9, f)
                 n += 1
             if ld:
@@ -1561,12 +1562,12 @@ def _absorb(scene, s, rig, it, m):
         if d.get("kind") in ("tw", "pos", "open"):
             continue
         prop = d.get("prop") or (pq if d.get("kind") == "list" else ptk)
-        if prop not in rig.keys():
+        if prop not in PV(rig).keys():
             continue
         ld = locs(d["h"])
         if d.get("kind") == "grid":
             for f in frames(ld):
-                rig[prop] = _grid_idx(m, d, ev(ld, 0, f), ev(ld, 1, f))
+                PV(rig)[prop] = _grid_idx(m, d, ev(ld, 0, f), ev(ld, 1, f))
                 _key(rig, prop, f)
                 n += 1
             if ld:
@@ -1575,7 +1576,7 @@ def _absorb(scene, s, rig, it, m):
             continue
         ax9 = 0 if d.get("kind") == "vow" else 1
         for f in frames(ld):
-            rig[prop] = _loc_level(m, d, ev(ld, ax9, f))
+            PV(rig)[prop] = _loc_level(m, d, ev(ld, ax9, f))
             _key_d(rig, d, prop, f)
             n += 1
         if ld:
@@ -1583,20 +1584,20 @@ def _absorb(scene, s, rig, it, m):
     _remove_fcurves(ad, mine)
     # 현재 프레임 값 복원 (키 삽입 중 바뀐 값)
     if keep_h is not None:
-        rig[pr], rig[pc] = keep_h
+        PV(rig)[pr], PV(rig)[pc] = keep_h
     for prop, v in keep_qt.items():
-        rig[prop] = v
+        PV(rig)[prop] = v
     for d, ws in keep_pad:
         for k9, w9 in ws.items():
             p9 = d["props"].get(k9)
-            if p9 in rig.keys():
-                rig[p9] = float(w9)
+            if p9 in PV(rig).keys():
+                PV(rig)[p9] = float(w9)
     return n
 
 
 def _tag(rig, it):
     try:
-        rig.update_tag()
+        VT(rig)
         ob = bpy.data.objects.get(it.target)
         if ob is not None:
             ob.update_tag()
@@ -1632,8 +1633,8 @@ def _sync_one(scene, s, rig, it, from_frame=False):
                  and loc_cell != last["cell"])
         if moved:  # 사용자가 핸들을 옮김 → 값 기록
             key = _autokey_on(it)
-            rig[pr] = loc_cell[0]
-            rig[pc] = loc_cell[1]
+            PV(rig)[pr] = loc_cell[0]
+            PV(rig)[pc] = loc_cell[1]
             if key:
                 _key(rig, pr)
                 _key(rig, pc)
@@ -1666,11 +1667,11 @@ def _sync_one(scene, s, rig, it, from_frame=False):
             _sync_pos(rig, it, m, d, b, lv_last, from_frame)
             continue
         prop = d.get("prop") or (pq if d["kind"] == "list" else ptk)
-        if prop not in rig.keys():
+        if prop not in PV(rig).keys():
             continue
         if d["kind"] == "vow":
             try:
-                cur = round(max(0.0, min(1.0, float(rig[prop]))), 4)
+                cur = round(max(0.0, min(1.0, float(PV(rig)[prop]))), 4)
             except Exception:
                 cur = 0.0
         else:
@@ -1682,7 +1683,7 @@ def _sync_one(scene, s, rig, it, from_frame=False):
             continue
         if lv != cur:
             if not from_frame and d["h"] in lv_last and lv != lv_last[d["h"]]:
-                rig[prop] = lv
+                PV(rig)[prop] = lv
                 if d["kind"] == "vow":
                     k9 = d["h"].rsplit("_v", 1)[-1]
                     _live_touch(rig, it, {k9: float(lv)}, [prop])
@@ -1830,8 +1831,8 @@ def _sync_open(rig, it, m, d, b, last, from_frame):
         props = []
         for k, v in vals.items():
             p = MO.prop(it, k)
-            if p in rig.keys():
-                rig[p] = float(v)
+            if p in PV(rig).keys():
+                PV(rig)[p] = float(v)
                 props.append(p)
         _live_touch(rig, it, vals, props)
         cur = round(MO.open_now(rig, it), 4)
@@ -1842,14 +1843,14 @@ def _sync_open(rig, it, m, d, b, last, from_frame):
 def _sync_pos(rig, it, m, d, b, last, from_frame):
     """입 위치 패드: 손잡이 = 기준 위치에서 얼마나 옮겼는지."""
     px, py = d.get("px"), d.get("py")
-    if not px or px not in rig.keys() or py not in rig.keys():
+    if not px or px not in PV(rig).keys() or py not in PV(rig).keys():
         return
     P = m.get("pp", _POSM)
     from .mouth import pos_mul
     mul = pos_mul(it)
     R = float(d.get("R") or 0.04) * mul
     bx, by = d.get("base") or (0.0, 0.0)
-    cur = (round(float(rig[px]), 6), round(float(rig[py]), 6), mul)
+    cur = (round(float(PV(rig)[px]), 6), round(float(PV(rig)[py]), 6), mul)
     loc = (round(max(-P, min(P, b.location[0])), 5),
            round(max(-P, min(P, b.location[1])), 5))
     h = d["h"]
@@ -1863,9 +1864,9 @@ def _sync_pos(rig, it, m, d, b, last, from_frame):
             b.location[0], b.location[1] = u * P, v * P
         loc = (round(b.location[0], 5), round(b.location[1], 5))
     elif prev[0] != loc:                     # 사용자가 본 손잡이를 직접 옮김
-        rig[px] = bx + loc[0] / P * R
-        rig[py] = by + loc[1] / P * R
-        cur = (round(float(rig[px]), 6), round(float(rig[py]), 6), mul)
+        PV(rig)[px] = bx + loc[0] / P * R
+        PV(rig)[py] = by + loc[1] / P * R
+        cur = (round(float(PV(rig)[px]), 6), round(float(PV(rig)[py]), 6), mul)
         _tag(rig, it)
     last[h] = (loc, cur)
 
@@ -1873,10 +1874,10 @@ def _sync_pos(rig, it, m, d, b, last, from_frame):
 def _sync_grid(rig, it, m, d, b, last, from_frame):
     """추가 입 격자: 값이 밖에서 바뀌면 손잡이를 그 칸으로, 손잡이를 옮기면 값을."""
     prop = d.get("prop")
-    if not prop or prop not in rig.keys():
+    if not prop or prop not in PV(rig).keys():
         return
     try:
-        cur = int(round(float(rig[prop])))
+        cur = int(round(float(PV(rig)[prop])))
     except Exception:
         cur = -1
     h = d["h"]
@@ -1895,7 +1896,7 @@ def _sync_grid(rig, it, m, d, b, last, from_frame):
                 group_fresh(bpy.context.scene.fskr, it)
             except Exception:
                 pass
-            rig[prop] = int(idx)
+            PV(rig)[prop] = int(idx)
             if _autokey_on(it):
                 _key(rig, prop)
             _tag(rig, it)
@@ -1917,7 +1918,7 @@ def _sync_vow(rig, it, m, d, b, last, from_frame, prop, cur, raw):
     elif last[rk] != raw:                    # 사용자가 끎
         lv = round(sld_snap(raw, float(getattr(it, "msnap", 0.0))), 4)
         if lv != cur:
-            rig[prop] = lv
+            PV(rig)[prop] = lv
             _live_touch(rig, it, {h.rsplit("_v", 1)[-1]: float(lv)}, [prop])
             cur = lv
     last[h] = cur
@@ -1958,7 +1959,7 @@ def _live_end(uid):
         from .mouth import key_lin, live_off
         if _autokey_on(it):
             for p in e["props"]:
-                if p in rig.keys():
+                if p in PV(rig).keys():
                     key_lin(rig, p)
         _tag(rig, it)
         live_off(it)
@@ -1979,13 +1980,13 @@ def _sync_pad(rig, it, m, d, b, last, from_frame, key):
     from .mouth import key_lin, pad_pos, pad_weights
     pmx = m.get("pm", _PADM)
     props = {k: p for k, p in (d.get("props") or {}).items()
-             if p in rig.keys()}
+             if p in PV(rig).keys()}
     if not props:
         return key
     vals = {}
     for k, p in props.items():
         try:
-            vals[k] = round(max(0.0, min(1.0, float(rig[p]))), 4)
+            vals[k] = round(max(0.0, min(1.0, float(PV(rig)[p]))), 4)
         except Exception:
             vals[k] = 0.0
     loc = (round(max(-pmx, min(pmx, b.location[0])), 5),
@@ -2009,7 +2010,7 @@ def _sync_pad(rig, it, m, d, b, last, from_frame, key):
         ws = pad_weights(d["slots"], su, sv)
         for k, p in props.items():
             w = float(ws.get(k, 0.0))
-            rig[p] = w
+            PV(rig)[p] = w
             vals[k] = round(w, 4)
         _live_touch(rig, it, {k: vals[k] for k in props}, props.values())
     last[d["h"]] = (loc, vals)
@@ -2149,6 +2150,11 @@ def _playing():
 def _scrub_sync(scene):
     """미뤄 둔 손잡이 맞추기를 지금 한다 (모든 패널)."""
     _SCRUB["pending"] = False
+    try:
+        from . import core as CO
+        CO.mirror_sync(scene.fskr.rig)
+    except Exception:
+        pass
     _sync_all(scene, True)
     for mod in ("preset_vp", "eye_vp", "layer_vp"):
         try:
@@ -2211,6 +2217,16 @@ def _on_depsgraph(scene, depsgraph=None):
     if _SCRUB["pending"]:
         return   # 스크러빙 · 재생 중: 멈춘 뒤 한 번에 맞춤
     _sync_all(scene, False)
+    try:        # 표정 값 보관함: 리그와 같이 선택 · 빈 리그 액션 정리
+        from . import core as CO
+        rig9 = scene.fskr.rig
+        if rig9 is not None and CO.PV(rig9) is not rig9:
+            CO.vals_select_sync(rig9)
+            CO.rig_action_tidy(rig9)
+            CO.mirror_fix(rig9)
+            CO.mirror_sync(rig9)
+    except Exception:
+        pass
 
 
 @bpy.app.handlers.persistent
@@ -2522,7 +2538,7 @@ def _label_driver_patch(ob, scene):
         v.type = 'SINGLE_PROP'
         t = v.targets[0]
         t.id_type = 'SCENE'
-        t.id = scene
+        t.id = VID(scene, "fskr.labels_ovl_hide")
         t.data_path = "fskr.labels_ovl_hide"
     if "oh" not in d.expression:
         d.expression = "(%s) or (oh>0.5)" % d.expression

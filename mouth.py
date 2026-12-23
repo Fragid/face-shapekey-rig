@@ -17,6 +17,7 @@ import json
 import bpy
 
 from . import atlas as AT
+from .core import PV, VT, VID
 from .core import _EN, _JA, _ZH, _redraw_ui, _tr, kfi
 
 VOWELS = ("A", "I", "U", "E", "O")
@@ -305,16 +306,16 @@ def open_ensure(rig, it):
     p = prop_open(it)
     if rig is None:
         return p
-    if p not in rig.keys():
-        rig[p] = 1.0
+    if p not in PV(rig).keys():
+        PV(rig)[p] = 1.0
         try:
-            rig.id_properties_ui(p).update(
+            PV(rig).id_properties_ui(p).update(
                 min=0.0, max=1.0, soft_min=0.0, soft_max=1.0, default=1.0,
                 description="%s: extra mouth open" % it.name)
         except Exception:
             pass
-    elif not isinstance(rig[p], float):
-        rig[p] = float(rig[p])
+    elif not isinstance(PV(rig)[p], float):
+        PV(rig)[p] = float(PV(rig)[p])
     return p
 
 
@@ -337,7 +338,7 @@ def prop_bend(it):
 
 def ex_now(rig, it):
     try:
-        return int(round(float(rig.get(prop_ex(it), -1))))
+        return int(round(float(PV(rig).get(prop_ex(it), -1))))
     except Exception:
         return -1
 
@@ -506,7 +507,7 @@ def pos_props(s, it):
     st, L = ml[0][0], ml[0][1]
     ast, aL = EY._anim_source(s, st, L)
     P = EY._anim_props(ast, aL)
-    if P[1] not in s.rig.keys() or P[2] not in s.rig.keys():
+    if P[1] not in PV(s.rig).keys() or P[2] not in PV(s.rig).keys():
         return None
     return P[1], P[2], st
 
@@ -518,7 +519,7 @@ def pos_base(rig, it, px, py):
     except Exception:
         b = []
     if len(b) != 2:
-        b = [float(rig.get(px, 0.0)), float(rig.get(py, 0.0))]
+        b = [float(PV(rig).get(px, 0.0)), float(PV(rig).get(py, 0.0))]
         it["mpos_base"] = b
     return float(b[0]), float(b[1])
 
@@ -532,7 +533,7 @@ def group_fresh(s, it):
                 ng.get("fskr_topo", "") != _topo(s, it):
             group_build(s, it)
             if s.rig is not None:
-                s.rig.update_tag()
+                VT(s.rig)
             return True
     except Exception as e:
         print("FSKR mouth group:", e)
@@ -590,13 +591,13 @@ def ex_set(rig, it, idx, key=None):
     ensure_props(rig, it)
     if idx not in ex_allowed(it):
         idx = -1
-    rig[prop_ex(it)] = int(idx)
+    PV(rig)[prop_ex(it)] = int(idx)
     if key is None:
         key = AT._autokey_on(it)
     if key:
         AT._key(rig, prop_ex(it))
     try:
-        rig.update_tag()
+        VT(rig)
         ob = bpy.data.objects.get(it.target)
         if ob is not None:
             ob.update_tag()
@@ -614,41 +615,41 @@ def ensure_props(rig, it):
         return
     for k in keys(it)[1:]:
         p = prop(it, k)
-        if p not in rig.keys():
-            rig[p] = 0.0
-        elif not isinstance(rig[p], float):
-            rig[p] = float(rig[p])
+        if p not in PV(rig).keys():
+            PV(rig)[p] = 0.0
+        elif not isinstance(PV(rig)[p], float):
+            PV(rig)[p] = float(PV(rig)[p])
         try:
-            rig.id_properties_ui(p).update(
+            PV(rig).id_properties_ui(p).update(
                 min=0.0, max=1.0, soft_min=0.0, soft_max=1.0, default=0.0,
                 description="%s: %s" % (it.name, label(it, k)))
         except Exception:
             pass
     open_ensure(rig, it)
     p = prop_bend(it)
-    if p not in rig.keys():
-        rig[p] = 0.0
+    if p not in PV(rig).keys():
+        PV(rig)[p] = 0.0
         try:
-            rig.id_properties_ui(p).update(
+            PV(rig).id_properties_ui(p).update(
                 min=-1.0, max=1.0, soft_min=-1.0, soft_max=1.0, default=0.0,
                 description="%s: mouth corners (-1 down, +1 up)" % it.name)
         except Exception:
             pass
     p = prop_ex(it)
-    if p not in rig.keys():
-        rig[p] = -1
+    if p not in PV(rig).keys():
+        PV(rig)[p] = -1
         try:
-            rig.id_properties_ui(p).update(
+            PV(rig).id_properties_ui(p).update(
                 min=-1, max=4096, step=1, default=-1,
                 description="%s: extra mouth cell (-1 = none)" % it.name)
         except Exception:
             pass
     p = prop_set(it)
     n = max(1, len(it.msets))
-    if p not in rig.keys():
-        rig[p] = 0
+    if p not in PV(rig).keys():
+        PV(rig)[p] = 0
     try:
-        rig.id_properties_ui(p).update(min=0, max=n - 1, soft_min=0,
+        PV(rig).id_properties_ui(p).update(min=0, max=n - 1, soft_min=0,
                                        soft_max=n - 1, step=1, default=0)
     except Exception:
         pass
@@ -656,7 +657,7 @@ def ensure_props(rig, it):
 
 def set_now(rig, it):
     try:
-        v = int(round(float(rig.get(prop_set(it), 0))))
+        v = int(round(float(PV(rig).get(prop_set(it), 0))))
     except Exception:
         v = 0
     return max(0, min(len(it.msets) - 1, v))
@@ -904,7 +905,7 @@ def open_now(rig, it):
     """지금 추가 입 벌림 (0 다묾 ~ 1 다 벌림). 모음 값과는 상관없는 따로 있는
     값이다 (1.0.361 부터). 아직 없으면 1."""
     try:
-        return max(0.0, min(1.0, float(rig[prop_open(it)])))
+        return max(0.0, min(1.0, float(PV(rig)[prop_open(it)])))
     except Exception:
         return 1.0
 
@@ -919,7 +920,7 @@ def _open_vals_old(rig, it, t):
     cur = {}
     for k in ks:
         try:
-            cur[k] = max(0.0, min(1.0, float(rig[prop(it, k)])))
+            cur[k] = max(0.0, min(1.0, float(PV(rig)[prop(it, k)])))
         except Exception:
             cur[k] = 0.0
     t = max(0.0, min(1.0, float(t)))
@@ -1146,7 +1147,7 @@ def _drive(sock, rig, expr, pname):
     v.type = 'SINGLE_PROP'
     t = v.targets[0]
     t.id_type = 'OBJECT'
-    t.id = rig
+    t.id = VID(rig, '["%s"]' % pname)
     t.data_path = '["%s"]' % pname
     d.expression = expr
     return fc
@@ -1636,7 +1637,7 @@ def live_set(rig, it, vals):
                 v = float(vals[k])
             else:
                 try:
-                    v = max(0.0, min(1.0, float(rig[prop(it, k)])))
+                    v = max(0.0, min(1.0, float(PV(rig)[prop(it, k)])))
                 except Exception:
                     v = 1.0 if k == OPEN else 0.0
             n = live_name(it, k)
@@ -1695,7 +1696,7 @@ def refresh(s, it):
             and ng1.nodes[0].as_pointer() == p0):
         return      # 숫자만 바뀜: 노드가 알아서 갱신됨 (리그까지 다시 계산 안 함)
     try:
-        s.rig.update_tag()
+        VT(s.rig)
         ob = bpy.data.objects.get(it.target)
         if ob is not None:
             ob.update_tag()
@@ -1711,7 +1712,7 @@ def state_capture(d, rig, it):
     d["ms"] = set_now(rig, it)
     d["mx"] = ex_now(rig, it)
     try:
-        d["mb"] = round(float(rig.get(prop_bend(it), 0.0)), 4)
+        d["mb"] = round(float(PV(rig).get(prop_bend(it), 0.0)), 4)
     except Exception:
         pass
 
@@ -1728,17 +1729,17 @@ def state_apply(rig, it, d, key=False, frame=None):
         return
     p = prop_set(it)
     ensure_props(rig, it)
-    rig[p] = max(0, min(len(it.msets) - 1, v))
+    PV(rig)[p] = max(0, min(len(it.msets) - 1, v))
     if key:
         AT._key(rig, p, frame)
     if "mb" in d:                # 입꼬리
         pb9 = prop_bend(it)
-        rig[pb9] = float(d["mb"])
+        PV(rig)[pb9] = float(d["mb"])
         if key:
             key_lin(rig, pb9, frame)
     if "mx" in d:                # 추가 입 (예전 프리셋에는 없음 → 그대로 둠)
         px = prop_ex(it)
-        rig[px] = int(d["mx"]) if int(d["mx"]) in ex_allowed(it) else -1
+        PV(rig)[px] = int(d["mx"]) if int(d["mx"]) in ex_allowed(it) else -1
         if key:
             AT._key(rig, px, frame)
 
@@ -1852,7 +1853,7 @@ def migrate_item(s, it):
     if rig is not None:
         ensure_props(rig, it)
         if base is not None:
-            rig[prop_set(it)] = set_for_cell(it, base[0], base[1])
+            PV(rig)[prop_set(it)] = set_for_cell(it, base[0], base[1])
     return had
 
 
@@ -1952,7 +1953,7 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
             sm[i] = 0.25 * a + 0.5 * v[i] + 0.25 * b
         path = '["%s"]' % prop(it, k)
         try:
-            kfi(rig, data_path=path, frame=start, group="Sprite Sheet")
+            kfi(PV(rig), data_path=path, frame=start, group="Sprite Sheet")
         except Exception:
             continue
         fcs = AT._fcurves_for(rig, path)
@@ -2053,8 +2054,8 @@ class FSKR_OT_mouth_set_remove(bpy.types.Operator):
         rig = s.rig
         if rig is not None:
             p = prop_set(it)
-            if int(rig.get(p, 0)) >= len(it.msets):
-                rig[p] = 0
+            if int(PV(rig).get(p, 0)) >= len(it.msets):
+                PV(rig)[p] = 0
         refresh(s, it)
         _redraw_ui(context)
         return {'FINISHED'}
@@ -2077,10 +2078,10 @@ class FSKR_OT_mouth_set_use(bpy.types.Operator):
             return {'CANCELLED'}
         ensure_props(rig, it)
         p = prop_set(it)
-        rig[p] = max(0, min(len(it.msets) - 1, self.index))
+        PV(rig)[p] = max(0, min(len(it.msets) - 1, self.index))
         if AT._autokey_on(it):
             AT._key(rig, p)
-        rig.update_tag()
+        VT(rig)
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -2097,10 +2098,10 @@ class FSKR_OT_mouth_bend0(bpy.types.Operator):
         s, it = _item(context, self.uid)
         if it is None or s.rig is None:
             return {'CANCELLED'}
-        s.rig[prop_bend(it)] = 0.0
+        PV(s.rig)[prop_bend(it)] = 0.0
         if AT._autokey_on(it):
             key_lin(s.rig, prop_bend(it))
-        s.rig.update_tag()
+        VT(s.rig)
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -2397,7 +2398,7 @@ def key_lin(rig, p, frame=None):
     fr = bpy.context.scene.frame_current if frame is None else frame
     path = '["%s"]' % p
     try:
-        kfi(rig, data_path=path, frame=fr, group="Sprite Sheet")
+        kfi(PV(rig), data_path=path, frame=fr, group="Sprite Sheet")
         for fc in AT._fcurves_for(rig, path):
             for kp in fc.keyframe_points:
                 if abs(kp.co[0] - fr) < 0.5:
@@ -2430,8 +2431,8 @@ class FSKR_OT_mouth_key(bpy.types.Operator):
         ensure_props(rig, it)
         if self.zero:
             for k in keys(it)[1:]:
-                rig[prop(it, k)] = 0.0
-            rig.update_tag()
+                PV(rig)[prop(it, k)] = 0.0
+            VT(rig)
             if not AT._autokey_on(it):
                 _redraw_ui(context)
                 return {'FINISHED'}
@@ -2482,15 +2483,15 @@ def part_candidates(s):
 
 def _bake_cell(rig, L, P, e, syb):
     try:
-        rig[P["px"]] = float(rig.get(P["px"], 0.0)) + float(e.lpx)
-        rig[P["py"]] = float(rig.get(P["py"], 0.0)) + float(e.lpy)
-        rig[P["rot"]] = float(rig.get(P["rot"], 0.0)) + float(e.lrot)
-        rig[P["op"]] = float(rig.get(P["op"], 1.0)) * float(e.lop)
-        rig[P["sx"]] = float(rig.get(P["sx"], 1.0)) * float(e.lkx)
+        PV(rig)[P["px"]] = float(PV(rig).get(P["px"], 0.0)) + float(e.lpx)
+        PV(rig)[P["py"]] = float(PV(rig).get(P["py"], 0.0)) + float(e.lpy)
+        PV(rig)[P["rot"]] = float(PV(rig).get(P["rot"], 0.0)) + float(e.lrot)
+        PV(rig)[P["op"]] = float(PV(rig).get(P["op"], 1.0)) * float(e.lop)
+        PV(rig)[P["sx"]] = float(PV(rig).get(P["sx"], 1.0)) * float(e.lkx)
         if abs(float(e.lkx) - float(e.lky)) > 1e-6:
             L.scale_lock = False
-        rig[P["sy"]] = syb * float(e.lky)
-        rig.update_tag()
+        PV(rig)[P["sy"]] = syb * float(e.lky)
+        VT(rig)
     except Exception as ex:
         print("FSKR mouth bake:", ex)
 
@@ -2802,7 +2803,7 @@ def draw_place(col, s, rig, it):
     st, L = ml[0][0], ml[0][1]
     ast, aL = EY._anim_source(s, st, L)
     P = EY._anim_props(ast, aL)
-    if not all(p in rig.keys() for p in P[:5]):
+    if not all(p in PV(rig).keys() for p in P[:5]):
         return
     # ---- 추가 입 전용 (닫힘·A·I·U·E·O에는 안 먹음) ----
     b = col.box().column(align=True)
@@ -2866,13 +2867,13 @@ def draw_place(col, s, rig, it):
     op = hr.operator("fskr.eye_key", text="", icon='KEY_HLT')
     op.uid, op.lid, op.what = ast.uid, aL.lid, 'ANIM'
     r = b.row(align=True)
-    r.prop(rig, '["%s"]' % P[1], text=_tr("좌우"))
-    r.prop(rig, '["%s"]' % P[2], text=_tr("상하"))
+    r.prop(PV(rig), '["%s"]' % P[1], text=_tr("좌우"))
+    r.prop(PV(rig), '["%s"]' % P[2], text=_tr("상하"))
     r = b.row(align=True)
-    r.prop(rig, '["%s"]' % P[3], text=_tr("크기") if L.scale_lock
+    r.prop(PV(rig), '["%s"]' % P[3], text=_tr("크기") if L.scale_lock
            else _tr("가로"))
     if not L.scale_lock:
-        r.prop(rig, '["%s"]' % P[4], text=_tr("세로"))
+        r.prop(PV(rig), '["%s"]' % P[4], text=_tr("세로"))
     r.prop(L, "scale_lock", text="",
            icon='LINKED' if L.scale_lock else 'UNLINKED')
     op = b.operator("fskr.part_transform", icon='FULLSCREEN_ENTER',
@@ -2899,13 +2900,13 @@ def draw(col, context, s, rig, it, has_icons):
     hr.prop(it, "autokey", text="", icon='REC')
     for k in ks[1:]:
         p = prop(it, k)
-        if p in rig.keys():
-            sb.prop(rig, '["%s"]' % p, text=label(it, k), slider=True)
+        if p in PV(rig).keys():
+            sb.prop(PV(rig), '["%s"]' % p, text=label(it, k), slider=True)
     pbn = prop_bend(it)
-    if pbn in rig.keys():
+    if pbn in PV(rig).keys():
         sb.separator(factor=0.5)
         br = sb.row(align=True)
-        br.prop(rig, '["%s"]' % pbn, text=_tr("입꼬리 (− 내림 · + 올림)"),
+        br.prop(PV(rig), '["%s"]' % pbn, text=_tr("입꼬리 (− 내림 · + 올림)"),
                 slider=True)
         op = br.operator("fskr.mouth_bend0", text="", icon='LOOP_BACK')
         op.uid = it.uid
@@ -3031,8 +3032,8 @@ def draw_mini(b, rig, it):
     c = b.column(align=True)
     for k in keys(it)[1:]:
         p = prop(it, k)
-        if p in rig.keys():
-            c.prop(rig, '["%s"]' % p, text=label(it, k), slider=True)
+        if p in PV(rig).keys():
+            c.prop(PV(rig), '["%s"]' % p, text=label(it, k), slider=True)
     if len(it.msets) > 1:
         cur = set_now(rig, it)
         r = b.row(align=True)

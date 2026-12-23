@@ -19,6 +19,7 @@ import bpy
 from mathutils import Vector
 
 from . import blink as BK
+from .core import PV, VT
 from .core import (TGL, _EN, _JA, _ZH, _action_fcurves, _ensure_root,
                    _next_position, _redraw_ui, _to_object_mode, _tr,
                    app_handler_add)
@@ -515,7 +516,8 @@ def build(context, s, st):
         for k in range(g["n"]):
             L9 = esl[k] if k < len(esl) else None
             if L9 is not None:
-                vis9[k] = (rig, '["%s"]' % EY._p_vis(est, L9))
+                from .core import mirror_path as _mp9
+                vis9[k] = (rig, _mp9(rig, EY._p_vis(est, L9)))
         tex9 = (" and (t<%s)" % (TGL / 2)) if tv is not None else ""
         for k in range(g["n"]):             # 슬롯 칸: 켜졌을 때만
             sb9 = pbs["%s_s%d" % (base, k)]
@@ -800,14 +802,14 @@ def _sync_one(scene, s, rig, st, from_frame):
                 raw = cur
         elif prev[1] != raw:                   # 사용자가 손잡이를 옮김
             p = BK.prop(s, st, sd)
-            if p in rig.keys():
-                rig[p] = float(raw)
+            if p in PV(rig).keys():
+                PV(rig)[p] = float(raw)
                 if _autokey():
                     try:
-                        rig.keyframe_insert('["%s"]' % p)
+                        PV(rig).keyframe_insert('["%s"]' % p)
                     except Exception:
                         pass
-                rig.update_tag()
+                VT(rig)
                 cur = raw
         last[sd] = (cur, raw)
     # 속눈썹 회전: 왼쪽 · 오른쪽은 각자의 값, '양쪽'은 둘의 평균 자리에 있다
@@ -815,8 +817,8 @@ def _sync_one(scene, s, rig, st, from_frame):
     rv = {}
     for sd in ("L", "R"):
         p = BK.rot_prop(s, st, sd)
-        if p in rig.keys():
-            rv[sd] = float(rig[p])
+        if p in PV(rig).keys():
+            rv[sd] = float(PV(rig)[p])
     if len(rv) == 2:
         rv[""] = (rv["L"] + rv["R"]) / 2.0
         for sd, _x, _nm in ROTS:
@@ -935,6 +937,11 @@ def _sync(scene, from_frame=False):
         return
     if rig is None or rig.type != 'ARMATURE':
         return
+    try:        # 시선 값(보관함) ↔ 시선 뼈
+        from . import eye as _EY9
+        _EY9.gaze_sync(s, rig, from_frame)
+    except Exception as e:
+        print("FSKR gaze sync:", e)
     for st in list(s.eyes):
         try:
             _sync_one(scene, s, rig, st, from_frame)
@@ -1099,7 +1106,7 @@ def cell_click(context, s, st, cell, dup=False):
         _sync(context.scene, True)
     except Exception:
         pass
-    rig.update_tag()
+    VT(rig)
     return act
 
 

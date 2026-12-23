@@ -14,6 +14,7 @@
 """
 
 import bpy
+from .core import PV, VT
 from .core import app_handler_add, draw_add, draw_remove
 import json
 from math import floor
@@ -411,7 +412,7 @@ def _autokey(st):
 
 def _tag(rig, st):
     try:
-        rig.update_tag()
+        VT(rig)
         ob = bpy.data.objects.get(st.target)
         if ob is not None:
             ob.update_tag()
@@ -440,7 +441,7 @@ def _absorb(scene, rig, st, L, m, prop):
     cols = int(m["cols"])
     for f in frames:
         r, c = _loc_cell(m, ev(0, f), ev(1, f))
-        rig[prop] = r * cols + c
+        PV(rig)[prop] = r * cols + c
         _key(rig, prop, f)
     keep = None
     if lx:
@@ -449,7 +450,7 @@ def _absorb(scene, rig, st, L, m, prop):
         keep = r * cols + c
     _remove_fcurves(ad, mine)
     if keep is not None:
-        rig[prop] = keep
+        PV(rig)[prop] = keep
     return True
 
 
@@ -473,7 +474,7 @@ def _sync_one(scene, s, rig, st, L, from_frame=False):
     last = _LAST.get(nm["h"])
     if loc != cur_rc:
         if not from_frame and last is not None and loc != last:
-            rig[p] = loc[0] * cols + loc[1]
+            PV(rig)[p] = loc[0] * cols + loc[1]
             if _autokey(st):
                 _key(rig, p)
             _tag(rig, st)
@@ -637,7 +638,7 @@ def _arrange_redirect(scene):
         moved = True
     if moved:
         try:
-            rig.update_tag()
+            VT(rig)
         except Exception:
             pass
 
@@ -1383,6 +1384,85 @@ class FSKR_OT_perf_profile(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class FSKR_OT_vals_split(bpy.types.Operator):
+    bl_idname = "fskr.vals_split"
+    bl_label = "표정 키 분리 (스크러빙 빠르게)"
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    merge: bpy.props.BoolProperty(default=False,
+                                  options={'HIDDEN', 'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, props):
+        if props.merge:
+            return _tr("표정 값과 키를 다시 리그로 되돌립니다 (예전 방식)")
+        return _tr("입 · 눈 · 감정표현 값과 그 키를 리그 대신 따로 있는 오브젝트"
+                   "(FSKR_Values)에 둡니다. 표정 키만 있는 구간을 훑을 때 "
+                   "캐릭터 전체를 다시 계산하지 않아 훨씬 가볍습니다. 모습은 "
+                   "그대로이고 언제든 되돌릴 수 있습니다")
+
+    def execute(self, context):
+        from . import core as CO
+        s = context.scene.fskr
+        rig = s.rig
+        if rig is None:
+            return {'CANCELLED'}
+        from . import eye as EY
+        if self.merge:
+            EY.gaze_merge(s, rig)
+            r = CO.vals_merge(rig)
+            self.report({'INFO'}, _tr("리그로 되돌렸습니다 (키 %d개)")
+                        % r.get("fcurves", 0))
+        else:
+            r = CO.vals_split(rig)
+            EY.gaze_split(s, rig)
+            CO.rig_action_tidy(rig)
+            self.report({'INFO'},
+                        _tr("표정 값 %d개 · 드라이버 %d개 · 키 채널 %d개를 "
+                            "옮겼습니다") % (r.get("props", 0),
+                                             r.get("drivers", 0),
+                                             r.get("fcurves", 0)))
+        try:
+            from . import atlas_vp as AV
+            AV._LAST.clear()
+            CO.vals_select_sync(rig)
+        except Exception:
+            pass
+        context.view_layer.update()
+        for a in context.screen.areas:
+            a.tag_redraw()
+        return {'FINISHED'}
+
+
+def draw_vals(layout, s):
+    """표정 키 분리 버튼 (성능 측정 아래)."""
+    from . import core as CO
+    rig = s.rig
+    if rig is None:
+        return
+    b = layout.box().column(align=True)
+    if CO.PV(rig) is rig:
+        r = b.row()
+        r.scale_y = 1.2
+        r.operator("fskr.vals_split", icon='ACTION')
+        g = b.column(align=True)
+        g.active = False
+        g.scale_y = 0.8
+        g.label(text=_tr("표정 키만 훑을 때 캐릭터를 다시 계산하지 않습니다"))
+    else:
+        r = b.row(align=True)
+        r.label(text=_tr("표정 키 분리됨"), icon='CHECKMARK')
+        r.operator("fskr.vals_split", text=_tr("되돌리기"),
+                   icon='LOOP_BACK').merge = True
+        ad = rig.animation_data
+        if ad is not None and ad.action is not None:
+            g = b.column(align=True)
+            g.active = False
+            g.scale_y = 0.8
+            g.label(text=_tr("리그(몸)에 키가 있는 동안에는 캐릭터가 계속 "
+                             "다시 계산됩니다"), icon='INFO')
+
+
 def draw_perf(layout):
     """작업 방식 패널 아래: 성능 측정 버튼과 마지막 결과 요약."""
     row = layout.row(align=True)
@@ -1402,7 +1482,8 @@ def draw_perf(layout):
             b.label(text=_PROF["path"], icon='FILE_TEXT')
 
 
-lvp_classes = (FSKR_OT_sprite_vp, FSKR_OT_disable_copy, FSKR_OT_perf_profile)
+lvp_classes = (FSKR_OT_sprite_vp, FSKR_OT_disable_copy, FSKR_OT_perf_profile,
+               FSKR_OT_vals_split)
 
 
 def lvp_register():

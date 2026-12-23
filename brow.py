@@ -22,6 +22,7 @@ import bpy
 from mathutils import Vector
 
 from . import eye as EY
+from .core import PV, VT
 from .core import TGL, _EN, _JA, _ZH, _ensure_root, _redraw_ui, _to_object_mode, _tr
 
 VER = 4             # 4: 테두리를 없애고 연결선으로, 이동 범위를 넓힘 (3: R · 둥근 화살표)
@@ -78,7 +79,7 @@ def prop(s, st, side, ax):
 
 def value(s, st, side, ax):
     try:
-        return float(s.rig.get(prop(s, st, side, ax), 0.0))
+        return float(PV(s.rig).get(prop(s, st, side, ax), 0.0))
     except Exception:
         return 0.0
 
@@ -131,17 +132,17 @@ def commit(s, st, target, key=False):
     ok = False
     for (sd, ax), v in target.items():
         p = prop(s, st, sd, ax)
-        if p not in rig.keys():
+        if p not in PV(rig).keys():
             continue
-        rig[p] = float(v)
+        PV(rig)[p] = float(v)
         ok = True
         if key:
             try:
-                rig.keyframe_insert('["%s"]' % p)
+                PV(rig).keyframe_insert('["%s"]' % p)
             except Exception:
                 pass
     if ok:
-        rig.update_tag()
+        VT(rig)
     return ok
 
 
@@ -512,8 +513,8 @@ class FSKR_OT_brow_key(bpy.types.Operator):
             return {'CANCELLED'}
         for sd, ax in ALL:
             p = prop(s, st, sd, ax)
-            if p in rig.keys():
-                rig.keyframe_insert('["%s"]' % p)
+            if p in PV(rig).keys():
+                PV(rig).keyframe_insert('["%s"]' % p)
         return {'FINISHED'}
 
 
@@ -578,11 +579,11 @@ def draw(lay, s, st):
                        ("R", "화면 오른쪽 눈썹만 더")):
             col.label(text=_tr(nm))
             rr = col.row(align=True)
-            rr.prop(rig, '["%s"]' % prop(s, st, sd, "x"), text=_tr("좌우"))
-            rr.prop(rig, '["%s"]' % prop(s, st, sd, "y"), text=_tr("상하"))
-            rr.prop(rig, '["%s"]' % prop(s, st, sd, "r"), text=_tr("회전"))
-        if prop(s, st, "T", "r") in rig.keys():
-            col.prop(rig, '["%s"]' % prop(s, st, "T", "r"),
+            rr.prop(PV(rig), '["%s"]' % prop(s, st, sd, "x"), text=_tr("좌우"))
+            rr.prop(PV(rig), '["%s"]' % prop(s, st, sd, "y"), text=_tr("상하"))
+            rr.prop(PV(rig), '["%s"]' % prop(s, st, sd, "r"), text=_tr("회전"))
+        if prop(s, st, "T", "r") in PV(rig).keys():
+            col.prop(PV(rig), '["%s"]' % prop(s, st, "T", "r"),
                      text=_tr("한 덩어리로 기울이기"))
         rr = col.row(align=True)
         rr.operator("fskr.brow_key", icon='KEY_HLT').uid = st.uid

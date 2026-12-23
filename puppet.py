@@ -18,6 +18,7 @@ import bpy
 from mathutils import Matrix, Vector
 from bpy_extras import view3d_utils
 
+from .core import PV, VT, VID
 from .core import _redraw_ui, _tr, _EN, _JA, _ZH
 from . import eye as EY
 
@@ -687,7 +688,7 @@ def _drv_simple(id9, path, expr, pairs):
     for vn, idv, dp in pairs:
         v = d.variables.new()
         v.name = vn
-        v.targets[0].id = idv
+        v.targets[0].id = VID(idv, dp)
         v.targets[0].data_path = dp
     d.expression = expr
     return fc
@@ -1069,7 +1070,7 @@ def make_mesh_part(context, s, st, L, res=14):
     arm = ensure_arm(context, s, st)
     if arm is None:
         return _tr("대상이 메시가 아닙니다")
-    f = 1.0 if float(rig.get(EY._p_flip(st, L), 0.0)) >= 0.5 else 0.0
+    f = 1.0 if float(PV(rig).get(EY._p_flip(st, L), 0.0)) >= 0.5 else 0.0
     # 그림 칸 공간(반전 후) → 반전 전 q → UV → 로컬
     def q2loc(qx, qy):
         qx9 = f + (1.0 - 2.0 * f) * qx      # 반전은 자기 자신의 역
@@ -1459,7 +1460,7 @@ def _layer_uv_boxes(context, s, st, X):
         bb = None
     u0, u1, v0, v1 = bb if bb else (0.0, 1.0, 0.0, 1.0)
     try:
-        if float(s.rig.get(EY._p_flip(st, X), 0.0)) >= 0.5:
+        if float(PV(s.rig).get(EY._p_flip(st, X), 0.0)) >= 0.5:
             u0, u1 = 1.0 - u1, 1.0 - u0
     except Exception:
         pass
@@ -2411,7 +2412,7 @@ def _drv_fill(fc, expr, pairs):
     for vn, idv, dp in pairs:
         v = d.variables.new()
         v.name = vn
-        v.targets[0].id = idv
+        v.targets[0].id = VID(idv, dp)
         v.targets[0].data_path = dp
     d.expression = expr
 
@@ -3589,16 +3590,16 @@ class FSKR_OT_mesh_mirror_pose(bpy.types.Operator):
         rig = s.rig
         p = _p_mpose(st, L)
         EY._ensure_float(rig, p, 1.0, 0.0, 1.0)
-        on = float(rig.get(p, 1.0)) >= 0.5
+        on = float(PV(rig).get(p, 1.0)) >= 0.5
         if on:
             bake_mirror_pose(arm, L)
-        rig[p] = 0.0 if on else 1.0
+        PV(rig)[p] = 0.0 if on else 1.0
         if getattr(st, "autokey", False):
             try:
-                EY.kfi(rig, data_path='["%s"]' % p, group="Face Parts")
+                EY.kfi(PV(rig), data_path='["%s"]' % p, group="Face Parts")
             except Exception:
                 pass
-        rig.update_tag()
+        VT(rig)
         arm.update_tag()
         _redraw_ui(context)
         return {'FINISHED'}
@@ -3681,7 +3682,7 @@ def draw_mesh_box(layout, s, st, L):
             op.uid, op.lid = st.uid, L.lid
         else:
             pm = _p_mpose(st, L)
-            on = float(s.rig.get(pm, 1.0)) >= 0.5
+            on = float(PV(s.rig).get(pm, 1.0)) >= 0.5
             r.label(text=_tr("조종"), icon='MOD_MIRROR')
             op = r.operator("fskr.mesh_mirror_pose", depress=on,
                             text=_tr("대칭"))
@@ -3689,11 +3690,11 @@ def draw_mesh_box(layout, s, st, L):
             op = r.operator("fskr.mesh_mirror_pose", depress=not on,
                             text=_tr("개별"))
             op.uid, op.lid = st.uid, L.lid
-            if pm in s.rig.keys():
+            if pm in PV(s.rig).keys():
                 # 마우스를 올리고 I = 대칭/개별 전환을 키로
                 sub = r.row(align=True)
                 sub.ui_units_x = 3
-                sub.prop(s.rig, '["%s"]' % pm, text="")
+                sub.prop(PV(s.rig), '["%s"]' % pm, text="")
     r = b.row()
     r.prop(s, "pins_in_pose", text=_tr("포즈 모드에 핀 같이 보이기"))
     h9 = b.row()

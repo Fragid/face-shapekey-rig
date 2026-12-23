@@ -22,6 +22,7 @@ from .atlas import (
     atlas_save_default,
     atlas_snapshot,
 )
+from .core import PV, VT
 from .core import (
     kfi,
     _bone_world,
@@ -2914,7 +2915,7 @@ class FSKR_OT_char_import(bpy.types.Operator):
 
     def execute(self, context):
         rig = bpy.data.objects.get(self.trig)
-        raw = str(rig.get("fskr_char", "")) if rig is not None else ""
+        raw = str(PV(rig).get("fskr_char", "")) if rig is not None else ""
         if not raw:
             self.report({'ERROR'},
                         _tr("이 리그에는 캐릭터 스냅샷이 없습니다. 원본 "
@@ -4066,7 +4067,7 @@ class FSKR_OT_lipsync_apply(bpy.types.Operator):
             pass
         s.lipsync_baked = json.dumps([start, n])
         try:
-            rig.update_tag()
+            VT(rig)
         except Exception:
             pass
         if self.refresh:

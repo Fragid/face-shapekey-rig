@@ -9,6 +9,7 @@
 Mapping 노드를 드라이버로 밀어서 칸을 바꾼다.
 """
 import bpy
+from .core import PV, VT, VID
 from .core import app_handler_add, draw_add, draw_remove, kfi
 import bpy.utils.previews
 import json
@@ -257,10 +258,10 @@ def _pv_ensure(rig, it):
     for k, n in (("r", int(it.rows)), ("c", int(it.cols)), ("t", _K),
                  ("q", len(it.flaps) + 1)):
         p = _prop_pv(it, k)
-        if p not in rig.keys():
-            rig[p] = -1
+        if p not in PV(rig).keys():
+            PV(rig)[p] = -1
         try:
-            rig.id_properties_ui(p).update(min=-1, max=max(0, n - 1))
+            PV(rig).id_properties_ui(p).update(min=-1, max=max(0, n - 1))
         except Exception:
             pass
 
@@ -269,7 +270,7 @@ def _pv_active(rig, it):
     if rig is None:
         return False
     return any(_get_val(rig, _prop_pv(it, k)) >= 0 for k in "rctq"
-               if _prop_pv(it, k) in rig.keys())
+               if _prop_pv(it, k) in PV(rig).keys())
 
 
 _PV_STATE = {"frame": None}
@@ -283,12 +284,12 @@ def _pv_set(rig, it, r=None, c=None, tcode=None, q=None):
                               else None)
     except Exception:
         pass
-    rig[_prop_pv(it, "r")] = -1 if r is None else int(r)
-    rig[_prop_pv(it, "c")] = -1 if c is None else int(c)
-    rig[_prop_pv(it, "t")] = -1 if tcode is None else int(tcode)
-    rig[_prop_pv(it, "q")] = -1 if q is None else int(q)
+    PV(rig)[_prop_pv(it, "r")] = -1 if r is None else int(r)
+    PV(rig)[_prop_pv(it, "c")] = -1 if c is None else int(c)
+    PV(rig)[_prop_pv(it, "t")] = -1 if tcode is None else int(tcode)
+    PV(rig)[_prop_pv(it, "q")] = -1 if q is None else int(q)
     try:
-        rig.update_tag()
+        VT(rig)
     except Exception:
         pass
 
@@ -310,7 +311,7 @@ def _get_val(rig, prop):
     if rig is None:
         return 0
     try:
-        return int(round(float(rig.get(prop, 0))))
+        return int(round(float(PV(rig).get(prop, 0))))
     except Exception:
         return 0
 
@@ -333,10 +334,10 @@ def _sig(it):
 
 
 def _ensure_prop(rig, prop, n):
-    if prop not in rig.keys():
-        rig[prop] = 0
+    if prop not in PV(rig).keys():
+        PV(rig)[prop] = 0
     try:
-        ui = rig.id_properties_ui(prop)
+        ui = PV(rig).id_properties_ui(prop)
         ui.update(min=0, max=max(0, n - 1), soft_min=0,
                   soft_max=max(0, n - 1), step=1)
     except Exception:
@@ -344,6 +345,8 @@ def _ensure_prop(rig, prop, n):
 
 
 def _fcurves_for(rig, path):
+    if rig and isinstance(path, str) and path.startswith('["'):
+        rig = PV(rig)                   # 값의 키는 보관함에
     ad = rig.animation_data if rig else None
     return [fc for fc in _action_fcurves(ad) if fc.data_path == path]
 
@@ -367,7 +370,7 @@ def _key(rig, prop, frame=None):
         frame = bpy.context.scene.frame_current
     path = '["%s"]' % prop
     try:
-        kfi(rig, data_path=path, frame=frame, group="Sprite Sheet")
+        kfi(PV(rig), data_path=path, frame=frame, group="Sprite Sheet")
     except Exception:
         return
     _make_constant(rig, path)
@@ -443,13 +446,13 @@ def _set_val(it, prop, v, n, key=None):
     if rig is None:
         return
     v = max(0, min(int(n) - 1, int(v)))
-    rig[prop] = v
+    PV(rig)[prop] = v
     if key is None:
         key = _autokey_on(it)
     if key:
         _key(rig, prop)
     try:
-        rig.update_tag()
+        VT(rig)
         ob = bpy.data.objects.get(it.target)
         if ob is not None:
             ob.update_tag()
@@ -1094,11 +1097,11 @@ def _pv_clear_on_frame(scene, *_args):
                 continue          # 편집 모드는 프레임을 옮겨도 유지
             for k in "rctq":
                 p = _prop_pv(it, k)
-                if p in rig.keys() and _get_val(rig, p) >= 0:
-                    rig[p] = -1
+                if p in PV(rig).keys() and _get_val(rig, p) >= 0:
+                    PV(rig)[p] = -1
                     hit = True
         if hit:
-            rig.update_tag()
+            VT(rig)
             for it in s.atlases:
                 ob = bpy.data.objects.get(it.target)
                 if ob is not None:
@@ -1708,7 +1711,7 @@ def _cur_cell(it):
     rig = _rig()
     r = _get_val(rig, _prop_row(src))
     c = _get_val(rig, _prop_col(it))
-    if rig is not None and _prop_pv(it, "r") in rig.keys():
+    if rig is not None and _prop_pv(it, "r") in PV(rig).keys():
         pr, pc = _get_val(rig, _prop_pv(it, "r")), _get_val(rig, _prop_pv(it, "c"))
         if pr >= 0:
             r = pr
@@ -2416,7 +2419,7 @@ def _drv_vars(fc, rig, pairs, expr):
         var.type = 'SINGLE_PROP'
         t = var.targets[0]
         t.id_type = 'OBJECT'
-        t.id = rig
+        t.id = VID(rig, '["%s"]' % prop)
         t.data_path = '["%s"]' % prop
     d.expression = expr
 
@@ -2895,7 +2898,7 @@ def _build_rest(s, it, ob, rig, cols, rows, cw, ch, bind, put):
     it.built = json.dumps({"target": it.target, "sig": _sig(it)})
     # 같은 행을 따라가는 시트도 재구성 (행 수가 바뀌었을 수 있음)
     try:
-        rig.update_tag()
+        VT(rig)
         ob.update_tag()
     except Exception:
         pass
@@ -2979,13 +2982,13 @@ def atlas_apply(s, data, key=False):
             continue
         for prop, val, lim in ((_prop_row(it), v[0], it.rows),
                                (_prop_col(it), v[1], it.cols)):
-            if prop in rig.keys():
-                rig[prop] = max(0, min(int(lim) - 1, int(val)))
+            if prop in PV(rig).keys():
+                PV(rig)[prop] = max(0, min(int(lim) - 1, int(val)))
                 if key:
                     _key(rig, prop)
         n += 1
     try:
-        rig.update_tag()
+        VT(rig)
         for it in s.atlases:
             ob = bpy.data.objects.get(it.target)
             if ob is not None:
@@ -3001,7 +3004,7 @@ def atlas_key_all(s):
     n = 0
     for it in s.atlases:
         for prop in (_prop_row(it), _prop_col(it)):
-            if rig is not None and prop in rig.keys():
+            if rig is not None and prop in PV(rig).keys():
                 _key(rig, prop)
                 n += 1
     return n
@@ -3011,7 +3014,7 @@ def atlas_save_default(s):
     rig = s.rig
     if rig is None:
         return
-    rig[_DEF_PROP] = json.dumps(atlas_snapshot(s))
+    PV(rig)[_DEF_PROP] = json.dumps(atlas_snapshot(s))
 
 
 def atlas_reset(s, key=False):
@@ -3019,7 +3022,7 @@ def atlas_reset(s, key=False):
     if rig is None:
         return
     try:
-        d = json.loads(rig.get(_DEF_PROP, "{}"))
+        d = json.loads(PV(rig).get(_DEF_PROP, "{}"))
     except Exception:
         d = {}
     data = {it.uid: d.get(it.uid, [0, 0]) for it in s.atlases}
@@ -3178,7 +3181,7 @@ def _write_runs(rig, prop, runs, end_val, start, n, prev):
     """(값, 길이) 목록을 Constant 키로 기록 (범위 안의 이전 키는 지움)."""
     path = '["%s"]' % prop
     try:
-        kfi(rig, data_path=path, frame=start, group="Sprite Sheet")
+        kfi(PV(rig), data_path=path, frame=start, group="Sprite Sheet")
     except Exception:
         return False
     fcs = _fcurves_for(rig, path)
@@ -3269,7 +3272,7 @@ def atlas_lip_bake(s, rig, start, n, opens, prev=None):
                         start, n, prev)
         done += 1
     try:
-        rig.update_tag()
+        VT(rig)
     except Exception:
         pass
     return done
@@ -3348,8 +3351,8 @@ class FSKR_OT_atlas_remove(bpy.types.Operator):
             for p in (_prop_row(it), _prop_col(it), _prop_talk(it),
                       _prop_pv(it, "r"), _prop_pv(it, "c"),
                       _prop_pv(it, "t")):
-                if p in rig.keys():
-                    del rig[p]
+                if p in PV(rig).keys():
+                    del PV(rig)[p]
         for a in s.atlases:
             if a.row_link == it.uid:
                 a.row_link = ""
@@ -3526,7 +3529,7 @@ def _mouth_key_props(s, it):
     if is_morph(it):
         from . import mouth as MO
         return [p for p in MO.key_props(it)
-                if rig is not None and p in rig.keys()]
+                if rig is not None and p in PV(rig).keys()]
     if it.layout == 'FREE':
         out.append(_prop_col(it))
         if not (it.row_link and _row_source(s, it) is not it):
@@ -3536,7 +3539,7 @@ def _mouth_key_props(s, it):
         if not (it.row_link and _row_source(s, it) is not it):
             out.append(_prop_row(it))
         out.append(_prop_col(it))
-    return [p for p in out if rig is not None and p in rig.keys()]
+    return [p for p in out if rig is not None and p in PV(rig).keys()]
 
 
 def mouth_watch_props(s, it):
@@ -3546,7 +3549,7 @@ def mouth_watch_props(s, it):
     for st, L in EY.mouth_layers(s, it):
         try:
             out += [p for p in EY._anim_props(*EY._anim_source(s, st, L))
-                    if p in s.rig.keys()]
+                    if p in PV(s.rig).keys()]
         except Exception:
             pass
     return list(dict.fromkeys(out))
@@ -3717,7 +3720,7 @@ class FSKR_OT_atlas_cell_show(bpy.types.Operator):
         try:
             rig = _rig()
             if rig is not None:
-                rig.update_tag()
+                VT(rig)
             ob = bpy.data.objects.get(it.target)
             if ob is not None:
                 ob.update_tag()
@@ -4180,8 +4183,9 @@ class FSKR_PT_mode(bpy.types.Panel):
         except Exception:
             pass
         try:
-            from .layer_vp import draw_perf
+            from .layer_vp import draw_perf, draw_vals
             draw_perf(col)
+            draw_vals(col, s)
         except Exception:
             pass
 

@@ -13,6 +13,7 @@
 import bpy
 
 from . import eye as EY
+from .core import PV, VT
 from .core import _EN, _JA, _ZH, _redraw_ui, _tr
 
 MAT_VER = 3         # 3: 끄는 중인 회전도 Plane 오브젝트 값으로
@@ -343,10 +344,10 @@ def _drop_layers(s, est, keep=None):
                 continue
             if rig is not None:
                 pv, pc = EY._p_vis(est, L), EY._prop_cell(est, L)
-                if pv in rig.keys():
-                    rig[pv] = 0.0
-                if pc in rig.keys():
-                    del rig[pc]
+                if pv in PV(rig).keys():
+                    PV(rig)[pv] = 0.0
+                if pc in PV(rig).keys():
+                    del PV(rig)[pc]
             est.layers.remove(i)
             n += 1
     finally:
@@ -374,10 +375,10 @@ def def_size(est):
 
 def _key(rig, prop, constant=False):
     try:
-        rig.keyframe_insert('["%s"]' % prop)
+        PV(rig).keyframe_insert('["%s"]' % prop)
         if constant:
             from .core import _action_fcurves
-            for fc in _action_fcurves(rig.animation_data):
+            for fc in _action_fcurves(PV(rig).animation_data):
                 if fc.data_path == '["%s"]' % prop:
                     for kp in fc.keyframe_points:
                         kp.interpolation = 'CONSTANT'
@@ -391,9 +392,9 @@ def slot_cell(rig, est, k):
     if L is None or rig is None:
         return -1
     try:
-        if float(rig.get(EY._p_vis(est, L), 0.0)) < 0.5:
+        if float(PV(rig).get(EY._p_vis(est, L), 0.0)) < 0.5:
             return -1
-        return int(round(float(rig.get(EY._prop_cell(est, L), 0))))
+        return int(round(float(PV(rig).get(EY._prop_cell(est, L), 0))))
     except Exception:
         return -1
 
@@ -422,12 +423,12 @@ def slot_set(rig, est, k, cell, key=False):
         return False
     pv, pc = EY._p_vis(est, L), EY._prop_cell(est, L)
     if cell >= 0:
-        rig[pc] = int(cell)
-    rig[pv] = 1.0 if cell >= 0 else 0.0
+        PV(rig)[pc] = int(cell)
+    PV(rig)[pv] = 1.0 if cell >= 0 else 0.0
     if key:
         _key(rig, pc, True)
         _key(rig, pv, True)
-    rig.update_tag()
+    VT(rig)
     return True
 
 
@@ -454,16 +455,16 @@ def toggle(rig, est, cell, key=False, dup=False):
                 src = have[-1]
                 Ls, Ld = slots(est)[src], slots(est)[k]
                 for f in (EY._p_sx, EY._p_sy):
-                    rig[f(est, Ld)] = float(rig.get(f(est, Ls), 0.15))
-                rig[EY._p_rot(est, Ld)] = float(
-                    rig.get(EY._p_rot(est, Ls), 0.0))
+                    PV(rig)[f(est, Ld)] = float(PV(rig).get(f(est, Ls), 0.15))
+                PV(rig)[EY._p_rot(est, Ld)] = float(
+                    PV(rig).get(EY._p_rot(est, Ls), 0.0))
                 px, py = pos(rig, est, src)
                 off = 0.06 if px <= POS_R - 0.07 else -0.06
                 set_pos(rig, est, k, px + off, py, key)
                 if key:
                     _key(rig, EY._p_sx(est, Ld))
                     _key(rig, EY._p_sy(est, Ld))
-                rig.update_tag()
+                VT(rig)
             return "on"
     return "full"
 
@@ -471,7 +472,7 @@ def toggle(rig, est, cell, key=False, dup=False):
 def size(rig, est, k):
     L = slots(est)[k]
     try:
-        return float(rig.get(EY._p_sx(est, L), 0.15))
+        return float(PV(rig).get(EY._p_sx(est, L), 0.15))
     except Exception:
         return 0.15
 
@@ -482,14 +483,14 @@ def set_size(rig, est, k, v, key=False):
     if L is None:
         return False
     px, py = EY._p_sx(est, L), EY._p_sy(est, L)
-    old = max(0.001, float(rig.get(px, 0.15)))
+    old = max(0.001, float(PV(rig).get(px, 0.15)))
     v = max(0.005, float(v))
-    rig[py] = max(0.005, float(rig.get(py, old)) * v / old)
-    rig[px] = v
+    PV(rig)[py] = max(0.005, float(PV(rig).get(py, old)) * v / old)
+    PV(rig)[px] = v
     if key:
         _key(rig, px)
         _key(rig, py)
-    rig.update_tag()
+    VT(rig)
     return True
 
 
@@ -497,7 +498,7 @@ def rot(rig, est, k):
     """슬롯 k의 회전 (도)."""
     L = slots(est)[k]
     try:
-        return float(rig.get(EY._p_rot(est, L), 0.0))
+        return float(PV(rig).get(EY._p_rot(est, L), 0.0))
     except Exception:
         return 0.0
 
@@ -507,18 +508,18 @@ def set_rot(rig, est, k, deg, key=False):
     if L is None:
         return False
     p = EY._p_rot(est, L)
-    rig[p] = float(deg)
+    PV(rig)[p] = float(deg)
     if key:
         _key(rig, p)
-    rig.update_tag()
+    VT(rig)
     return True
 
 
 def pos(rig, est, k):
     L = slots(est)[k]
     try:
-        return (float(rig.get(EY._p_px(est, L), 0.0)),
-                float(rig.get(EY._p_py(est, L), 0.0)))
+        return (float(PV(rig).get(EY._p_px(est, L), 0.0)),
+                float(PV(rig).get(EY._p_py(est, L), 0.0)))
     except Exception:
         return (0.0, 0.0)
 
@@ -528,11 +529,11 @@ def set_pos(rig, est, k, x, y, key=False):
     if L is None:
         return False
     px, py = EY._p_px(est, L), EY._p_py(est, L)
-    rig[px], rig[py] = float(x), float(y)
+    PV(rig)[px], PV(rig)[py] = float(x), float(y)
     if key:
         _key(rig, px)
         _key(rig, py)
-    rig.update_tag()
+    VT(rig)
     return True
 
 
@@ -588,18 +589,18 @@ def register_sheet(s, est, sh):
             EY._ensure_prop(rig, EY._prop_cell(est, L), cols * rows)
             EY._ensure_anim_props(rig, est, L)
             if k in new:
-                rig[EY._p_sx(est, L)] = sz
-                rig[EY._p_sy(est, L)] = sy
-                rig[EY._p_px(est, L)] = 0.0
-                rig[EY._p_py(est, L)] = 0.0
-                rig[EY._p_vis(est, L)] = 0.0
-                rig[EY._prop_cell(est, L)] = cs[0] if cs else 0
+                PV(rig)[EY._p_sx(est, L)] = sz
+                PV(rig)[EY._p_sy(est, L)] = sy
+                PV(rig)[EY._p_px(est, L)] = 0.0
+                PV(rig)[EY._p_py(est, L)] = 0.0
+                PV(rig)[EY._p_vis(est, L)] = 0.0
+                PV(rig)[EY._prop_cell(est, L)] = cs[0] if cs else 0
             elif not same:
                 # 칸 나눔이 바뀜: 칸 번호가 다른 그림을 가리키므로 끄고 비율을 맞춤
-                rig[EY._p_vis(est, L)] = 0.0
-                rig[EY._prop_cell(est, L)] = cs[0] if cs else 0
-                sx0 = float(rig.get(EY._p_sx(est, L), sz))
-                rig[EY._p_sy(est, L)] = sx0 * sy / max(1e-6, sz)
+                PV(rig)[EY._p_vis(est, L)] = 0.0
+                PV(rig)[EY._prop_cell(est, L)] = cs[0] if cs else 0
+                sx0 = float(PV(rig).get(EY._p_sx(est, L), sz))
+                PV(rig)[EY._p_sy(est, L)] = sx0 * sy / max(1e-6, sz)
     finally:
         EY._MUTE_REBUILD["on"] = False
     est["emo_sheet"] = sh.uid
@@ -614,7 +615,7 @@ def register_sheet(s, est, sh):
         changed = True
     if changed:
         EY.eye_build(s, est)
-    rig.update_tag()
+    VT(rig)
     return len(cs)
 
 
@@ -963,13 +964,13 @@ def draw(lay, s):
             rr.active = c >= 0
             rr.label(text="●%d %s" % (k + 1, (_tr("칸 %d") % (
                 gd["cells"].index(c) + 1)) if c in gd["cells"] else _tr("꺼짐")))
-            rr.prop(rig, '["%s"]' % EY._p_sx(est, L), text=_tr("가로"))
-            rr.prop(rig, '["%s"]' % EY._p_sy(est, L), text=_tr("세로"))
+            rr.prop(PV(rig), '["%s"]' % EY._p_sx(est, L), text=_tr("가로"))
+            rr.prop(PV(rig), '["%s"]' % EY._p_sy(est, L), text=_tr("세로"))
             rr = col.row(align=True)
             rr.active = c >= 0
-            rr.prop(rig, '["%s"]' % EY._p_px(est, L), text="X")
-            rr.prop(rig, '["%s"]' % EY._p_py(est, L), text="Y")
-            rr.prop(rig, '["%s"]' % EY._p_rot(est, L), text=_tr("회전"))
+            rr.prop(PV(rig), '["%s"]' % EY._p_px(est, L), text="X")
+            rr.prop(PV(rig), '["%s"]' % EY._p_py(est, L), text="Y")
+            rr.prop(PV(rig), '["%s"]' % EY._p_rot(est, L), text=_tr("회전"))
     if rig is not None:
         try:
             from . import emote_plate as EP

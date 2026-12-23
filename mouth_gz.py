@@ -14,6 +14,7 @@ from math import cos, pi, sin
 from mathutils import Matrix, Vector
 from mathutils.geometry import intersect_line_plane
 
+from .core import PV, VT
 from .core import _EN, _JA, _ZH, _tr
 
 _R = 0.019          # 손잡이 반지름 (패널 단위)
@@ -621,9 +622,14 @@ def _gaze_commit(s, rig, el, uv):
     b.location[0], b.location[1] = x, y          # 리그 계산은 여기서 한 번
     try:
         sc = bpy.context.scene
+        from . import eye as EY
+        hold = PV(rig)
+        if hold is not rig:             # 표정 키 분리: 값은 보관함에
+            hold[EY.gz_prop(b.name, 0)] = float(x)
+            hold[EY.gz_prop(b.name, 1)] = float(y)
+            hold.update_tag()
         if sc.tool_settings.use_keyframe_insert_auto:
-            b.keyframe_insert("location", index=0, group=b.name)
-            b.keyframe_insert("location", index=1, group=b.name)
+            EY.gaze_key(rig, b, None, b.name)
     except Exception as e:
         print("FSKR gaze key:", e)
     return True
@@ -747,8 +753,8 @@ def live(s, rig, el, uv):
             _GRID0[el["h"]] = MO.ex_now(rig, it)
             MO.group_fresh(s, it)
         if MO.ex_now(rig, it) != idx:
-            rig[el["prop"]] = int(idx)
-            rig.update_tag()
+            PV(rig)[el["prop"]] = int(idx)
+            VT(rig)
         return True
     return MO.live_set(rig, it, values(el, uv))
 
@@ -918,11 +924,11 @@ def _pos_live(s, rig, it, el, uv):
     from . import eye as EY
     ob = _pos_ob(el)
     d = el["d"]
-    if ob is None or d.get("px") not in rig.keys():
+    if ob is None or d.get("px") not in PV(rig).keys():
         return False
     tx, ty = _pos_target(el, uv)
-    lx = tx - float(rig[d["px"]])
-    ly = ty - float(rig[d["py"]])
+    lx = tx - float(PV(rig)[d["px"]])
+    ly = ty - float(PV(rig)[d["py"]])
     if abs(float(ob.get(EY.MOUTH_LX, 0.0)) - lx) > 1e-8 or \
             abs(float(ob.get(EY.MOUTH_LY, 0.0)) - ly) > 1e-8:
         ob[EY.MOUTH_LX], ob[EY.MOUTH_LY] = lx, ly
@@ -946,18 +952,18 @@ def _pos_commit(s, rig, it, el, uv):
     from . import atlas_vp as AV
     from . import mouth as MO
     d = el["d"]
-    if d.get("px") not in rig.keys():
+    if d.get("px") not in PV(rig).keys():
         return False
     tx, ty = _pos_target(el, uv)
     _pos_clear(el)
-    rig[d["px"]], rig[d["py"]] = tx, ty
+    PV(rig)[d["px"]], PV(rig)[d["py"]] = tx, ty
     b = rig.pose.bones[el["h"]]
     x, y = uv_local(el, uv)
     b.location[0], b.location[1] = x, y
     lv = AV._LAST.setdefault(it.uid, {}).setdefault("lv", {})
     lv[el["h"]] = ((round(b.location[0], 5), round(b.location[1], 5)),
-                   (round(float(rig[d["px"]]), 6),
-                    round(float(rig[d["py"]]), 6), MO.pos_mul(it)))
+                   (round(float(PV(rig)[d["px"]]), 6),
+                    round(float(PV(rig)[d["py"]]), 6), MO.pos_mul(it)))
     if AT._autokey_on(it):
         MO.key_lin(rig, d["px"])
         MO.key_lin(rig, d["py"])
@@ -1005,8 +1011,8 @@ def cancel(s, el):
     if el["kind"] == "grid":
         v0 = _GRID0.pop(el["h"], None)
         if v0 is not None and s.rig is not None:
-            s.rig[el["prop"]] = int(v0)
-            s.rig.update_tag()
+            PV(s.rig)[el["prop"]] = int(v0)
+            VT(s.rig)
         return
     if el["kind"] == "tw":
         v0 = _GRID0.pop(el["h"], None)
@@ -1129,7 +1135,7 @@ def commit(s, rig, el, uv):
         x, y = AV._grid_loc(el["m"], el["d"], idx)
         b = rig.pose.bones[el["h"]]
         b.location[0], b.location[1] = x, y
-        rig[el["prop"]] = int(idx)
+        PV(rig)[el["prop"]] = int(idx)
         lv = AV._LAST.setdefault(it.uid, {}).setdefault("lv", {})
         lv[el["h"]] = idx
         lv[el["h"] + "#r"] = (round(b.location[0], 5),
@@ -1147,9 +1153,9 @@ def commit(s, rig, el, uv):
         if MO.ex_now(rig, it) < 0:          # 추가 입 전용
             return False
         MO.open_ensure(rig, it)
-        props = {k: p for k, p in el["props"].items() if p in rig.keys()}
+        props = {k: p for k, p in el["props"].items() if p in PV(rig).keys()}
         for k, p in props.items():
-            rig[p] = float(ws.get(k, 0.0))
+            PV(rig)[p] = float(ws.get(k, 0.0))
         b.location[1] = y
         u = round(float(uv[0]), 4)
         lv[el["h"]] = round(MO.open_now(rig, it), 4)
@@ -1157,11 +1163,11 @@ def commit(s, rig, el, uv):
                                                 / el["vh"])), 4)
         touched = set(props.values())
     elif el["kind"] == "pad":
-        props = {k: p for k, p in el["props"].items() if p in rig.keys()}
+        props = {k: p for k, p in el["props"].items() if p in PV(rig).keys()}
         vals = {}
         for k, p in props.items():
             w = float(ws.get(k, 0.0))
-            rig[p] = w
+            PV(rig)[p] = w
             vals[k] = round(max(0.0, min(1.0, w)), 4)
         b.location[0], b.location[1] = x, y
         # 동기화 쪽이 "사용자가 또 끌었다"로 보지 않게 지금 상태를 알려 둠
@@ -1170,10 +1176,10 @@ def commit(s, rig, el, uv):
         touched = set(props.values())
     else:
         p = el["prop"]
-        if p not in rig.keys():
+        if p not in PV(rig).keys():
             return False
         u = round(float(uv[0]), 4)
-        rig[p] = u
+        PV(rig)[p] = u
         b.location[0] = x
         lv[el["h"]] = u
         lv[el["h"] + "#r"] = u
@@ -1706,7 +1712,7 @@ DEF_LOC_KINDS = ("bpos", "gaze", "eps", "pos", "pad")   # Alt+G 로 돌아가는
 def defaults_get(rig):
     try:
         import json
-        d = json.loads(rig.get(DEF_PROP, "") or "{}")
+        d = json.loads(PV(rig).get(DEF_PROP, "") or "{}")
         return d if isinstance(d, dict) else {}
     except Exception:
         return {}
@@ -1714,7 +1720,7 @@ def defaults_get(rig):
 
 def _defaults_put(rig, d):
     import json
-    rig[DEF_PROP] = json.dumps(d)
+    PV(rig)[DEF_PROP] = json.dumps(d)
 
 
 def default_able(el):
@@ -2029,8 +2035,8 @@ def key_element(s, rig, el):
     ts = sc.tool_settings
     a0 = ts.use_keyframe_insert_auto
     snap = {}
-    for k9 in rig.keys():
-        v9 = rig[k9]
+    for k9 in PV(rig).keys():
+        v9 = PV(rig)[k9]
         if isinstance(v9, (int, float)):
             snap[k9] = v9
     ok = False
@@ -2043,9 +2049,9 @@ def key_element(s, rig, el):
         # 잘린다: 원래 값으로 되돌리고 그 값으로 키를 다시 넣는다
         for k9, v9 in snap.items():
             try:
-                if k9 in rig.keys() and abs(float(rig[k9]) - float(v9)) > 1e-6:
-                    rig[k9] = v9
-                    rig.keyframe_insert('["%s"]' % k9)
+                if k9 in PV(rig).keys() and abs(float(PV(rig)[k9]) - float(v9)) > 1e-6:
+                    PV(rig)[k9] = v9
+                    PV(rig).keyframe_insert('["%s"]' % k9)
             except Exception:
                 pass
     finally:
@@ -2057,8 +2063,8 @@ def key_element(s, rig, el):
             for sd9 in ((el["side"], "T") if el.get("tilt")
                         else (el["side"],)):
                 p9 = BR.prop(s, st9, sd9, "r")
-                if p9 in rig.keys():
-                    rig.keyframe_insert('["%s"]' % p9)
+                if p9 in PV(rig).keys():
+                    PV(rig).keyframe_insert('["%s"]' % p9)
         except Exception as e:
             print("FSKR key rotation:", e)
     return ok
@@ -2843,6 +2849,10 @@ def key_paths(s, rig, el):
         if k in ("bbase", "tw"):
             return []                   # 설정값 (키 없음)
         if k == "gaze":
+            if PV(rig) is not rig:
+                from . import eye as EY
+                return ['["%s"]' % EY.gz_prop(el["h"], 0),
+                        '["%s"]' % EY.gz_prop(el["h"], 1)]
             return ['pose.bones["%s"].location' % el["h"]]
         if k == "bpos":
             from . import brow as BR
@@ -2886,15 +2896,20 @@ def _key_index(rig):
     """{경로: (지금 프레임에 키가 있는가)} : 키가 하나라도 있는 경로만."""
     import time
     from .core import _action_fcurves
-    ad = rig.animation_data
-    act = ad.action if ad else None
     fr = bpy.context.scene.frame_current
     now = time.time()
-    if act is None:
+    fcs, names = [], []
+    for o9 in ([rig] if PV(rig) is rig else [rig, PV(rig)]):   # 뼈 키 + 값 키
+        ad = o9.animation_data
+        act = ad.action if ad else None
+        if act is not None:
+            names.append(act.name)
+            fcs += _action_fcurves(ad)
+    if not names:
         _KEYC.update(sig=None, idx={}, t=now)
         return _KEYC["idx"]
-    fcs = _action_fcurves(ad)
-    sig = (act.name, fr, len(fcs), sum(len(fc.keyframe_points) for fc in fcs))
+    sig = (tuple(names), fr, len(fcs),
+           sum(len(fc.keyframe_points) for fc in fcs))
     if sig == _KEYC["sig"] and now - _KEYC["t"] < 0.5:
         return _KEYC["idx"]             # (키를 옮기기만 한 경우는 0.5초 안에 반영)
     idx = {}
@@ -3300,7 +3315,7 @@ def grid_pick(s, rig, el, idx):
     → 고른 칸 번호."""
     from . import atlas_vp as AV
     try:
-        cur = int(rig.get(el["prop"], -1))
+        cur = int(PV(rig).get(el["prop"], -1))
     except Exception:
         cur = -1
     if idx >= 0 and idx == cur:
