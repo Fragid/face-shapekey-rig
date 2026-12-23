@@ -558,6 +558,9 @@ def _on_depsgraph(scene, depsgraph=None):
     from .core import _SWITCH
     if _SWITCH.get("clear_guard"):
         return   # Alt+G/R/S 보호 중: 컨트롤러가 잠깐 원점에 간 걸 무시
+    from . import atlas_vp as _AV9
+    if _AV9.scrub_pending():
+        return
     _sync_safe(scene, False)
     try:
         _arrange_redirect(scene)
@@ -641,6 +644,9 @@ def _arrange_redirect(scene):
 
 @bpy.app.handlers.persistent
 def _on_frame(scene, depsgraph=None):
+    from . import atlas_vp as _AV9
+    if _AV9.scrub_mark(scene):
+        return      # 스크러빙 · 재생 중에는 미룸 (atlas_vp._scrub_tick 이 한 번에)
     _sync_safe(scene, True)
 
 

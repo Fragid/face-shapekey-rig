@@ -1855,7 +1855,10 @@ def _sync_pos(rig, it, m, d, b, last, from_frame):
     if from_frame or prev is None or prev[1] != cur:
         u = max(-1.0, min(1.0, (cur[0] - bx) / R))
         v = max(-1.0, min(1.0, (cur[1] - by) / R))
-        b.location[0], b.location[1] = u * P, v * P
+        # (같은 값이라도 쓰면 리그 전체가 다시 계산된다: 달라졌을 때만)
+        if abs(b.location[0] - u * P) > 1e-6 or \
+                abs(b.location[1] - v * P) > 1e-6:
+            b.location[0], b.location[1] = u * P, v * P
         loc = (round(b.location[0], 5), round(b.location[1], 5))
     elif prev[0] != loc:                     # 사용자가 본 손잡이를 직접 옮김
         rig[px] = bx + loc[0] / P * R
@@ -1991,7 +1994,9 @@ def _sync_pad(rig, it, m, d, b, last, from_frame, key):
     if from_frame or prev is None or prev[1] != vals:
         # 값이 기준 (프레임 이동 · 패널 · 립싱크 키)
         u, v = pad_pos(d["slots"], vals)
-        b.location[0], b.location[1] = u * pmx, v * pmx
+        if abs(b.location[0] - u * pmx) > 1e-6 or \
+                abs(b.location[1] - v * pmx) > 1e-6:
+            b.location[0], b.location[1] = u * pmx, v * pmx
         loc = (round(b.location[0], 5), round(b.location[1], 5))
     elif prev[0] != loc:
         # 사용자가 손잡이를 끎 → 값 기록. 끄는 동안은 셰이더 값만 바로 바꾸고,
@@ -2112,16 +2117,104 @@ def _sync_all(scene, from_frame):
         _BUSY[0] = False
 
 
+# ------------------------------------------------------------------
+# 타임라인을 훑는(스크러빙) · 재생하는 동안에는 손잡이 맞추기를 미룬다
+# ------------------------------------------------------------------
+# 손잡이는 캐릭터 리그의 뼈라서, 프레임이 바뀔 때마다 손잡이를 값에 맞춰 옮기면
+# 리그 전체(머리카락 · 얼굴 · 그림자까지)가 프레임마다 한 번 더 계산된다
+# (실측: 프레임당 계산이 두 배). 그래서 프레임이 바뀌는 동안에는 건드리지 않고,
+# 멈춘 뒤 한 번만 맞춘다. 얼굴 그림은 값(드라이버)으로 움직이므로 바로 따라온다.
+
+SCRUB_WAIT = 0.12       # 마지막 프레임 이동 뒤 이만큼 조용하면 손잡이를 맞춤
+DEFER = not bpy.app.background
+_SCRUB = {"t": 0.0, "pending": False}
+
+
+def scrub_pending():
+    return _SCRUB["pending"]
+
+
+def _playing():
+    try:
+        for w in bpy.context.window_manager.windows:
+            if w.screen is not None and w.screen.is_animation_playing:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _scrub_sync(scene):
+    """미뤄 둔 손잡이 맞추기를 지금 한다 (모든 패널)."""
+    _SCRUB["pending"] = False
+    _sync_all(scene, True)
+    for mod in ("preset_vp", "eye_vp", "layer_vp"):
+        try:
+            import importlib
+            m = importlib.import_module("." + mod, __package__)
+            m._sync_safe(scene, True)
+        except Exception as e:
+            print("FSKR scrub sync:", mod, e)
+
+
+def _scrub_tick():
+    try:
+        import time
+        if not _SCRUB["pending"]:
+            return None
+        if time.time() - _SCRUB["t"] < SCRUB_WAIT:
+            return 0.04
+        if _playing():
+            return 0.2
+        _scrub_sync(bpy.context.scene)
+        try:
+            for w in bpy.context.window_manager.windows:
+                for a in w.screen.areas:
+                    if a.type == 'VIEW_3D':
+                        a.tag_redraw()
+        except Exception:
+            pass
+    except Exception as e:
+        _SCRUB["pending"] = False
+        print("FSKR scrub tick:", e)
+    return None
+
+
+def scrub_mark(scene):
+    """프레임이 바뀜. 미루기로 했으면 True (지금 맞추지 말 것)."""
+    if not DEFER:
+        return False
+    try:
+        if bpy.app.is_job_running('RENDER'):
+            return False
+    except Exception:
+        pass
+    import time
+    _SCRUB["t"] = time.time()
+    _SCRUB["pending"] = True
+    try:
+        if not bpy.app.timers.is_registered(_scrub_tick):
+            bpy.app.timers.register(_scrub_tick, first_interval=SCRUB_WAIT)
+    except Exception:
+        _SCRUB["pending"] = False
+        return False
+    return True
+
+
 @bpy.app.handlers.persistent
 def _on_depsgraph(scene, depsgraph=None):
     from .core import _SWITCH
     if _SWITCH.get("clear_guard"):
         return   # Alt+G/R/S 보호 중: 컨트롤러가 잠깐 원점에 간 걸 무시
+    if _SCRUB["pending"]:
+        return   # 스크러빙 · 재생 중: 멈춘 뒤 한 번에 맞춤
     _sync_all(scene, False)
 
 
 @bpy.app.handlers.persistent
 def _on_frame(scene, depsgraph=None):
+    if scrub_mark(scene):
+        return
     _sync_all(scene, True)
 
 

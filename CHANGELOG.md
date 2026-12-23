@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.366
+
+- Scrubbing / playback: controller handles are no longer moved on every frame change (that re-evaluated the whole rig a second time per frame); they are synced once ~0.1 s after the frame stops changing.
+- Mouth pad and mouth position handles are only written when their position actually changes.
+
 ## v1.0.365
 
 - Extra-mouth grid: click a cell to pick that mouth (hover highlight, click again or click the None box to clear), like the emote grid. Dragging the ring still works.
