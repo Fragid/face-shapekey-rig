@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.357
+
+- Mouth panel: with an extra mouth selected, the size / width / height sliders can only be changed while the "open" slider is fully open (the open slider also scales the mouth vertically, so sizes are defined for the fully open shape). A locked drag leaves the value unchanged and shows the reason in the status bar.
+
 ## v1.0.356
 
 - Keyframe indication on viewport controllers: the rail / frame behind a handle is redrawn yellow when its value has a key on the current frame and light purple when it is keyed on other frames. Covers mouth panel sliders, pads and grid, eye panel rails (blink, lash rotation, emote size / rotation / position), gaze and eyebrow handles, and driver-mode handles. Drawn as an overlay (no rig re-evaluation); key lookup is cached per frame.

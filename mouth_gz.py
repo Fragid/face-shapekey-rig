@@ -729,6 +729,9 @@ def live(s, rig, el, uv):
         idx = MO.ex_now(rig, it)
         if not AV.tw_on(rig, it, k):
             return False
+        if AV.tw_locked(rig, it, k):
+            lock_note()
+            return False
         if el["h"] not in _GRID0:
             _GRID0[el["h"]] = (idx, MO.pos_mul(it) if k == 9
                                else tuple(MO.ex_tw(it, idx)))
@@ -775,6 +778,38 @@ def overlays_hidden(context, s):
                 and not getattr(s, "show_no_overlay", False))
     except Exception:
         return False
+
+
+def _lock_note_clear():
+    try:
+        for w in bpy.context.window_manager.windows:
+            w.workspace.status_text_set(None)
+    except Exception:
+        pass
+    return None
+
+
+def lock_note():
+    """잠긴 가로 · 세로 슬라이더를 끌려 했을 때: 아래 상태 줄에 이유를 잠깐 보여 줌."""
+    try:
+        msg = _tr("크기 · 가로 · 세로는 '열림' 슬라이더를 끝까지 올린 상태에서만 "
+                  "바꿀 수 있습니다")
+        for w in bpy.context.window_manager.windows:
+            w.workspace.status_text_set(msg)
+        if bpy.app.timers.is_registered(_lock_note_clear):
+            bpy.app.timers.unregister(_lock_note_clear)
+        bpy.app.timers.register(_lock_note_clear, first_interval=3.0)
+    except Exception:
+        pass
+
+
+_EN.update({"크기 · 가로 · 세로는 '열림' 슬라이더를 끝까지 올린 상태에서만 바꿀 수 있습니다":
+            "Size / width / height can only be changed with the 'Open' slider fully "
+            "open"})
+_JA.update({"크기 · 가로 · 세로는 '열림' 슬라이더를 끝까지 올린 상태에서만 바꿀 수 있습니다":
+            "横 · 縦サイズは「開き」スライダーを最大にした状態でのみ変更できます"})
+_ZH.update({"크기 · 가로 · 세로는 '열림' 슬라이더를 끝까지 올린 상태에서만 바꿀 수 있습니다":
+            "只有把“张开”滑块推到最大时才能更改宽 · 高"})
 
 
 _AXIS = {}          # G 로 끄는 중 축을 고정했을 때 그리는 선 {"pts", "col"}
@@ -1070,6 +1105,9 @@ def commit(s, rig, el, uv):
         idx = MO.ex_now(rig, it)
         _GRID0.pop(el["h"], None)
         if not AV.tw_on(rig, it, k):
+            return False
+        if AV.tw_locked(rig, it, k):
+            lock_note()
             return False
         AV.tw_set(it, idx, k, AV.tw_from_t(k, uv[0]))
         v = AV.tw_get(it, idx, k)

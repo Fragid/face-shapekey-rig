@@ -1729,6 +1729,20 @@ def tw_on(rig, it, k):
     return k == 9 or MO.ex_now(rig, it) >= 0
 
 
+OPEN_FULL = 0.999
+
+
+def tw_locked(rig, it, k):
+    """크기 · 가로 · 세로 슬라이더가 잠겨 있는가: 추가 입을 골랐어도 '열림' 슬라이더가
+    끝까지 가 있지 않으면 못 움직인다. ('열림'도 입을 세로로 늘이고 줄이므로,
+    덜 벌린 상태에서 크기를 맞추면 다 벌렸을 때의 크기가 어긋난다. 크기는 다 벌린
+    모양을 기준으로 정한다.)"""
+    from . import mouth as MO
+    # 0 = 가로, 1 = 세로, 8 = 크기 (가로 · 세로를 같은 비율로 바꾸는 슬라이더)
+    return (k in (0, 1, 8) and MO.ex_now(rig, it) >= 0
+            and MO.open_now(rig, it) < OPEN_FULL)
+
+
 def tw_get(it, idx, k):
     from . import mouth as MO
     if k == 9:
@@ -1780,7 +1794,10 @@ def _sync_tw(rig, it, m, d, b, last, from_frame):
             b.location[ax] = t * H
             raw = t
     elif last[rk] != raw:                    # 사용자가 끎
-        if on:
+        if on and tw_locked(rig, it, k):     # 잠김: 제자리로
+            b.location[ax] = t * H
+            raw = t
+        elif on:
             tw_set(it, idx, k, tw_from_t(k, raw))
             cur = (idx, round(tw_get(it, idx, k), 3))
     last[h] = cur
