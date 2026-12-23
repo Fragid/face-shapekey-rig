@@ -124,6 +124,7 @@ _VOW_H = 0.11       # 모음 슬라이더 레일 길이 (0 ~ 1)
 _VOW_GAP = 0.05     # 모음 슬라이더 사이 간격
 _VOW_ROW = 0.055    # 가로 슬라이더 줄 간격
 _NONE_W = 0.7       # 추가 입 격자 왼쪽 '없음' 칸의 폭 (칸 폭 대비)
+REST_GAP = 0.012    # 격자 아랫변 ~ '상태 입' 줄 사이
 _POSM = 0.04        # 입 위치 패드 반지름
 _TW_H = 0.07        # '고정' 세로 슬라이더의 길이
 _SZ_W = 0.125       # 추가 입 가로·세로 크기 슬라이더의 길이
@@ -231,7 +232,7 @@ def _sig(it):
                          else None,
                          d.get("prop"), d.get("slots"), d.get("labels"),
                          d.get("ok"), d.get("cols"), d.get("rows"),
-                         d.get("tw"), d.get("base"), d.get("px"), "v7", d.get("H"), d.get("ax"), d.get("L"))
+                         d.get("tw"), d.get("base"), d.get("px"), "v8", d.get("H"), d.get("ax"), d.get("L"))
                         for d in _sliders(it)]])
 
 
@@ -855,7 +856,9 @@ def _layout(it, cols, rows, cw, ch, step):
             y0 = top_y - 0.04 - ch9 / 2            # 원점 = 왼쪽 위 칸 중심
             pos.append((x + _NONE_W * cw9 + 0.012 + cw9 / 2, y0))
             x += _NONE_W * cw9 + 0.012 + d["cols"] * cw9 + 0.045
-            foot = max(foot, -(y0 - (d["rows"] - 0.5) * ch9 - 0.015))
+            # 격자 아래에 '상태 입' 줄(글 + 썸네일)이 들어갈 자리까지 틀을 내림
+            foot = max(foot, -(y0 - (d["rows"] - 0.5) * ch9
+                               - REST_GAP - ch9 - 0.012))
         elif d["kind"] == "pad":
             # 위쪽 반만 있는 패드: 원점 = 아랫변 가운데(닫힘). 아래에 크기 슬라이더
             y0 = top_y - 0.047 - _PADM

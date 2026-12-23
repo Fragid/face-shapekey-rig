@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.373
+
+- Rest mouth row: the panel frame now reserves a row under the grid (controllers rebuild once), the label sits under the None column and the thumbnail under the first grid column at cell size, with equal gaps above and below.
+
 ## v1.0.372
 
 - Rest mouth: Shift+click a cell in the extra-mouth grid to mark it as the mouth shown instead of the squashed talking mouth whenever the open value is at or below the open threshold. Keyable value (`…_MouthRest`), cyan outline on the cell, label and thumbnail under the grid, row in the N panel.

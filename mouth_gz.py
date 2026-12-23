@@ -3055,32 +3055,36 @@ def _note_draw():
                 not getattr(s, "mouth_gizmo", True) or \
                 overlays_hidden(ctx, s):
             return
-        notes = [(w9, a9, b9, (1.0, 0.74, 0.30, 1.0))
+        notes = [(w9, a9, b9, (1.0, 0.74, 0.30, 1.0), False)
                  for w9, a9, b9 in lock_notes(s, rig)]
         for _img, _q, _uv, a9, b9, on9 in rest_thumbs(s, rig):
             notes.append((_tr("상태 입"), a9, b9,
-                          REST_COL if on9 else (0.85, 0.85, 0.85, 1.0)))
+                          REST_COL if on9 else (1.0, 1.0, 1.0, 1.0), True))
         if not notes:
             return
         import blf
         from bpy_extras import view3d_utils as V
         reg, rv = ctx.region, ctx.region_data
         fid = _note_font()
-        for why, a, b, col9 in notes:
+        for why, a, b, col9, left9 in notes:
             pa = V.location_3d_to_region_2d(reg, rv, a)
             pb = V.location_3d_to_region_2d(reg, rv, b)
             if pa is None or pb is None:
                 continue
             wpx = (pb - pa).length
-            if wpx < (60.0 if len(why) > 6 else 18.0):
+            if wpx < (16.0 if left9 else 60.0):
                 continue                # 너무 멀리서 보면 생략 (글자가 뭉개짐)
             blf.size(fid, 100)
             tw9 = max(1.0, blf.dimensions(fid, why)[0])
-            px = max(9.0, min(22.0, 100.0 * (wpx * 1.25) / tw9))
+            if left9:       # 이름표: a~b 폭에 꼭 맞게, 왼쪽 끝에 붙임
+                px = max(7.0, min(60.0, 100.0 * wpx / tw9))
+            else:
+                px = max(9.0, min(22.0, 100.0 * (wpx * 1.25) / tw9))
             blf.size(fid, px)
-            w9, h9 = blf.dimensions(fid, why)
+            w9, _h9 = blf.dimensions(fid, why)
+            h9 = blf.dimensions(fid, "가")[1]      # (글마다 높이가 달라 흔들리지 않게)
             cx, cy = (pa.x + pb.x) * 0.5, (pa.y + pb.y) * 0.5
-            x, y = cx - w9 * 0.5, cy - h9 * 0.5
+            x, y = (pa.x if left9 else cx - w9 * 0.5), cy - h9 * 0.5
             blf.enable(fid, blf.SHADOW)
             blf.shadow(fid, 3, 0.0, 0.0, 0.0, 0.9)
             blf.shadow_offset(fid, 1, -1)
@@ -3363,12 +3367,23 @@ def rest_cell_rect(el, idx):
 REST_COL = (0.30, 0.95, 1.0, 1.0)       # 상태 입 표시 (밝은 하늘색)
 
 
-def rest_thumb_rect(el):
-    """격자 아래 '상태 입' 썸네일이 놓일 자리 (틀 좌표: 왼쪽 위 x, y, 폭, 높이)."""
+def rest_row(el):
+    """격자 아래 '상태 입' 줄의 자리 (틀 좌표).
+    글 = '없음' 칸 아래 (같은 폭), 썸네일 = 격자 첫째 열 아래 (칸과 같은 크기).
+    → (글 왼쪽 x, 글 오른쪽 x, 썸네일 왼쪽 x, 윗변 y, 썸네일 폭, 높이)"""
+    from . import atlas_vp as AV
     d = el["d"]
     gw, gh, gr = float(d["cw"]), float(d["ch"]), int(d["rows"])
-    bottom = gh / 2 - gr * gh
-    return (gw * 0.75, bottom - gh * 0.45, gw, gh)
+    xl = -(0.5 + AV._NONE_W) * gw - 0.012       # '없음' 칸의 왼쪽 변
+    top = gh / 2 - gr * gh - AV.REST_GAP        # 격자 아랫변에서 한 칸 띄움
+    # 글은 '없음' 칸과 같은 폭, 썸네일은 격자 첫째 열 바로 아래 (같은 폭 · 높이)
+    return (xl, xl + AV._NONE_W * gw, -gw / 2, top, gw, gh)
+
+
+def rest_thumb_rect(el):
+    """썸네일 자리 (틀 좌표: 왼쪽 위 x, y, 폭, 높이)."""
+    _a, _b, tx, top, w, h = rest_row(el)
+    return (tx, top, w, h)
 
 
 def rest_marks(s, rig):
@@ -3425,9 +3440,9 @@ def rest_thumbs(s, rig):
             M = frame_matrix(rig, el)
             q = [M @ Vector(p) for p in ((x, y - h, 0), (x + w, y - h, 0),
                                          (x + w, y, 0), (x, y, 0))]
-            gw = float(el["d"]["cw"])
-            a = M @ Vector((-gw / 2, y - h / 2, 0))
-            b = M @ Vector((x - gw * 0.1, y - h / 2, 0))
+            la, lb, _tx, top9, _w9, h9 = rest_row(el)
+            a = M @ Vector((la, top9 - h9 / 2, 0))    # 글: 왼쪽 맞춤, 줄 가운데
+            b = M @ Vector((lb, top9 - h9 / 2, 0))
             out.append((img, q, ((u0, v0), (u1, v0), (u1, v1), (u0, v1)),
                         a, b, MO.rest_showing(rig, it)))
     except Exception as e:
