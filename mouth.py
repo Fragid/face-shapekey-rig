@@ -389,12 +389,14 @@ _EX_OK = {}
 
 
 def ex_allowed(it):
-    """추가 입으로 고를 수 있는 칸 번호: 그림이 있는 칸 중 닫힘·A·I·U·E·O 등
-    입 세트에 이미 쓴 칸을 뺀 것."""
+    """추가 입으로 고를 수 있는 칸 번호: 그림이 있는 칸 중 A·I·U·E·O 등
+    입 세트에 이미 쓴 칸을 뺀 것. 닫힘(평상시 입) 칸은 고를 수 있다 —
+    상태 입으로 쓰기 위해."""
     cols, rows = max(1, int(it.cols)), max(1, int(it.rows))
     used = sorted({(int(sl.cell[0]), int(sl.cell[1]))
-                   for ms in it.msets for sl in ms.slots if sl.cell[0] >= 0})
-    sig = (it.image, cols, rows, tuple(used))
+                   for ms in it.msets for sl in ms.slots
+                   if sl.cell[0] >= 0 and sl.key != "N"})
+    sig = (it.image, cols, rows, tuple(used), "n1")
     hit = _EX_OK.get(it.uid)
     if hit is not None and hit[0] == sig:
         return hit[1]

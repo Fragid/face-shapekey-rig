@@ -214,6 +214,22 @@ def run():
           and abs(fine[0] - 0.04) < 1e-6 and len(GZ.pos_cross(s, rig)) == 2,
           "%s %s %s" % (near, far, fine))
 
+    # 평상시(닫힘) 입 칸은 추가 입 격자에서 고를 수 있고, 모음 칸은 못 고름
+    okc = set(MO.ex_allowed(it))
+    nc, vc = set(), set()
+    for ms9 in it.msets:
+        for sl9 in ms9.slots:
+            if sl9.cell[0] < 0:
+                continue
+            i9 = int(sl9.cell[0]) * int(it.cols) + int(sl9.cell[1])
+            (nc if sl9.key == "N" else vc).add(i9)
+    check("neutral mouth cell can be picked as an extra mouth",
+          bool(nc) and (nc - vc) <= okc and not (vc & okc)
+          and (nc - vc) <= set(next(
+              d for d in AV._sliders(it)
+              if d["kind"] == "grid").get("ok") or ()),
+          "N %s  vowels %s" % (sorted(nc), sorted(vc)))
+
     # 패널 ON/OFF 스위치: 끄면 고리 · 칸 · 덧그린 선도 숨길 조건이 됨
     tg = rig.pose.bones.get("FP_toggle")
     if tg is not None:

@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.380
+
+- Extra-mouth grid: the mouth set's neutral (closed) cell can be picked, so it
+  can be used as an extra mouth or (Shift+click) as the rest mouth. Vowel
+  cells and empty cells stay blocked.
+- tests/check.py: check for the neutral cell.
+
 ## v1.0.379
 
 - Panel ON/OFF switch: when it is off, the handle rings and arrows, the
