@@ -203,6 +203,17 @@ def run():
     check("size sliders unlock at full open",
           not [k for k, e in tw.items() if GZ.locked_el(s, rig, e)])
 
+    # 입 위치 패드: 원점 근처에서 붙고 (Shift 면 안 붙음), 십자선이 그려짐
+    pe = next(e for e in GZ.elements(s, rig) if e["kind"] == "pos")
+    pm = pe["pm"]
+    near = GZ.uv_clamp(pe, 0.04 * pm, -0.03 * pm)
+    far = GZ.uv_clamp(pe, 0.2 * pm, 0.0)
+    fine = GZ.uv_clamp(dict(pe, _fine=True), 0.04 * pm, -0.03 * pm)
+    check("position pad: snaps to the origin, not with Shift",
+          near == (0.0, 0.0) and abs(far[0] - 0.2) < 1e-6
+          and abs(fine[0] - 0.04) < 1e-6 and len(GZ.pos_cross(s, rig)) == 2,
+          "%s %s %s" % (near, far, fine))
+
     # 상태 입 (Shift + 클릭): 닫힘일 때만 대신 나옴
     if len(ok_cells) >= 2:
         GZ.grid_pick(s, rig, gr, ok_cells[0])

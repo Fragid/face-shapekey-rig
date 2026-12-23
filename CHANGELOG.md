@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.378
+
+- Mouth position pad: small crosshair at the origin (cyan while editing the rest mouth) and snapping to the origin within 7% of the pad's half width (Shift disables it).
+
 ## v1.0.377
 
 - Fix: dragging the rest mouth's position rebuilt the mouth shader constants and moved the handle bone on every mouse move (318 ms per move in the test file). The per-cell position now goes through live object attributes while dragging (58 ms, same as the whole-mouth pad), and the handle bone moves once on release. Same guard for the size sliders.

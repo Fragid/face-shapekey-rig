@@ -349,6 +349,8 @@ def local_from_ray(rig, el, origin, direction):
 # 미세하게 맞추려 하면 계속 0 으로 끌려갔다 → 닿았을 때만 붙게 줄임.
 # (정확히 0 으로 돌리는 것은 Alt+G)
 BPOS_STICK = 0.012
+POS_STICK = 0.07        # 입 위치 패드가 원점에 붙는 반경 (Shift 를 누르면 안 붙음)
+POS_CROSS = 0.13        # 원점 십자선의 팔 길이 (패드 반폭 대비)
 
 
 def uv_clamp(el, x, y, snap=False):
@@ -437,6 +439,9 @@ def uv_clamp(el, x, y, snap=False):
             u, v = float(round(u)), float(round(v))
         else:
             u, v = pad_snap(u, v, r, half)
+            if el["kind"] == "pos" and abs(u) < POS_STICK and \
+                    abs(v) < POS_STICK and not el.get("_fine"):
+                u = v = 0.0                   # 원점(가운데 십자) 근처는 붙음
         return u, v
     u = max(0.0, min(1.0, x / el["vh"]))
     if snap:
@@ -3330,6 +3335,7 @@ def _guide_draw():
             ls += extra_lines(rig, el, uv_now(rig, el))
         ls += anchor_marks(s, rig)      # 추가 입의 고정 선
         ls += rest_marks(s, rig)        # 상태 입 칸 · 썸네일 틀
+        ls += pos_cross(s, rig)         # 입 위치 패드의 원점 십자선
         if not ls:
             return
         import gpu
@@ -3469,6 +3475,27 @@ def rest_thumb_rect(el):
     """썸네일 자리 (틀 좌표: 왼쪽 위 x, y, 폭, 높이)."""
     _a, _b, tx, top, w, h = rest_row(el)
     return (tx, top, w, h)
+
+
+def pos_cross(s, rig):
+    """입 위치 패드의 원점(가운데)에 작은 십자선. 상태 입을 고치는 중이면 하늘색."""
+    out = []
+    try:
+        hid = set(_HID.get(rig.name) or ())
+        for el in elements(s, rig):
+            if el["kind"] != "pos" or el["h"] in hid:
+                continue
+            M = frame_matrix(rig, el)
+            a = float(el["pm"]) * POS_CROSS
+            pts = [M @ Vector(p) for p in ((-a, 0, 0), (a, 0, 0),
+                                           (0, -a, 0), (0, a, 0))]
+            col = REST_COL if rest_edit_el(s, rig, el) \
+                else (1.0, 1.0, 1.0, 0.85)
+            out.append((pts, (0.0, 0.0, 0.0, 0.7), 3.5))
+            out.append((pts, col, 1.5))
+    except Exception as e:
+        print("FSKR pos cross:", e)
+    return out
 
 
 def rest_marks(s, rig):
