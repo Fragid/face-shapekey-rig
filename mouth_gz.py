@@ -878,6 +878,10 @@ def select_handle(rig, name):
                 for pb9 in ob.pose.bones:
                     if _sel_get(pb9):
                         _sel_set(pb9, False)
+                # 선택을 풀어도 '활성 뼈'로 남아 있으면 블렌더가 그 뼈를 선택 색에
+                # 가까운 색으로 그린다 (안 골랐는데 고른 것처럼 보이던 핀)
+                if ob.data.bones.active is not None:
+                    ob.data.bones.active = None
             if rig.mode == 'POSE' and ctx.view_layer.objects.active is not rig:
                 ctx.view_layer.objects.active = rig
         except Exception as e:

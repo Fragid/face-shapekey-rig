@@ -2845,6 +2845,11 @@ def draw_place(col, s, rig, it):
     r = b.row(align=True)
     r.prop(it, "mex_closed", text=_tr("다물었을 때 높이"), slider=True)
     r.prop(it, "mex_anchor", text="")
+    if xi >= 0 and float(it.mex_closed) >= 99.0:
+        w9 = b.row()
+        w9.alert = True
+        w9.label(text=_tr("다물었을 때 높이가 100%면 열림/닫힘을 움직여도 "
+                          "입이 그대로입니다"), icon='ERROR')
     # ---- 입 전체 (모든 입 공통): 접어 둠 ----
     b = col.box().column(align=True)
     if place_lost(s, it) is not None:

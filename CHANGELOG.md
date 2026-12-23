@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.363
+
+- Fix: a pin stayed drawn in the selected colour after another controller was selected (it remained the armature's active bone); the active bone is cleared now.
+- Warning in the mouth tab when an extra mouth's closed height is 100% (the open slider cannot change such a mouth).
+
 ## v1.0.362
 
 - Fix: mouth shader groups built by older versions were never rebuilt, so the open slider did nothing to extra mouths in existing files. They are now upgraded once when the addon is enabled or a file is opened.

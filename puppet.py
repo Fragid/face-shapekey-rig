@@ -2610,6 +2610,12 @@ def _brow_tick():
                             if tuple(round(v, 2) for v in _sel_col(arm)) != \
                                     tuple(round(v, 2) for v in PIN_SEL):
                                 apply_shapes(arm)
+                            ab = arm.data.bones.active   # 안 고른 활성 뼈 정리
+                            if ab is not None and not any(
+                                    (pb.select if hasattr(pb, "select")
+                                     else pb.bone.select)
+                                    for pb in arm.pose.bones):
+                                arm.data.bones.active = None
                     except Exception as e:
                         print("FSKR upgrade:", e)
                     brow_link_all(c2, s)
@@ -2621,7 +2627,8 @@ def _brow_tick():
 def pose_arms_all(s):
     """이 리그의 메시 파츠 아마추어 전부 (숨긴 것 포함)."""
     return [o for o in bpy.data.objects
-            if o.type == 'ARMATURE' and o.name.startswith("FSKR_Puppet_")]
+            if o.type == 'ARMATURE' and (o.name.startswith("FSKR_Puppet_")
+                                         or o.get("fskr_uid") is not None)]
 
 
 def _sel_col(arm):
@@ -2713,6 +2720,9 @@ def pin_select(s, arm, name, extend=False):
             for o in obs:
                 for pb in o.pose.bones:
                     sel_set(pb, False)
+                if o is not arm and o is not s.rig and \
+                        o.data.bones.active is not None:
+                    o.data.bones.active = None  # (활성 뼈로 남으면 고른 색으로 보임)
         pb = arm.pose.bones.get(name)
         if pb is None:
             return
