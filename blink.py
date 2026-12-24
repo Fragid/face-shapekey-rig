@@ -525,6 +525,7 @@ def draw(lay, s, st):
         rw = fl.row(align=True)
         rw.enabled = not inh
         rw.prop(L, "blink", text=L.name + (" ↳" if inh else ""), toggle=True)
+    _apply_row(col, st)
     # 속눈썹: 눌리지 않고 내려오기만
     col.separator(factor=0.6)
     col.label(text=_tr("속눈썹: 눌리지 않고 내려오기만 · 회전하는 파츠"))
@@ -546,10 +547,11 @@ def draw(lay, s, st):
         rw.enabled = not inh
         rw.prop(L, "blink_move", text=L.name + (" ↳" if inh else ""),
                 toggle=True)
+    _apply_row(col, st)
     g = col.column(align=True)
     g.active = False
     g.scale_y = 0.8
-    g.label(text=_tr("하나 누를 때마다 다시 만드느라 잠깐 멈춥니다"))
+    g.label(text=_tr("고른 뒤 '적용'을 누르면 한 번에 다시 만듭니다"))
     # 감을 때 휘기: 위에서 고른 파츠마다 (∩ → ∪)
     mvs = [L for L in inb if L.blink_move]
     if mvs:
@@ -605,7 +607,44 @@ def draw(lay, s, st):
     g.label(text=_tr("+ 값 = 눈꼬리가 올라감 · − 값 = 눈꼬리가 내려감"))
 
 
-classes = (FSKR_OT_blink_setup, FSKR_OT_blink_lash, FSKR_OT_blink_key,
+def _apply_row(col, st):
+    """파츠를 고쳤으면: '적용' 버튼 (누를 때 한 번만 얼굴을 다시 만듦)."""
+    if not EY.parts_dirty(st):
+        return
+    w = col.row(align=True)
+    w.alert = True
+    w.scale_y = 1.2
+    w.operator("fskr.blink_apply", icon='CHECKMARK').uid = st.uid
+
+
+class FSKR_OT_blink_apply(bpy.types.Operator):
+    bl_idname = "fskr.blink_apply"
+    bl_label = "고른 파츠 적용"
+    bl_description = ("위에서 고르거나 해제한 파츠를 얼굴에 반영합니다. 얼굴 "
+                      "머티리얼을 한 번 다시 만들어서 잠깐 멈추고 하얗게 보일 수 "
+                      "있습니다 (여러 개를 고른 뒤 한 번만 누르면 됩니다)")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN'})
+
+    def execute(self, context):
+        s = context.scene.fskr
+        st = next((e for e in s.eyes if e.uid == self.uid), None)
+        if st is None:
+            return {'CANCELLED'}
+        if st.built:
+            EY.eye_build(s, st)
+            try:
+                EY.bend_sync(st)
+            except Exception:
+                pass
+        elif "parts_dirty" in st.keys():
+            del st["parts_dirty"]
+        _redraw_ui(context)
+        return {'FINISHED'}
+
+
+classes = (FSKR_OT_blink_apply, FSKR_OT_blink_setup, FSKR_OT_blink_lash, FSKR_OT_blink_key,
            FSKR_OT_lash_pivot)
 
 _T = (

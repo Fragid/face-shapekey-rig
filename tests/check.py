@@ -602,6 +602,37 @@ def run():
               and ar9["lo"][0] < 0.5 <= ar9["hi"][0] + 0.5,
               "%s %s %s" % (vb, vt, ty9))
 
+    # ---- 파츠를 고를 때: 바로 다시 만들지 않고 '적용'에서 한 번만 ----
+    for st9 in s.eyes:
+        if not getattr(st9, "blink_on", False) or not st9.built:
+            continue
+        Ls = [L for L in st9.layers if L.kind != 'MOUTH'][:2]
+        if len(Ls) < 2:
+            continue
+        cnt = [0]
+        eb0 = EY.eye_build
+
+        def eb9(*a9, **k9):
+            cnt[0] += 1
+            return eb0(*a9, **k9)
+        EY.eye_build = eb9
+        try:
+            keep = [L.blink for L in Ls]
+            for L in Ls:
+                L.blink = not L.blink
+            n1 = cnt[0]
+            d1 = EY.parts_dirty(st9)
+            for L, k9 in zip(Ls, keep):
+                L.blink = k9
+            bpy.ops.fskr.blink_apply(uid=st9.uid)
+            n2 = cnt[0]
+        finally:
+            EY.eye_build = eb0
+        check("blink parts: picking waits for Apply, one rebuild (%s)"
+              % st9.uid,
+              n1 == 0 and d1 and n2 == 1 and not EY.parts_dirty(st9),
+              "%s %s %s" % (n1, d1, n2))
+
     # ---- 감정표현 Plane 이 숨겨져 있으면: 경고가 뜨고, 칸을 켜면 다시 보임 ----
     from face_shapekey_rig import emote as EM
     est9 = EM.host(s)

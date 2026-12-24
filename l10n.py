@@ -3,6 +3,18 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('고른 파츠 적용',
+     'Apply picked parts',
+     '選んだパーツを適用',
+     '应用所选部件'),
+    ("고른 뒤 '적용'을 누르면 한 번에 다시 만듭니다",
+     "Pick the parts, then press Apply: it rebuilds once",
+     '選んでから「適用」を押すと、一度でまとめて作り直します',
+     '选好后按「应用」，只重建一次'),
+    ('위에서 고르거나 해제한 파츠를 얼굴에 반영합니다. 얼굴 머티리얼을 한 번 다시 만들어서 잠깐 멈추고 하얗게 보일 수 있습니다 (여러 개를 고른 뒤 한 번만 누르면 됩니다)',
+     'Applies the parts picked or unpicked above to the face. The face material is rebuilt once, so it pauses briefly and may look white for a moment (pick several, then press once)',
+     '上で選んだり外したりしたパーツを顔に反映します。顔のマテリアルを一度作り直すため、少し止まって白く見えることがあります (複数選んでから一度だけ押せば済みます)',
+     '把上面选中或取消的部件应用到脸上。会重建一次脸部材质，所以会短暂停顿并可能发白 (选好多个后只需按一次)'),
     ('감정표현 Plane 다시 보이기',
      'Show the emote plane again',
      '感情表現 Plane を再表示',

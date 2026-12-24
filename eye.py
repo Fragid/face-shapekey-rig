@@ -299,6 +299,22 @@ def _rebuild_cb(self, context):
     _redraw_ui(context)
 
 
+def _part_cb(self, context):
+    """깜빡임에 넣을 파츠 · 내려오기만 하는 파츠를 고름: 바로 다시 만들지 않고
+    '적용'을 기다린다. (누를 때마다 머티리얼을 다시 만들면 그때마다 블렌더가
+    다시 컴파일하면서 얼굴이 하얗게 나온다 → 여러 개 고르고 한 번에.)"""
+    if _MUTE_REBUILD["on"]:
+        return
+    st = _owner(self) if isinstance(self, FSKR_EyeLayer) else self
+    if st is not None and st.built:
+        st["parts_dirty"] = 1
+    _redraw_ui(context)
+
+
+def parts_dirty(st):
+    return bool(st.get("parts_dirty", 0))
+
+
 # ----- 썸네일 (스프라이트 시트 코드 재사용) -----
 
 class _Duck:
@@ -2571,12 +2587,12 @@ class FSKR_EyeLayer(bpy.types.PropertyGroup):
         description="다른 레이어와 같은 칸 번호를 씁니다 (예: 속눈썹이 흰자의 "
                     "깜빡임 단계를 따라감). 두 시트의 칸 배치가 같아야 합니다")
     blink: bpy.props.BoolProperty(
-        name="깜빡임에 포함", default=False, update=_rebuild_cb,
+        name="깜빡임에 포함", default=False, update=_part_cb,
         description="눈 깜빡임 슬라이더를 올리면 이 파츠가 기준선 쪽으로 세로로 "
                     "눌려 감깁니다 (자식 파츠는 같이 감김)")
     blink_move: bpy.props.BoolProperty(
         name="눌리지 않고 내려오기만 (속눈썹)", default=False,
-        update=_rebuild_cb,
+        update=_part_cb,
         description="눈을 감을 때 이 파츠는 세로로 눌리지 않고, 모양 그대로 기준선 "
                     "쪽으로 움직이기만 합니다 (속눈썹). 자식 파츠도 같이 움직입니다")
     blink_bend: bpy.props.FloatProperty(
@@ -4677,6 +4693,11 @@ def eye_build(s, st):
     """눈 머티리얼을 현재 레이어 설정대로 다시 만든다. 오류 문자열 반환."""
     err = _eye_build(s, st)
     defold_all()
+    try:
+        if "parts_dirty" in st.keys():      # 고른 파츠가 반영됨
+            del st["parts_dirty"]
+    except Exception:
+        pass
     return err
 
 

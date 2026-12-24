@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.392
+
+- Blink part lists ("parts affected by blink / rotation", "move down without
+  squashing"): picking a part no longer rebuilds the face material at once.
+  An "Apply picked parts" button appears and rebuilds once, so the face goes
+  white (shader recompile) once per batch instead of on every click.
+- tests/check.py: check for the Apply flow.
+
 ## v1.0.391
 
 - Blink bend / tail tuck / tail range: the values are stored on the objects
