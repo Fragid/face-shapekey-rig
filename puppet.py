@@ -2614,6 +2614,11 @@ def _brow_tick():
                         EY.helpers_tidy(s)          # 도우미 오브젝트를 한곳에
                     except Exception as e:
                         print("FSKR flatten upgrade:", e)
+                    try:        # 감정표현 Plane: 눌러도 선택되지 않게
+                        from . import emote as EM9
+                        EM9.plane_lock(s)
+                    except Exception as e:
+                        print("FSKR emote plane lock:", e)
                     try:        # 깜빡임 숫자 (기본값이 바뀌면 캔버스 값도 맞춤)
                         from . import eye as EY9
                         EY9.blink_upgrade(s)

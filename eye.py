@@ -8055,10 +8055,11 @@ class FSKR_OT_fx_canvas(bpy.types.Operator):
             print("FSKR fx tags:", e)
         eye_build(s, st)
         fx_billboard_apply(st, context)
+        # Plane 은 뷰포트에서 눌러도 선택되지 않게 (머리카락을 누르다 같이 눌려
+        # 숨겨지거나 옮겨지는 일이 없도록). 옆자리 편집(연필) 때만 풀린다
         for o in context.selected_objects:
             o.select_set(False)
-        ob.select_set(True)
-        context.view_layer.objects.active = ob
+        ob.hide_select = True
         self.report({'INFO'}, _tr("감정표현 Plane을 만들었습니다: ") + ob.name)
         return {'FINISHED'}
 

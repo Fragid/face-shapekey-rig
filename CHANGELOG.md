@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.390
+
+- The emote plane is no longer selectable in the viewport (it got picked
+  together with hair and hidden by accident). Existing planes are locked on
+  load; selection is released only while editing its side pose.
+- tests/check.py: check for the lock.
+
 ## v1.0.389
 
 - Emotes: when the emote plane object is hidden in the viewport, turning an

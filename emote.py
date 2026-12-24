@@ -461,6 +461,23 @@ def plane_show(est):
         return False
 
 
+def plane_lock(s):
+    """감정표현 Plane 을 뷰포트에서 선택되지 않게 잠금 (옆자리 편집 중인 것은 빼고).
+    예전 버전으로 만든 Plane 용. 잠근 개수."""
+    n = 0
+    for est in fx_stacks(s):
+        try:
+            ob = EY._canvas_ob(est)
+            if ob is None or ob.hide_select or int(est.get("esp_edit", 0)):
+                continue
+            ob.select_set(False)
+            ob.hide_select = True
+            n += 1
+        except Exception as e:
+            print("FSKR emote plane lock:", e)
+    return n
+
+
 def toggle(rig, est, cell, key=False, dup=False):
     """칸을 누름: 켜져 있으면 끄고, 꺼져 있으면 빈 슬롯에 넣어 켠다.
     dup(Shift+클릭) = 이미 켜진 칸을 빈 슬롯에 하나 더 넣는다 (크기는 같게,

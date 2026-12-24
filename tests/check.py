@@ -619,6 +619,20 @@ def run():
               h1 and r9 == "on" and not h2 and not ob9.hide_get(),
               "%s %s %s" % (h1, r9, h2))
 
+    # ---- 감정표현 Plane 은 눌러도 선택되지 않음 (옆자리 편집 때만 풀림) ----
+    if ob9 is not None:
+        ob9.hide_select = False
+        n9 = EM.plane_lock(s)
+        lk9 = ob9.hide_select
+        est9["esp_edit"] = 1
+        ob9.hide_select = False
+        n8 = EM.plane_lock(s)                      # 편집 중에는 그대로 둠
+        est9["esp_edit"] = 0
+        EM.plane_lock(s)
+        check("emote plane: not selectable except while editing its side pose",
+              n9 == 1 and lk9 and n8 == 0 and ob9.hide_select,
+              "%s %s %s" % (n9, lk9, n8))
+
     # ---- 번역: 영어 · 일본어 · 중국어 표가 빠짐없이 차 있는가 ----
     import re
     import pkgutil
