@@ -3,6 +3,22 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('감을 때 휘기',
+     'Bend when closing',
+     '閉じるときに曲げる',
+     '闭眼时弯曲'),
+    ('눈을 감을수록 이 파츠가 반대쪽으로 휩니다 (∩ 모양 속눈썹이 펴졌다가 ∪ 모양으로). 선 두께는 그대로입니다. 0 = 휘지 않음, 값은 파츠 높이 대비 %: 다 감은 모양을 보면서 맞추세요',
+     'The more the eye closes, the more this part bends the other way (an ∩-shaped eyelash flattens, then becomes ∪). Line thickness is kept. 0 = no bend; the value is % of the part height: adjust while looking at the fully closed shape',
+     '目を閉じるほど、このパーツが反対側に曲がります (∩ 形のまつ毛が平らになってから ∪ 形に)。線の太さはそのままです。0 = 曲げない、値はパーツの高さに対する %: 完全に閉じた形を見ながら合わせてください',
+     '眼睛越闭合，这个部件越向反方向弯曲 (∩ 形睫毛先变平再变成 ∪ 形)。线条粗细不变。0 = 不弯曲，数值为部件高度的 %: 请看着完全闭合时的形状来调整'),
+    ('눈을 다 감은 채로 값을 올리면서 모양을 맞추세요',
+     'Close the eyes fully, then raise the value to shape it',
+     '目を完全に閉じた状態で値を上げて形を合わせてください',
+     '请在完全闭眼的状态下调高数值来调整形状'),
+    ('∩ 모양이 펴졌다가 ∪ 모양으로 휩니다 (선 두께는 그대로)',
+     'An ∩ shape flattens, then bends into ∪ (line thickness is kept)',
+     '∩ 形が平らになってから ∪ 形に曲がります (線の太さはそのまま)',
+     '∩ 形先变平，再弯成 ∪ 形 (线条粗细不变)'),
     ('입꼬리',
      'Corners',
      '口角',

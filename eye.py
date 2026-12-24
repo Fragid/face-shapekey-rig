@@ -2393,6 +2393,34 @@ def _sylk_set(self, v):
         pass
 
 
+BLK_BEND = "BLK_bend_"       # + 파츠 lid: 감을 때 휘는 양 (파츠 높이의 배수)
+
+
+def _bend_cb(self, context):
+    """감을 때 휘기: 값 노드만 바꾼다 (다시 만들지 않음). 노드가 아직 없으면 한 번
+    다시 만듦."""
+    try:
+        v = float(self.blink_bend) / 100.0
+        found = False
+        for sc in bpy.data.scenes:
+            s = getattr(sc, "fskr", None)
+            if s is None:
+                continue
+            for st in s.eyes:
+                if not any(L.as_pointer() == self.as_pointer()
+                           for L in st.layers):
+                    continue
+                for m in blink_mats(st):
+                    nd = m.node_tree.nodes.get(BLK_BEND + self.lid)
+                    if nd is not None:
+                        nd.outputs[0].default_value = v
+                        found = True
+        if not found and v > 0.0:
+            _rebuild_cb(self, context)
+    except Exception as e:
+        print("FSKR blink bend:", e)
+
+
 class FSKR_EyeLayer(bpy.types.PropertyGroup):
     lid: bpy.props.StringProperty(default="")
     name: bpy.props.StringProperty(name="이름", default="파츠",
@@ -2485,6 +2513,12 @@ class FSKR_EyeLayer(bpy.types.PropertyGroup):
         update=_rebuild_cb,
         description="눈을 감을 때 이 파츠는 세로로 눌리지 않고, 모양 그대로 기준선 "
                     "쪽으로 움직이기만 합니다 (속눈썹). 자식 파츠도 같이 움직입니다")
+    blink_bend: bpy.props.FloatProperty(
+        name="감을 때 휘기", default=0.0, min=0.0, max=400.0,
+        subtype='PERCENTAGE', precision=0, update=_bend_cb,
+        description="눈을 감을수록 이 파츠가 반대쪽으로 휩니다 (∩ 모양 속눈썹이 "
+                    "펴졌다가 ∪ 모양으로). 선 두께는 그대로입니다. 0 = 휘지 않음, "
+                    "값은 파츠 높이 대비 %: 다 감은 모양을 보면서 맞추세요")
     brow: bpy.props.BoolProperty(
         name="눈썹", default=False, update=_rebuild_cb,
         description="눈썹 컨트롤러(왼쪽 · 오른쪽 따로 이동 · 회전)로 움직이는 "
@@ -4653,6 +4687,52 @@ def blink_anchor_v(s, lst, A):
         return float(lst.blink_base)
 
 
+def blink_arch(s, lst, A):
+    """파츠 그림이 캔버스에서 차지하는 자리, 눈마다:
+    {'lo': (가운데 U, 반폭, 높이), 'hi': (...)}  — lo = 캔버스 U ≤ 0.5 쪽 눈.
+    한쪽에만 있으면 양쪽에 같은 값."""
+    out = {}
+    try:
+        import numpy as np
+        img = _layer_image(s, A)
+        cols, rows = _layer_grid(s, A)
+        idx = max(0, min(cols * rows - 1, int(_cell_now(s, lst, A))))
+        w, h = img.size
+        r, c = idx // cols, idx % cols
+        a = np.empty(w * h * 4, dtype=np.float32)
+        img.pixels.foreach_get(a)
+        a = a.reshape(h, w, 4)[:, :, 3]
+        cw, ch = w / cols, h / rows
+        x0, x1 = int(round(c * cw)), int(round((c + 1) * cw))
+        y0, y1 = int(round(h - (r + 1) * ch)), int(round(h - r * ch))
+        ys, xs = np.nonzero(a[y0:y1, x0:x1] > 0.05)
+        del a
+        if len(xs):
+            st9 = max(1, len(xs) // 20000)
+            qx = (xs[::st9] + 0.5) / max(1, x1 - x0)
+            qy = (ys[::st9] + 0.5) / max(1, y1 - y0)
+            wa, wb, wc, wd, tx, ty = layer_world_aff(s, lst, A)
+            u = wa * qx + wb * qy + tx
+            v = wc * qx + wd * qy + ty
+            for sd, mk in (("lo", u <= 0.5), ("hi", u > 0.5)):
+                if int(mk.sum()) < 8:
+                    continue
+                uu, vv = u[mk], v[mk]
+                out[sd] = (float((uu.min() + uu.max()) / 2.0),
+                           max(1e-4, float((uu.max() - uu.min()) / 2.0)),
+                           float(vv.max() - vv.min()))
+    except Exception as e:
+        print("FSKR blink arch:", e)
+    # 그림이 한쪽 눈에만 있으면 반대쪽 눈은 얼굴 가운데(U = 0.5)를 기준으로
+    # 거울처럼 그려진 것: 가운데 자리도 뒤집어서 씀
+    for sd, ot in (("lo", "hi"), ("hi", "lo")):
+        if sd not in out and ot in out:
+            uc, hw, hh = out[ot]
+            out[sd] = (1.0 - uc, hw, hh)
+    one = (0.5, 0.5, 0.0)
+    return {"lo": out.get("lo", one), "hi": out.get("hi", one)}
+
+
 def blink_mats(st):
     out = []
     for sfx in ("", _OVER_SUFFIX, _PLATE_SUFFIX):
@@ -5228,7 +5308,19 @@ def _eye_mat(s, st, over=False, plate=False):
                           x9 + 350, y9 - 120), cb9.inputs[1])
                 return cb9.outputs[0]
 
-        def blk_mv(uv, x9, y9, vc):
+        bend_nd = {}
+
+        def blk_bend_val(mv):
+            """감을 때 휘는 양 (파츠마다 값 노드 하나: 슬라이더가 바로 바꿈)."""
+            nd = bend_nd.get(mv.lid)
+            if nd is None:
+                nd = node('ShaderNodeValue', -2500, -1100 - 40 * len(bend_nd))
+                nd.name = nd.label = BLK_BEND + mv.lid
+                nd.outputs[0].default_value = float(mv.blink_bend) / 100.0
+                bend_nd[mv.lid] = nd
+            return nd.outputs[0]
+
+        def blk_mv(uv, x9, y9, vc, mv=None):
             """눌리지 않고 움직이기만 (속눈썹): 그림 가운데(vc)가 눌린 눈의 같은
             높이를 따라가도록 통째로 옮김.  v' = v + (vc - base)·(1 - k)"""
             sp9 = node('ShaderNodeSeparateXYZ', x9, y9)
@@ -5242,6 +5334,33 @@ def _eye_mat(s, st, over=False, plate=False):
                       math('SUBTRACT', 1.0, kk, x9 + 90, y9 + 20),
                       x9 + 120, y9 + 20)
             vy = math('ADD', sp9.outputs[1], dv, x9 + 150, y9 + 40)
+            if mv is not None:
+                # 감을수록 반대쪽으로 휨: 가운데는 내려가고 양 끝은 올라감
+                #   그림이 옮겨지는 양 D = 휘기·높이·감김·(t² − ½),  t = (u − 가운데)/반폭
+                ar = blink_arch(s, lst, mv)
+                (uc0, hw0, hh0), (uc1, hw1, hh1) = ar["lo"], ar["hi"]
+                def pick(v0, v1, yy):       # 눈마다 다른 숫자
+                    return math('ADD', math('MULTIPLY', sel, v1 - v0,
+                                            x9 + 30, yy), v0, x9 + 60, yy)
+                ucs = pick(uc0, uc1, y9 - 60)
+                ihw = pick(1.0 / hw0, 1.0 / hw1, y9 - 100)
+                hhs = pick(hh0, hh1, y9 - 140)
+                tt = math('MULTIPLY', math('SUBTRACT', sp9.outputs[0], ucs,
+                                           x9 + 90, y9 - 60), ihw,
+                          x9 + 120, y9 - 60)
+                cl9 = math('SUBTRACT', 1.0, kk, x9 + 90, y9 - 180)
+                cl9.node.use_clamp = True
+                dd = math('MULTIPLY',
+                          math('MULTIPLY', blk_bend_val(mv), hhs,
+                               x9 + 120, y9 - 140),
+                          math('MULTIPLY', cl9,
+                               math('SUBTRACT',
+                                    math('MULTIPLY', tt, tt,
+                                         x9 + 150, y9 - 60), 0.5,
+                                    x9 + 180, y9 - 60),
+                               x9 + 210, y9 - 100),
+                          x9 + 240, y9 - 100)
+                vy = math('SUBTRACT', vy, dd, x9 + 270, y9 + 40)
             cb9 = node('ShaderNodeCombineXYZ', x9 + 180, y9)
             link(sp9.outputs[0], cb9.inputs[0])
             link(vy, cb9.inputs[1])
@@ -5691,7 +5810,7 @@ def _eye_mat(s, st, over=False, plate=False):
             mv9 = blink_move_src(lst, L)
             if mv9 is not None:     # 속눈썹: 눌리지 않고 움직이기만
                 luv = blk_mv(luv, -2150, y + 220,
-                             blink_anchor_v(s, lst, mv9))
+                             blink_anchor_v(s, lst, mv9), mv9)
                 if blk_rot is not None:
                     luv = blk_rot(luv, -1960, y + 220)
             else:

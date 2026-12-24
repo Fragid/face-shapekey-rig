@@ -570,6 +570,28 @@ def run():
               and (l0 is None or abs(l0 + 0.2) < 1e-9)
               and EY.blink_upgrade(s) == 0, "%s %s" % (v0, l0))
 
+    # ---- 감을 때 휘기: 값 노드가 생기고, 슬라이더는 다시 만들지 않고 바로 ----
+    for st9 in s.eyes:
+        mv9 = [L for L in st9.layers if L.blink_move]
+        if not getattr(st9, "blink_on", False) or not mv9:
+            continue
+        L9 = mv9[0]
+        ar9 = EY.blink_arch(s, st9, L9)
+        L9.blink_bend = 120.0                      # (노드가 없으면 한 번 만듦)
+        nds = [m.node_tree.nodes.get(EY.BLK_BEND + L9.lid)
+               for m in EY.blink_mats(st9)]
+        ids0 = [m.node_tree.nodes[0].as_pointer() for m in EY.blink_mats(st9)]
+        L9.blink_bend = 60.0
+        ids1 = [m.node_tree.nodes[0].as_pointer() for m in EY.blink_mats(st9)]
+        v9 = [n.outputs[0].default_value for n in nds if n is not None]
+        L9.blink_bend = 0.0
+        check("blink bend: live value node per part (%s)" % st9.uid,
+              bool(nds) and all(n is not None for n in nds)
+              and all(abs(x - 0.6) < 1e-6 for x in v9) and ids0 == ids1
+              and ar9["lo"][1] > 0 and ar9["hi"][1] > 0
+              and ar9["lo"][0] < 0.5 <= ar9["hi"][0] + 0.5,
+              "%s %s" % (v9, ar9))
+
     # ---- 번역: 영어 · 일본어 · 중국어 표가 빠짐없이 차 있는가 ----
     import re
     import pkgutil

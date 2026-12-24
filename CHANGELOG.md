@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.387
+
+- Blink: per-part "Bend when closing" for the non-squashing parts
+  (eyelashes). The part bends the other way as the eye closes (an arch
+  flattens, then becomes a U) with a parabolic warp, so line thickness is
+  kept. Live value node per part (`BLK_bend_<lid>`); each eye bends around its
+  own centre, including the mirrored eye.
+- tests/check.py: check for the bend nodes.
+
 ## v1.0.386
 
 - Rest mouth also applies while talking with A·I·U·E·O: with no extra mouth

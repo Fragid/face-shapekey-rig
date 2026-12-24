@@ -550,6 +550,18 @@ def draw(lay, s, st):
     g.active = False
     g.scale_y = 0.8
     g.label(text=_tr("하나 누를 때마다 다시 만드느라 잠깐 멈춥니다"))
+    # 감을 때 휘기: 위에서 고른 파츠마다 (∩ → ∪)
+    mvs = [L for L in inb if L.blink_move]
+    if mvs:
+        col.separator(factor=0.6)
+        col.label(text=_tr("감을 때 휘기"), icon='MOD_CURVE')
+        for L in mvs:
+            col.prop(L, "blink_bend", text=L.name, slider=True)
+        g = col.column(align=True)
+        g.active = False
+        g.scale_y = 0.85
+        g.label(text=_tr("눈을 다 감은 채로 값을 올리면서 모양을 맞추세요"))
+        g.label(text=_tr("∩ 모양이 펴졌다가 ∪ 모양으로 휩니다 (선 두께는 그대로)"))
     # 속눈썹 회전: 왼쪽 · 오른쪽 눈 따로, 찍은 피벗을 중심으로
     col.separator(factor=0.6)
     col.label(text=_tr("속눈썹 회전"), icon='DRIVER_ROTATIONAL_DIFFERENCE')
