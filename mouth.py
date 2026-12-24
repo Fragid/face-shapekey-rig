@@ -1260,6 +1260,8 @@ def _group_build(s, it):
     if ng.animation_data is not None:
         for fc in list(ng.animation_data.drivers):
             ng.animation_data.drivers.remove(fc)
+    from . import warm as _WN
+    _WN.note()        # 노드를 새로 짬 → 그려지기 전에 셰이더 준비
     ng.nodes.clear()
     have = {i.name for i in ng.interface.items_tree
             if getattr(i, "in_out", None) == 'OUTPUT'}

@@ -434,6 +434,8 @@ def _cover_mat():
         try:
             m.use_nodes = True
             nt = m.node_tree
+            from . import warm as _WN
+            _WN.note()        # 노드를 새로 짬 → 그려지기 전에 셰이더 준비
             nt.nodes.clear()
             em = nt.nodes.new("ShaderNodeEmission")
             em.inputs["Color"].default_value = (0.13, 0.13, 0.13, 1.0)

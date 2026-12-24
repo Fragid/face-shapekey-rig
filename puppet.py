@@ -250,6 +250,8 @@ def _gn_rest():
         return ng
     if ng is None:
         ng = bpy.data.node_groups.new(GN_REST, 'GeometryNodeTree')
+    from . import warm as _WN
+    _WN.note()        # 노드를 새로 짬 → 그려지기 전에 셰이더 준비
     ng.nodes.clear()
     ng.interface.clear()
     ng.interface.new_socket("Geometry", in_out='INPUT',
@@ -280,6 +282,8 @@ def _gn_stick():
         return ng
     if ng is None:
         ng = bpy.data.node_groups.new(GN_STICK, 'GeometryNodeTree')
+    from . import warm as _WN
+    _WN.note()        # 노드를 새로 짬 → 그려지기 전에 셰이더 준비
     ng.nodes.clear()
     ng.interface.clear()
     I = ng.interface
@@ -559,6 +563,8 @@ def _gn_stick2():
         return gn_extend(gn_upgrade(ng))
     if ng is None:
         ng = bpy.data.node_groups.new(GN_STICK2, 'GeometryNodeTree')
+    from . import warm as _WN
+    _WN.note()        # 노드를 새로 짬 → 그려지기 전에 셰이더 준비
     ng.nodes.clear()
     ng.interface.clear()
     I = ng.interface
@@ -640,6 +646,8 @@ def _gn_mirror():
         return ng
     if ng is None:
         ng = bpy.data.node_groups.new(GN_MIRROR, 'GeometryNodeTree')
+    from . import warm as _WN
+    _WN.note()        # 노드를 새로 짬 → 그려지기 전에 셰이더 준비
     ng.nodes.clear()
     ng.interface.clear()
     I = ng.interface
@@ -813,6 +821,8 @@ def _part_mat(s, st, L, aff):
     if nt.animation_data is not None:
         for fc in list(nt.animation_data.drivers):
             nt.animation_data.drivers.remove(fc)
+    from . import warm as _WN
+    _WN.note()        # 노드를 새로 짬 → 그려지기 전에 셰이더 준비
     nt.nodes.clear()
     for attr, val in (("surface_render_method", 'DITHERED'),
                       ("blend_method", 'HASHED'),

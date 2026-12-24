@@ -19,6 +19,7 @@ from bpy.app.handlers import persistent
 from mathutils import Matrix
 
 PREFIXES = ("FSKR_", "FPLBL_", "Sprite ")
+PEND_KEEP = 3.0     # 알림이 이보다 오래되면 버림(초)
 KEEP = 4.0          # 마지막으로 쓴 뒤 오프스크린을 들고 있는 시간(초)
 
 _ST = {"ofs": None, "busy": False, "last": 0.0, "n": 0, "sec": 0.0,
@@ -149,21 +150,38 @@ def flush():
     """묶어 둔 것을 지금 준비 (고친 노드가 평가본에 반영된 뒤)."""
     if _ST["hold"] or _ST["busy"]:
         return
+    if _ST["pend"]:
+        _ST["pend_t"] = time.time()         # (만드는 데 오래 걸렸어도 버리지 않게)
     try:
         bpy.context.view_layer.update()     # 여기서 핸들러가 돌면 pend 가 풀림
     except Exception:
         pass
     if _ST["pend"]:
         _ST["pend"] = False
-        if enabled():
+        if enabled() and not _playing():
             run()
 
 
 def note():
-    """우리 머티리얼을 고쳤다고 알림 (묶는 중이면 release 때, 아니면 다음
-    갱신 때 핸들러가 처리)."""
-    if _ST["hold"]:
-        _ST["pend"] = True
+    """우리 머티리얼의 노드를 새로 짰다고 알림. 묶는 중이면 release 때, 아니면
+    다음 갱신 때 핸들러가 한 번 처리한다.
+
+    (머티리얼이 '갱신됐다'는 것만으로는 움직이지 않는다: 재생 · 스크러빙 때도
+    드라이버 값이 바뀌어 프레임마다 갱신으로 잡히기 때문 — 그때마다 뷰포트를
+    한 번 더 그리면 느려진다.)"""
+    _ST["pend"] = True
+    _ST["pend_t"] = time.time()
+
+
+def _playing():
+    try:
+        for wm in bpy.data.window_managers:
+            for w in wm.windows:
+                if w.screen is not None and w.screen.is_animation_playing:
+                    return True
+    except Exception:
+        pass
+    return False
 
 
 def _job(name):
@@ -175,9 +193,14 @@ def _job(name):
 
 @persistent
 def _on_depsgraph(scene, depsgraph=None):
-    if _ST["busy"] or depsgraph is None:
-        return
+    if not _ST["pend"] or _ST["busy"] or depsgraph is None:
+        return                  # 우리가 노드를 새로 짠 게 아니면 아무것도 안 함
     try:
+        if _ST["hold"]:
+            return
+        if time.time() - _ST.get("pend_t", 0.0) > PEND_KEEP or _playing():
+            _ST["pend"] = False     # 오래된 알림 · 재생 중: 버림
+            return
         if not depsgraph.id_type_updated('MATERIAL'):
             return
         if threading.current_thread() is not threading.main_thread():
@@ -193,9 +216,6 @@ def _on_depsgraph(scene, depsgraph=None):
                 hit = True
                 break
         if not hit:
-            return
-        if _ST["hold"]:
-            _ST["pend"] = True
             return
         _ST["pend"] = False
         run(scene)

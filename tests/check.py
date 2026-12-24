@@ -666,12 +666,28 @@ def run():
             bpy.context.view_layer.update()
             n3 = WM._ST["n"]
             sc9.frame_set(sc9.frame_current - 1)
+            # 우리가 새로 짠 게 아닌 갱신(드라이버 · 키로 노드 값이 바뀜 = 재생 ·
+            # 스크러빙 때 프레임마다)에는 움직이면 안 된다 (그때마다 뷰포트를 한 번
+            # 더 그리면 느려짐)
+            m9 = EY.blink_mats(st9)[0] if EY.blink_mats(st9) else None
+            n4 = n5 = WM._ST["n"]
+            if m9 is not None:
+                for nd9 in m9.node_tree.nodes:
+                    if nd9.bl_idname == "ShaderNodeValue":
+                        nd9.outputs[0].default_value += 0.0001
+                        bpy.context.view_layer.update()
+                        nd9.outputs[0].default_value -= 0.0001
+                        bpy.context.view_layer.update()
+                        break
+                n5 = WM._ST["n"]
             check("shader warm: ready before redraw after rebuild (%s)"
                   % st9.uid,
                   n1 > n0 and dt9 < 2.0 and not WM._ST["err"] and n3 == n2
-                  and WM._ST["hold"] == 0,
-                  "runs %d, after %.2fs, frame-change runs %d, err %r"
-                  % (n1 - n0, dt9, n3 - n2, WM._ST["err"]))
+                  and n5 == n4 and WM._ST["hold"] == 0
+                  and not WM._ST["pend"],
+                  "runs %d, after %.2fs, frame-change runs %d, "
+                  "value-change runs %d, err %r"
+                  % (n1 - n0, dt9, n3 - n2, n5 - n4, WM._ST["err"]))
             break
 
     # ---- 패널의 안내 글: 패널 평면에 누워 있어야 (화면을 따라 돌면 안 됨) ----

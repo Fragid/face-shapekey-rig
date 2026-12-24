@@ -3790,6 +3790,8 @@ def _over_group(st):
         return ng
     if ng is None:
         ng = bpy.data.node_groups.new(name, 'GeometryNodeTree')
+    from . import warm as _WN
+    _WN.note()        # 노드를 새로 짬 → 그려지기 전에 셰이더 준비
     ng.nodes.clear()
     ng.interface.clear()
     ng.interface.new_socket("Geometry", in_out='INPUT',
@@ -5146,6 +5148,8 @@ def _eye_mat(s, st, over=False, plate=False):
     if nt.animation_data is not None:
         for fc in list(nt.animation_data.drivers):
             nt.animation_data.drivers.remove(fc)
+    from . import warm as _WN
+    _WN.note()        # 노드를 새로 짬 → 그려지기 전에 셰이더 준비
     nt.nodes.clear()
     for attr, val in (("surface_render_method", 'BLENDED'),
                       ("blend_method", 'BLEND'),
@@ -8192,6 +8196,8 @@ def _flat_group(cam, center):
         if ng.animation_data is not None:
             for fc in list(ng.animation_data.drivers):
                 ng.animation_data.drivers.remove(fc)
+        from . import warm as _WN
+        _WN.note()        # 노드를 새로 짬 → 그려지기 전에 셰이더 준비
         ng.nodes.clear()
         it = ng.interface
         if not any(getattr(x, "in_out", None) == 'INPUT'
@@ -9183,6 +9189,8 @@ def hsh_shared(create=True):
         n = ng.nodes.get("Ofs")
         if n is not None:
             keep["Ofs"] = n.object
+    from . import warm as _WN
+    _WN.note()        # 노드를 새로 짬 → 그려지기 전에 셰이더 준비
     ng.nodes.clear()
     # 출력 소켓은 있으면 그대로 둠: 지우면 이 그룹을 쓰는 머티리얼의 연결이 끊김
     have = {it.name for it in ng.interface.items_tree
@@ -9530,6 +9538,8 @@ def hsh_material():
                 keep[nm] = tuple(v) if nm == "Color" else v
     mat.use_nodes = True
     nt = mat.node_tree
+    from . import warm as _WN
+    _WN.note()        # 노드를 새로 짬 → 그려지기 전에 셰이더 준비
     nt.nodes.clear()
     # 곱하기(뒤에 있는 것을 어둡게): 투명 BSDF 의 색 = 뒤 색에 곱해짐.
     # 겹침 끄기 = 이 오브젝트의 맨 앞 한 겹만 그림 → 머리카락 가닥이 겹쳐도
@@ -9751,6 +9761,8 @@ def _hsh_group():
         if n is not None:
             keep["Subdiv"] = n.integer
     ng["fskr_v"] = HSH_VER
+    from . import warm as _WN
+    _WN.note()        # 노드를 새로 짬 → 그려지기 전에 셰이더 준비
     ng.nodes.clear()
     ng.interface.clear()
     ng.interface.new_socket("Geometry", in_out='INPUT',

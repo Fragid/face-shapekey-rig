@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.396
+
+- warm.py: only wait for the shader when the addon itself rebuilt a node tree
+  (`warm.note()` before every `nodes.clear()`), not on every material update.
+  Keyed / driven node values update the material every frame, so 1.0.393-395
+  could redraw the viewport offscreen on each frame during playback and
+  scrubbing. Nothing runs while playing.
+- tests/check.py: no warm run on value-only or frame-change updates.
+
 ## v1.0.395
 
 - Panel notes: no drop shadow (same look as the panel's text labels) and
