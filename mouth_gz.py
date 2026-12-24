@@ -3165,14 +3165,91 @@ def lock_notes(s, rig):
                 gap = abs((rows[1][0] - a).dot(g["up"])) * 0.62
             res.append((why, a - g["up"] * gap, b - g["up"] * gap,
                         g["col"]))
+            _NOTE_UP[why] = g["up"]
         return res
     except Exception as e:
         print("FSKR lock notes:", e)
         return []
 
 
+def _text3d(fid, text, org, right, up, size, col, reg, rv, ax=0.0):
+    """패널 평면에 누운 글 (틀 · 이름표와 같이 기울어짐). org = 글의 세로 가운데,
+    가로는 ax (0 왼쪽 끝 · 0.5 가운데). size = 글꼴 크기 (월드). 너무 작게
+    보이면 생략."""
+    import blf
+    import gpu
+    from bpy_extras import view3d_utils as V
+    from mathutils import Matrix
+    p0 = V.location_3d_to_region_2d(reg, rv, org)
+    p1 = V.location_3d_to_region_2d(reg, rv, org + up * size)
+    p2 = V.location_3d_to_region_2d(reg, rv, org + right * size)
+    if p0 is None or p1 is None or p2 is None:
+        return False
+    px = max((p1 - p0).length, (p2 - p0).length)
+    if px < 6.0:
+        return False                    # 멀리서는 생략 (글자가 뭉개짐)
+    fs = max(10.0, min(160.0, px))      # 화면에 보이는 크기로 글자를 구움
+    blf.size(fid, fs)
+    w9 = blf.dimensions(fid, text)[0]
+    h9 = blf.dimensions(fid, _note_ref())[1]    # (글마다 높이가 달라 흔들리지 않게)
+    k = size / fs
+    n = right.cross(up)
+    M = Matrix(((right.x * k, up.x * k, n.x * k, org.x),
+                (right.y * k, up.y * k, n.y * k, org.y),
+                (right.z * k, up.z * k, n.z * k, org.z),
+                (0.0, 0.0, 0.0, 1.0)))
+    with gpu.matrix.push_pop():
+        gpu.matrix.multiply_matrix(M)
+        blf.enable(fid, blf.SHADOW)
+        blf.shadow(fid, 3, 0.0, 0.0, 0.0, 0.9)
+        blf.shadow_offset(fid, 1, -1)
+        blf.color(fid, *col)
+        blf.position(fid, -w9 * ax, -h9 * 0.5, 0)
+        blf.draw(fid, text)
+        blf.disable(fid, blf.SHADOW)
+    return True
+
+
+def note_items(s, rig):
+    """패널에 적는 안내 글: [(글, 기준점, 오른쪽, 위, 글꼴 크기, 색, 가로 기준)]
+    (월드). 모두 패널 평면에 눕혀 그린다 — 화면을 돌리면 패널과 같이 기운다."""
+    import blf
+    out = []
+    fid = _note_font()
+    blf.size(fid, 100)
+
+    def tw(text):
+        return max(1.0, blf.dimensions(fid, text)[0]) / 100.0
+
+    for why, a, b, c in rest_hints(s, rig):     # 격자 위: Shift + 클릭 안내
+        hh, span = (b - a).length, (c - a).length
+        if hh < 1e-9 or span < 1e-9:
+            continue
+        out.append((why, a + (b - a) * 0.5, (c - a) / span, (b - a) / hh,
+                    min(hh * 1.25, span / tw(why)), REST_COL, 0.0))
+    for why, a, b, col in lock_notes(s, rig):   # 잠긴 슬라이더 아래
+        span = (b - a).length
+        up = _NOTE_UP.get(why)
+        if span < 1e-9 or up is None:
+            continue
+        out.append((why, (a + b) * 0.5, (b - a) / span, up,
+                    span * 1.25 / tw(why), col, 0.5))
+    for _img, q, _uv, a, b, on in rest_thumbs(s, rig):     # '상태 입' 이름표
+        span, hq = (b - a).length, (q[3] - q[0]).length
+        if span < 1e-9 or hq < 1e-9:
+            continue
+        why = _tr("상태 입")
+        out.append((why, a, (b - a) / span, (q[3] - q[0]) / hq,
+                    min(span / tw(why), hq * 0.9),
+                    REST_COL if on else (1.0, 1.0, 1.0, 1.0), 0.0))
+    return out
+
+
+_NOTE_UP = {}
+
+
 def _note_draw():
-    """(화면 좌표) 잠긴 슬라이더 아래의 안내 글."""
+    """잠긴 슬라이더 아래 · 격자 위의 안내 글 (패널 평면에 눕혀서)."""
     try:
         ctx = bpy.context
         if ctx.mode != 'POSE':
@@ -3183,65 +3260,15 @@ def _note_draw():
                 not getattr(s, "mouth_gizmo", True) or \
                 overlays_hidden(ctx, s) or panel_off(rig):
             return
-        notes = [(w9, a9, b9, c9, False)
-                 for w9, a9, b9, c9 in lock_notes(s, rig)]
-        for _img, _q, _uv, a9, b9, on9 in rest_thumbs(s, rig):
-            notes.append((_tr("상태 입"), a9, b9,
-                          REST_COL if on9 else (1.0, 1.0, 1.0, 1.0), True))
-        hints = rest_hints(s, rig)      # 격자 위: Shift + 클릭 안내
-        if not notes and not hints:
+        items = note_items(s, rig)
+        if not items:
             return
-        import blf
-        from bpy_extras import view3d_utils as V
+        import gpu
         reg, rv = ctx.region, ctx.region_data
         fid = _note_font()
-        for why, a, b, c in hints:      # a = 글 왼쪽 아래, b = 왼쪽 위, c = 오른쪽 끝
-            pa = V.location_3d_to_region_2d(reg, rv, a)
-            pb = V.location_3d_to_region_2d(reg, rv, b)
-            pc = V.location_3d_to_region_2d(reg, rv, c)
-            if pa is None or pb is None or pc is None:
-                continue
-            hpx = (pb - pa).length
-            if hpx < 7.0:
-                continue                # 멀리서는 생략
-            blf.size(fid, 100)
-            tw9 = max(1.0, blf.dimensions(fid, why)[0])
-            px = min(hpx * 1.25, 100.0 * (pc - pa).length / tw9, 22.0)
-            blf.size(fid, px)
-            h9 = blf.dimensions(fid, _note_ref())[1]
-            blf.enable(fid, blf.SHADOW)
-            blf.shadow(fid, 3, 0.0, 0.0, 0.0, 0.9)
-            blf.shadow_offset(fid, 1, -1)
-            blf.color(fid, *REST_COL)
-            blf.position(fid, pa.x, (pa.y + pb.y) * 0.5 - h9 * 0.5, 0)
-            blf.draw(fid, why)
-            blf.disable(fid, blf.SHADOW)
-        for why, a, b, col9, left9 in notes:
-            pa = V.location_3d_to_region_2d(reg, rv, a)
-            pb = V.location_3d_to_region_2d(reg, rv, b)
-            if pa is None or pb is None:
-                continue
-            wpx = (pb - pa).length
-            if wpx < (16.0 if left9 else 60.0):
-                continue                # 너무 멀리서 보면 생략 (글자가 뭉개짐)
-            blf.size(fid, 100)
-            tw9 = max(1.0, blf.dimensions(fid, why)[0])
-            if left9:       # 이름표: a~b 폭에 꼭 맞게, 왼쪽 끝에 붙임
-                px = max(7.0, min(60.0, 100.0 * wpx / tw9))
-            else:
-                px = max(9.0, min(22.0, 100.0 * (wpx * 1.25) / tw9))
-            blf.size(fid, px)
-            w9, _h9 = blf.dimensions(fid, why)
-            h9 = blf.dimensions(fid, _note_ref())[1]      # (글마다 높이가 달라 흔들리지 않게)
-            cx, cy = (pa.x + pb.x) * 0.5, (pa.y + pb.y) * 0.5
-            x, y = (pa.x if left9 else cx - w9 * 0.5), cy - h9 * 0.5
-            blf.enable(fid, blf.SHADOW)
-            blf.shadow(fid, 3, 0.0, 0.0, 0.0, 0.9)
-            blf.shadow_offset(fid, 1, -1)
-            blf.color(fid, *col9)
-            blf.position(fid, x, y, 0)
-            blf.draw(fid, why)
-            blf.disable(fid, blf.SHADOW)
+        gpu.state.depth_test_set('NONE')
+        for why, org, right, up, size, col, ax in items:
+            _text3d(fid, why, org, right, up, size, col, reg, rv, ax)
     except Exception as e:
         print("FSKR lock note:", e)
 
@@ -3805,7 +3832,7 @@ def register():
                 _guide_draw, (), 'WINDOW', 'POST_VIEW')
         if _NOTE[0] is None and not bpy.app.background:
             _NOTE[0] = bpy.types.SpaceView3D.draw_handler_add(
-                _note_draw, (), 'WINDOW', 'POST_PIXEL')
+                _note_draw, (), 'WINDOW', 'POST_VIEW')
     except Exception as e:
         print("FSKR guide overlay register:", e)
     try:        # 애드온을 새로 깐 직후: 열려 있는 파일의 입 노드 · 핀 색을 지금 것으로

@@ -674,6 +674,28 @@ def run():
                   % (n1 - n0, dt9, n3 - n2, WM._ST["err"]))
             break
 
+    # ---- 패널의 안내 글: 패널 평면에 누워 있어야 (화면을 따라 돌면 안 됨) ----
+    try:
+        its9 = GZ.note_items(s, rig)
+        M9 = None
+        for el9 in GZ.elements(s, rig):
+            if el9["kind"] == "grid":
+                M9 = GZ.frame_matrix(rig, el9).to_3x3()
+                break
+        ok9 = bool(its9) and M9 is not None
+        if ok9:
+            nz9 = (M9.col[2]).normalized()
+            for it9 in its9:
+                r9, u9 = it9[2], it9[3]
+                ok9 = ok9 and abs(r9.length - 1) < 1e-4 and \
+                    abs(u9.length - 1) < 1e-4 and abs(r9.dot(u9)) < 1e-4 \
+                    and abs(r9.dot(nz9)) < 1e-4 and abs(u9.dot(nz9)) < 1e-4 \
+                    and it9[4] > 0
+        check("panel notes: drawn in the panel plane", ok9,
+              "%d notes" % len(its9))
+    except Exception as e9:
+        check("panel notes: drawn in the panel plane", False, str(e9))
+
     # ---- 감정표현 Plane 이 숨겨져 있으면: 경고가 뜨고, 칸을 켜면 다시 보임 ----
     from face_shapekey_rig import emote as EM
     est9 = EM.host(s)

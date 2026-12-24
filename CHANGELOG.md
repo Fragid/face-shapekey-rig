@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.394
+
+- Mouth panel notes (Shift + click hint, locked-slider reason, rest mouth tag)
+  were drawn as 2D screen text, so they faced the screen while the panel
+  tilted. They are now drawn in the panel plane (POST_VIEW, blf with a 3D
+  matrix) and tilt and scale with the frame.
+- tests/check.py: check that the notes lie in the panel plane.
+
 ## v1.0.393
 
 - New `warm.py`: when one of the addon's materials changes, wait for its
