@@ -602,6 +602,23 @@ def run():
               and ar9["lo"][0] < 0.5 <= ar9["hi"][0] + 0.5,
               "%s %s" % (v9, ar9))
 
+    # ---- 감정표현 Plane 이 숨겨져 있으면: 경고가 뜨고, 칸을 켜면 다시 보임 ----
+    from face_shapekey_rig import emote as EM
+    est9 = EM.host(s)
+    ob9 = EY._canvas_ob(est9) if est9 is not None else None
+    if ob9 is not None and EM.cells(est9) and \
+            any(L9 is not None for L9 in EM.slots(est9)):
+        for c9 in EM.on_cells(rig, est9):
+            EM.toggle(rig, est9, c9)
+        ob9.hide_set(True)
+        h1 = EM.plane_hidden(est9)
+        r9 = EM.toggle(rig, est9, EM.cells(est9)[0])
+        h2 = EM.plane_hidden(est9)
+        EM.toggle(rig, est9, EM.cells(est9)[0])
+        check("emote plane: turning an emote on shows a hidden plane",
+              h1 and r9 == "on" and not h2 and not ob9.hide_get(),
+              "%s %s %s" % (h1, r9, h2))
+
     # ---- 번역: 영어 · 일본어 · 중국어 표가 빠짐없이 차 있는가 ----
     import re
     import pkgutil

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.389
+
+- Emotes: when the emote plane object is hidden in the viewport, turning an
+  emote on shows it again, and the panel shows a warning with a "Show the
+  emote plane again" button (emotes looked on in the controller but nothing
+  appeared on the face).
+- tests/check.py: check for the hidden plane.
+
 ## v1.0.388
 
 - Blink: per-part "Tuck tail" and "Tail range". As the eye closes, whatever

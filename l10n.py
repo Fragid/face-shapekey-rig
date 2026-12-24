@@ -3,6 +3,18 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('감정표현 Plane 다시 보이기',
+     'Show the emote plane again',
+     '感情表現 Plane を再表示',
+     '重新显示情绪表情 Plane'),
+    ('뷰포트에서 숨겨진 감정표현 Plane 을 다시 보이게 합니다 (숨겨져 있으면 감정표현을 켜도 얼굴에 나오지 않습니다)',
+     'Shows the emote plane again when it is hidden in the viewport (while hidden, emotes do not appear on the face even when on)',
+     'ビューポートで非表示になっている感情表現 Plane を再表示します (非表示のままだと、感情表現をオンにしても顔に出ません)',
+     '重新显示在视口中被隐藏的情绪表情 Plane (隐藏时即使开启情绪表情也不会显示在脸上)'),
+    ('감정표현 Plane이 숨겨져 있어 얼굴에 나오지 않습니다',
+     'The emote plane is hidden, so emotes do not appear on the face',
+     '感情表現 Plane が非表示のため、顔に表示されません',
+     '情绪表情 Plane 被隐藏，所以不会显示在脸上'),
     ('꼬리 접기',
      'Tuck tail',
      '端をたたむ',

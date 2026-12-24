@@ -437,6 +437,30 @@ def slots_of(rig, est, cell):
     return [k for k in range(SLOTS) if slot_cell(rig, est, k) == cell]
 
 
+def plane_hidden(est):
+    """감정표현 Plane 이 뷰포트에서 숨겨져 있는가 (아웃라이너의 눈 · 모니터 아이콘,
+    H 키). 숨겨져 있으면 칸을 켜도 얼굴에 아무것도 안 나온다."""
+    try:
+        ob = EY._canvas_ob(est)
+        return ob is not None and (ob.hide_viewport or ob.hide_get())
+    except Exception:
+        return False
+
+
+def plane_show(est):
+    """숨겨진 감정표현 Plane 을 다시 보이게. 보이게 했으면 True."""
+    try:
+        ob = EY._canvas_ob(est)
+        if ob is None or not (ob.hide_viewport or ob.hide_get()):
+            return False
+        ob.hide_viewport = False
+        ob.hide_set(False)
+        return True
+    except Exception as e:
+        print("FSKR emote plane show:", e)
+        return False
+
+
 def toggle(rig, est, cell, key=False, dup=False):
     """칸을 누름: 켜져 있으면 끄고, 꺼져 있으면 빈 슬롯에 넣어 켠다.
     dup(Shift+클릭) = 이미 켜진 칸을 빈 슬롯에 하나 더 넣는다 (크기는 같게,
@@ -451,6 +475,7 @@ def toggle(rig, est, cell, key=False, dup=False):
     for k in range(SLOTS):
         if slots(est)[k] is not None and slot_cell(rig, est, k) < 0:
             slot_set(rig, est, k, cell, key)
+            plane_show(est)     # 켰는데 Plane 이 숨겨져 있으면 안 보이니까
             if have:            # 복사: 원래 것과 같은 크기, 조금 옆자리
                 src = have[-1]
                 Ls, Ld = slots(est)[src], slots(est)[k]
@@ -787,6 +812,21 @@ def drop_fx_gaze(context, s):
     return n
 
 
+class FSKR_OT_emote_show(bpy.types.Operator):
+    bl_idname = "fskr.emote_show"
+    bl_label = "감정표현 Plane 다시 보이기"
+    bl_description = ("뷰포트에서 숨겨진 감정표현 Plane 을 다시 보이게 합니다 "
+                      "(숨겨져 있으면 감정표현을 켜도 얼굴에 나오지 않습니다)")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        s = context.scene.fskr
+        est = host(s)
+        if est is not None:
+            plane_show(est)
+        return {'FINISHED'}
+
+
 class FSKR_OT_emote_fix_gaze(bpy.types.Operator):
     bl_idname = "fskr.emote_fix_gaze"
     bl_label = "Plane에 잘못 생긴 시선 타깃 지우기"
@@ -888,6 +928,12 @@ def draw(lay, s):
         col.operator("fskr.fx_canvas", text=_tr("감정표현 Plane 만들기"),
                      icon='ADD')
         return
+    if plane_hidden(est):
+        w = col.column(align=True)
+        w.alert = True
+        w.label(text=_tr("감정표현 Plane이 숨겨져 있어 얼굴에 나오지 않습니다"),
+                icon='ERROR')
+        w.operator("fskr.emote_show", icon='HIDE_OFF')
     auto_request(est)
     gd = grid(est)
     if not gd:
@@ -1026,7 +1072,7 @@ def draw_prepare(lay, s):
     _draw_sheets(col, est, est.uid, (s, est))
 
 
-classes = (FSKR_OT_emote_use_sheet, FSKR_OT_emote_fix_gaze, FSKR_OT_emote_vp, FSKR_OT_emote_sheet, FSKR_OT_emote_setup, FSKR_OT_emote_toggle,
+classes = (FSKR_OT_emote_show, FSKR_OT_emote_use_sheet, FSKR_OT_emote_fix_gaze, FSKR_OT_emote_vp, FSKR_OT_emote_sheet, FSKR_OT_emote_setup, FSKR_OT_emote_toggle,
            FSKR_OT_emote_clear)
 
 _T = (
