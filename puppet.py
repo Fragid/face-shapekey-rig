@@ -2625,6 +2625,7 @@ def _brow_tick():
                         for st9 in s.eyes:
                             if getattr(st9, "blink_on", False):
                                 EY9.blink_values(st9)
+                                EY9.bend_upgrade(s, st9)
                     except Exception as e:
                         print("FSKR blink values:", e)
                     try:        # 글자가 네모로 깨지지 않게: 언어에 맞는 글꼴

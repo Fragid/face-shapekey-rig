@@ -2398,19 +2398,76 @@ BLK_TAIL = "BLK_tail_"       # + lid: 꼬리를 접는 양 (0 ~ 1)
 BLK_TAILW = "BLK_tailw_"     # + lid: 꼬리 범위 (바깥 끝에서, 반폭의 배수)
 
 
+BLK_BP = {BLK_BEND: "fskr_bb_", BLK_TAIL: "fskr_bt_", BLK_TAILW: "fskr_bw_"}
+
+
 def _bend_vals(L):
-    """감을 때 휘기 · 꼬리 접기의 값 노드 이름 → 값."""
+    """감을 때 휘기 · 꼬리 접기의 노드 이름 → 값."""
     return {BLK_BEND + L.lid: float(L.blink_bend) / 100.0,
             BLK_TAIL + L.lid: min(0.97, float(L.blink_tail) / 100.0),
             BLK_TAILW + L.lid: max(0.05, float(L.blink_tail_w) / 100.0)}
 
 
-def _bend_cb(self, context):
-    """감을 때 휘기 · 꼬리 접기: 값 노드만 바꾼다 (다시 만들지 않음). 노드가 아직
-    없으면 한 번 다시 만듦."""
+def _bend_props(L):
+    """오브젝트에 적는 값 이름 → 값 (셰이더의 속성 노드가 이걸 읽음)."""
+    v = _bend_vals(L)
+    return {BLK_BP[pre] + L.lid: v[pre + L.lid] for pre in BLK_BP}
+
+
+def _mat_objects(mats):
+    ms = set(m.name for m in mats)
+    out = []
+    for ob in bpy.data.objects:
+        try:
+            if any(sl.material is not None and sl.material.name in ms
+                   for sl in ob.material_slots):
+                out.append(ob)
+        except Exception:
+            pass
+    return out
+
+
+def bend_ready(st, L):
+    """이 파츠의 휘기 · 꼬리 값이 '오브젝트 값을 읽는' 노드로 돼 있는가.
+    (1.0.387~390 은 값 노드를 직접 고쳐서, 끌 때마다 머티리얼을 다시 계산하느라
+    얼굴이 하얗게 번쩍였다.)"""
+    ms = blink_mats(st)
+    if not ms:
+        return False
+    for m in ms:
+        for pre in BLK_BP:
+            nd = m.node_tree.nodes.get(pre + L.lid)
+            if nd is None or nd.bl_idname != 'ShaderNodeAttribute':
+                return False
+    return True
+
+
+def bend_sync(st, only=None):
+    """휘기 · 꼬리 값을 이 캔버스 머티리얼을 쓰는 오브젝트들에 적음 (다시 만들지
+    않음, 머티리얼도 안 건드림). 바뀐 게 있으면 True."""
+    ch = False
     try:
-        vals = _bend_vals(self)
-        miss = False
+        obs = _mat_objects(blink_mats(st))
+        for L in st.layers:
+            if only is not None and L.as_pointer() != only.as_pointer():
+                continue
+            if not getattr(L, "blink_move", False):
+                continue
+            for k, v in _bend_props(L).items():
+                for ob in obs:
+                    if abs(float(ob.get(k, -9.0)) - v) > 1e-9:
+                        ob[k] = v
+                        ob.update_tag()
+                        ch = True
+    except Exception as e:
+        print("FSKR blink bend sync:", e)
+    return ch
+
+
+def _bend_cb(self, context):
+    """감을 때 휘기 · 꼬리 접기: 오브젝트 값만 바꾼다. 노드가 아직 없거나 예전
+    방식(값 노드)이면 한 번 다시 만듦."""
+    try:
         for sc in bpy.data.scenes:
             s = getattr(sc, "fskr", None)
             if s is None:
@@ -2419,17 +2476,13 @@ def _bend_cb(self, context):
                 if not any(L.as_pointer() == self.as_pointer()
                            for L in st.layers):
                     continue
-                ms = blink_mats(st)
-                miss = miss or not ms
-                for m in ms:
-                    for nm, v in vals.items():
-                        nd = m.node_tree.nodes.get(nm)
-                        if nd is not None:
-                            nd.outputs[0].default_value = v
-                        else:
-                            miss = True
-        if miss and (self.blink_bend > 0.0 or self.blink_tail > 0.0):
-            _rebuild_cb(self, context)
+                if not bend_ready(st, self):
+                    if self.blink_bend > 0.0 or self.blink_tail > 0.0:
+                        _rebuild_cb(self, context)
+                        bend_sync(st)
+                    return
+                bend_sync(st, self)
+                return
     except Exception as e:
         print("FSKR blink bend:", e)
 
@@ -4974,6 +5027,19 @@ def blink_hide_ok(st):
         or m.node_tree.nodes.get("BLK_hid_L") is not None for m in ms)
 
 
+def bend_upgrade(s, st):
+    """휘기 · 꼬리 값을 쓰는 파츠가 예전 방식(값 노드)이면 한 번 다시 만들고,
+    값을 오브젝트에 맞춰 적음."""
+    try:
+        use = [L for L in st.layers if getattr(L, "blink_move", False)
+               and (L.blink_bend > 0.0 or L.blink_tail > 0.0)]
+        if use and st.built and not all(bend_ready(st, L) for L in use):
+            eye_build(s, st)
+        bend_sync(st)
+    except Exception as e:
+        print("FSKR blink bend upgrade:", e)
+
+
 def blink_upgrade(s):
     """예전 버전으로 만든 깜빡임 머티리얼을 한 번 다시 만듦. 다시 만든 개수."""
     n = 0
@@ -5367,15 +5433,20 @@ def _eye_mat(s, st, over=False, plate=False):
         bend_nd = {}
 
         def blk_bend_val(mv, pre=BLK_BEND):
-            """감을 때 휘는 양 · 꼬리 접기 (파츠마다 값 노드: 슬라이더가 바로 바꿈)."""
+            """감을 때 휘는 양 · 꼬리 접기: 오브젝트 값을 읽는 속성 노드 (슬라이더가
+            머티리얼을 건드리지 않고 바로 바꿈 → 다시 계산 없음)."""
             nm9 = pre + mv.lid
             nd = bend_nd.get(nm9)
             if nd is None:
-                nd = node('ShaderNodeValue', -2500, -1100 - 40 * len(bend_nd))
+                nd = node('ShaderNodeAttribute', -2500,
+                          -1100 - 40 * len(bend_nd))
                 nd.name = nd.label = nm9
-                nd.outputs[0].default_value = _bend_vals(mv)[nm9]
+                nd.attribute_type = 'OBJECT'
+                nd.attribute_name = BLK_BP[pre] + mv.lid
                 bend_nd[nm9] = nd
-            return nd.outputs[0]
+                if mob is not None:
+                    mob[BLK_BP[pre] + mv.lid] = _bend_vals(mv)[nm9]
+            return nd.outputs["Fac"]
 
         def blk_mv(uv, x9, y9, vc, mv=None):
             """눌리지 않고 움직이기만 (속눈썹): 그림 가운데(vc)가 눌린 눈의 같은

@@ -570,7 +570,8 @@ def run():
               and (l0 is None or abs(l0 + 0.2) < 1e-9)
               and EY.blink_upgrade(s) == 0, "%s %s" % (v0, l0))
 
-    # ---- 감을 때 휘기: 값 노드가 생기고, 슬라이더는 다시 만들지 않고 바로 ----
+    # ---- 감을 때 휘기 · 꼬리 접기: 값은 오브젝트에 적고 머티리얼은 안 건드림
+    #      (값 노드를 고치면 머티리얼을 다시 계산하느라 얼굴이 하얗게 번쩍임) ----
     for st9 in s.eyes:
         mv9 = [L for L in st9.layers if L.blink_move]
         if not getattr(st9, "blink_on", False) or not mv9:
@@ -578,29 +579,28 @@ def run():
         L9 = mv9[0]
         ar9 = EY.blink_arch(s, st9, L9)
         L9.blink_bend = 120.0                      # (노드가 없으면 한 번 만듦)
-        nds = [m.node_tree.nodes.get(EY.BLK_BEND + L9.lid)
-               for m in EY.blink_mats(st9)]
-        ids0 = [m.node_tree.nodes[0].as_pointer() for m in EY.blink_mats(st9)]
+        rdy = EY.bend_ready(st9, L9)
+        ms9 = EY.blink_mats(st9)
+        obs9 = EY._mat_objects(ms9)
+        ids0 = [m.node_tree.nodes[0].as_pointer() for m in ms9]
         L9.blink_bend = 60.0
+        L9.blink_tail = 80.0
         ids1 = [m.node_tree.nodes[0].as_pointer() for m in EY.blink_mats(st9)]
-        v9 = [n.outputs[0].default_value for n in nds if n is not None]
-        L9.blink_tail = 80.0                       # 꼬리 접기도 같은 식으로
-        ids2 = [m.node_tree.nodes[0].as_pointer() for m in EY.blink_mats(st9)]
-        tl9 = [m.node_tree.nodes[EY.BLK_TAIL + L9.lid].outputs[0].default_value
-               for m in EY.blink_mats(st9)
-               if (EY.BLK_TAIL + L9.lid) in m.node_tree.nodes]
-        L9.blink_tail = 0.0
-        check("blink tail tuck: live value node per part (%s)" % st9.uid,
-              len(tl9) == len(nds) and all(abs(x - 0.8) < 1e-6 for x in tl9)
-              and ids2 == ids1 and len(ar9["lo"]) == 6 and ar9["lo"][5] > 0,
-              "%s %s" % (tl9, ar9["lo"]))
+        vb = [o.get("fskr_bb_" + L9.lid) for o in obs9]
+        vt = [o.get("fskr_bt_" + L9.lid) for o in obs9]
+        ty9 = {m.node_tree.nodes[pre + L9.lid].bl_idname
+               for m in ms9 for pre in EY.BLK_BP}
         L9.blink_bend = 0.0
-        check("blink bend: live value node per part (%s)" % st9.uid,
-              bool(nds) and all(n is not None for n in nds)
-              and all(abs(x - 0.6) < 1e-6 for x in v9) and ids0 == ids1
-              and ar9["lo"][1] > 0 and ar9["hi"][1] > 0
+        L9.blink_tail = 0.0
+        check("blink bend / tail: values live on the object, no rebuild (%s)"
+              % st9.uid,
+              rdy and bool(obs9) and ids0 == ids1
+              and ty9 == {"ShaderNodeAttribute"}
+              and all(v is not None and abs(v - 0.6) < 1e-6 for v in vb)
+              and all(v is not None and abs(v - 0.8) < 1e-6 for v in vt)
+              and len(ar9["lo"]) == 6 and ar9["lo"][5] > 0
               and ar9["lo"][0] < 0.5 <= ar9["hi"][0] + 0.5,
-              "%s %s" % (v9, ar9))
+              "%s %s %s" % (vb, vt, ty9))
 
     # ---- 감정표현 Plane 이 숨겨져 있으면: 경고가 뜨고, 칸을 켜면 다시 보임 ----
     from face_shapekey_rig import emote as EM

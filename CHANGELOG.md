@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.391
+
+- Blink bend / tail tuck / tail range: the values are stored on the objects
+  that use the canvas material and read through attribute nodes, instead of
+  being written into value nodes. Moving the sliders no longer recompiles the
+  face material (the face flashed white). Materials built by 1.0.387-390 are
+  rebuilt once on load.
+
 ## v1.0.390
 
 - The emote plane is no longer selectable in the viewport (it got picked
