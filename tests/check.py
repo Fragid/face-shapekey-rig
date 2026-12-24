@@ -493,6 +493,20 @@ def run():
                        if o.name.startswith(EY.HSH_SRC)],
               "%d → %d points" % (full, light))
 
+    # ---- 다 감았을 때 높이: 0 % 까지, 바닥값은 0 이 아님 (나눗셈) ----
+    for st9 in s.eyes:
+        if not getattr(st9, "blink_on", False):
+            continue
+        m0 = st9.blink_min
+        st9.blink_min = 0.0
+        v0 = EY._blink_vals(st9)["BLK_min"]
+        st9.blink_min = 1.0
+        v1 = EY._blink_vals(st9)["BLK_min"]
+        st9.blink_min = m0
+        check("blink closed height goes down to 0 %% safely (%s)" % st9.uid,
+              0.0 < v0 <= 0.002 and abs(v1 - 0.01) < 1e-9,
+              "%s %s" % (v0, v1))
+
     # ---- 번역: 영어 · 일본어 · 중국어 표가 빠짐없이 차 있는가 ----
     import re
     import pkgutil

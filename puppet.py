@@ -2614,6 +2614,13 @@ def _brow_tick():
                         EY.helpers_tidy(s)          # 도우미 오브젝트를 한곳에
                     except Exception as e:
                         print("FSKR flatten upgrade:", e)
+                    try:        # 깜빡임 숫자 (기본값이 바뀌면 캔버스 값도 맞춤)
+                        from . import eye as EY9
+                        for st9 in s.eyes:
+                            if getattr(st9, "blink_on", False):
+                                EY9.blink_values(st9)
+                    except Exception as e:
+                        print("FSKR blink values:", e)
                     try:        # 글자가 네모로 깨지지 않게: 언어에 맞는 글꼴
                         from . import atlas_vp as AV9
                         AV9.relabel_all()

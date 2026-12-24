@@ -2896,7 +2896,7 @@ class FSKR_EyeStack(bpy.types.PropertyGroup):
         description="눈이 감기며 모이는 높이 (캔버스 세로 위치, 0 = 아래 끝, "
                     "1 = 위 끝). 기준선 보기를 켜고 맞추세요")
     blink_min: bpy.props.FloatProperty(
-        name="다 감았을 때 높이", default=6.0, min=1.0, max=100.0,
+        name="다 감았을 때 높이", default=1.0, min=0.0, max=100.0,
         subtype='PERCENTAGE', precision=1, update=_blink_cb,
         description="다 감았을 때 눈의 세로 크기 (뜬 눈 대비 %)")
     blink_line: bpy.props.BoolProperty(
@@ -4813,13 +4813,16 @@ def lash_ready(s, st):
         m.node_tree.nodes.get("LSH_c_L") is not None for m in blink_mats(st))
 
 
+BLK_MIN = 0.002     # 다 감았을 때 높이의 바닥 (0 이면 나눗셈이 터짐): 사실상 안 보임
+
+
 BLK_P = {"BLK_base": "fskr_bk_base", "BLK_min": "fskr_bk_min",
          "BLK_line": "fskr_bk_line"}   # 노드 → 캔버스 오브젝트의 값 (셰이더가 읽음)
 
 
 def _blink_vals(st):
     return {"BLK_base": float(st.blink_base),
-            "BLK_min": max(0.01, float(st.blink_min) / 100.0),
+            "BLK_min": max(BLK_MIN, float(st.blink_min) / 100.0),
             "BLK_line": 1.0 if st.blink_line else 0.0}
 
 
@@ -5050,7 +5053,7 @@ def _eye_mat(s, st, over=False, plate=False):
                     mob[BLINK_L + sd] = 0.0
         bmn = node('ShaderNodeValue', -2500, -300)
         bmn.name = bmn.label = "BLK_min"
-        bmn.outputs[0].default_value = max(0.01, lst.blink_min / 100.0)
+        bmn.outputs[0].default_value = max(BLK_MIN, lst.blink_min / 100.0)
         bby = node('ShaderNodeValue', -2500, -400)
         bby.name = bby.label = "BLK_base"
         bby.outputs[0].default_value = lst.blink_base

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.384
+
+- Blink: "closed height" default 6 % -> 1 % and the slider goes down to 0 %
+  (floor 0.2 % inside the shader), so no strip of eye white is left under the
+  eyelash when fully closed. Files that never set the value pick up the new
+  default on load.
+- tests/check.py: check for the closed-height range.
+
 ## v1.0.383
 
 - Panel titles: auto-generated default names ("입", "얼굴 캔버스", also with a
