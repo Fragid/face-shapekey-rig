@@ -4691,13 +4691,18 @@ def defold_all():
 
 def eye_build(s, st):
     """눈 머티리얼을 현재 레이어 설정대로 다시 만든다. 오류 문자열 반환."""
-    err = _eye_build(s, st)
-    defold_all()
+    from . import warm as WM
+    WM.hold()       # 만드는 도중의 반쯤 된 노드를 컴파일하지 않게
     try:
-        if "parts_dirty" in st.keys():      # 고른 파츠가 반영됨
-            del st["parts_dirty"]
-    except Exception:
-        pass
+        err = _eye_build(s, st)
+        defold_all()
+        try:
+            if "parts_dirty" in st.keys():      # 고른 파츠가 반영됨
+                del st["parts_dirty"]
+        except Exception:
+            pass
+    finally:
+        WM.release()    # 다 만든 뒤 한 번만: 화면이 그려지기 전에 셰이더 준비
     return err
 
 

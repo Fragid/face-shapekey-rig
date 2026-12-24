@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.393
+
+- New `warm.py`: when one of the addon's materials changes, wait for its
+  shader before the viewport redraws, so the face no longer flashes white
+  while EEVEE recompiles. Done with a tiny offscreen `draw_view3d` (that path
+  compiles synchronously) from `depsgraph_update_post`; the view pauses
+  instead. Covers every edit path at once (rebuilds and node value writes).
+- `eye_build` batches its edits so the shader is prepared once per rebuild.
+- Controllers tab: "Wait instead of going white" switch (on by default).
+- tests/check.py: check that the shader is ready right after a rebuild.
+
 ## v1.0.392
 
 - Blink part lists ("parts affected by blink / rotation", "move down without

@@ -3,6 +3,22 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('하얘지지 않게 기다리기',
+     'Wait instead of going white',
+     '白くならないよう待つ',
+     '等待而不变白'),
+    ('얼굴 머티리얼이 바뀌면 셰이더가 준비될 때까지 화면을 잠깐 멈춥니다. 끄면 멈추지 않는 대신 준비되는 동안 얼굴이 하얗게 나옵니다',
+     'When the face material changes, the view pauses briefly until the shader is ready. Off: no pause, but the face is drawn white while it compiles',
+     '顔のマテリアルが変わったとき、シェーダーの準備ができるまで画面を少し止めます。オフにすると止まらない代わりに、準備中は顔が白く表示されます',
+     '面部材质变化时，画面会短暂停顿直到着色器就绪。关闭后不再停顿，但编译期间面部会显示为白色'),
+    ('파츠를 넣고 빼는 등 얼굴을 다시 만들 때,',
+     'When the face is rebuilt (adding or removing parts, etc.),',
+     'パーツの追加・削除などで顔を作り直すとき、',
+     '添加或移除部件等重建面部时，'),
+    ('하얗게 번쩍이는 대신 화면이 잠깐 멈춥니다',
+     'the view pauses briefly instead of flashing white',
+     '白く光る代わりに画面が少し止まります',
+     '画面会短暂停顿，而不是闪白'),
     ('고른 파츠 적용',
      'Apply picked parts',
      '選んだパーツを適用',

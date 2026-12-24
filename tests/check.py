@@ -633,6 +633,47 @@ def run():
               n1 == 0 and d1 and n2 == 1 and not EY.parts_dirty(st9),
               "%s %s %s" % (n1, d1, n2))
 
+    # ---- 얼굴을 다시 만든 직후: 화면이 그려지기 전에 셰이더가 준비돼 있어야 ----
+    #      (안 그러면 컴파일하는 동안 얼굴이 하얗게 나온다)
+    try:
+        import gpu
+        gpu.init()
+        gpu_ok = True
+    except Exception as e9:
+        gpu_ok = False
+        print("  (shader warm check skipped: %s)" % e9)
+    if gpu_ok:
+        from face_shapekey_rig import warm as WM
+        for w9 in bpy.context.window_manager.windows:
+            for a9 in w9.screen.areas:
+                if a9.type == 'VIEW_3D':
+                    a9.spaces.active.shading.type = 'MATERIAL'
+        bpy.context.view_layer.update()
+        WM.run()                                    # 처음 한 번: 전부 컴파일
+        for st9 in s.eyes:
+            if not st9.built:
+                continue
+            n0 = WM._ST["n"]
+            EY.eye_build(s, st9)
+            bpy.context.view_layer.update()
+            n1 = WM._ST["n"]
+            t9 = time.time()
+            WM.run()                                # 이미 준비돼 있어야 → 금방
+            dt9 = time.time() - t9
+            n2 = WM._ST["n"]
+            sc9 = bpy.context.scene
+            sc9.frame_set(sc9.frame_current + 1)
+            bpy.context.view_layer.update()
+            n3 = WM._ST["n"]
+            sc9.frame_set(sc9.frame_current - 1)
+            check("shader warm: ready before redraw after rebuild (%s)"
+                  % st9.uid,
+                  n1 > n0 and dt9 < 2.0 and not WM._ST["err"] and n3 == n2
+                  and WM._ST["hold"] == 0,
+                  "runs %d, after %.2fs, frame-change runs %d, err %r"
+                  % (n1 - n0, dt9, n3 - n2, WM._ST["err"]))
+            break
+
     # ---- 감정표현 Plane 이 숨겨져 있으면: 경고가 뜨고, 칸을 켜면 다시 보임 ----
     from face_shapekey_rig import emote as EM
     est9 = EM.host(s)

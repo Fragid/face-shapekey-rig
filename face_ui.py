@@ -3446,6 +3446,13 @@ class FSKR_PT_f8_vp(_SpritePanel, bpy.types.Panel):
             GZ.draw_defaults(self.layout, s)
         except Exception as e:
             print("FSKR handle defaults panel:", e)
+        bx = self.layout.box()      # 셰이더 다시 컴파일할 때 흰 얼굴 막기
+        bx.prop(s, "warm_on", icon='SHADING_RENDERED')
+        c9 = bx.column(align=True)
+        c9.scale_y = 0.75
+        c9.enabled = False
+        c9.label(text=_tr("파츠를 넣고 빼는 등 얼굴을 다시 만들 때,"))
+        c9.label(text=_tr("하얗게 번쩍이는 대신 화면이 잠깐 멈춥니다"))
 
 
 face_classes = (

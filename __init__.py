@@ -122,6 +122,7 @@ from .eye import eye_classes, eye_pg_classes, over_register, over_unregister
 from .face_ui import face_classes, face_register, face_unregister
 from .preset_vp import pvp_classes, pvp_register, pvp_unregister
 from . import eye_vp as _eye_vp
+from . import warm as _warm
 from .layer_vp import lvp_classes, lvp_register, lvp_unregister
 from .ime import ime_classes, ime_register, ime_unregister
 from .puppet import puppet_classes, puppet_register, puppet_unregister
@@ -301,6 +302,10 @@ def register():
     mouth_register()
     pvp_register()
     _eye_vp.register()
+    try:
+        _warm.register()
+    except Exception as e:
+        print("FSKR warm:", e)
     lvp_register()
     ime_register()
     # 배치 모드 화살표 상시 표시
@@ -368,6 +373,10 @@ def unregister():
     lvp_unregister()
     pvp_unregister()
     _eye_vp.unregister()
+    try:
+        _warm.unregister()
+    except Exception:
+        pass
     face_unregister()
     puppet_unregister()
     mouth_unregister()

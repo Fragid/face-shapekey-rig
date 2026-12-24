@@ -3384,6 +3384,11 @@ class FSKR_Settings(bpy.types.PropertyGroup):
     collections: bpy.props.CollectionProperty(type=FSKR_CollectionItem)
     presets: bpy.props.CollectionProperty(type=FSKR_PresetItem)
     # 패널 따라다니기 (그랩 바가 캐릭터 옆 위치를 유지)
+    warm_on: bpy.props.BoolProperty(
+        name="하얘지지 않게 기다리기", default=True,
+        description="얼굴 머티리얼이 바뀌면 셰이더가 준비될 때까지 화면을 잠깐 "
+                    "멈춥니다. 끄면 멈추지 않는 대신 준비되는 동안 얼굴이 하얗게 "
+                    "나옵니다")
     panel_follow: bpy.props.BoolProperty(
         name="캐릭터 따라다니기", default=False,
         update=_panel_follow_update,
