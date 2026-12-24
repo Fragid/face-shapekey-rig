@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.395
+
+- Panel notes: no drop shadow (same look as the panel's text labels) and
+  hidden together with the labels when label display is off.
+
 ## v1.0.394
 
 - Mouth panel notes (Shift + click hint, locked-slider reason, rest mouth tag)

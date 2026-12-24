@@ -3200,13 +3200,9 @@ def _text3d(fid, text, org, right, up, size, col, reg, rv, ax=0.0):
                 (0.0, 0.0, 0.0, 1.0)))
     with gpu.matrix.push_pop():
         gpu.matrix.multiply_matrix(M)
-        blf.enable(fid, blf.SHADOW)
-        blf.shadow(fid, 3, 0.0, 0.0, 0.0, 0.9)
-        blf.shadow_offset(fid, 1, -1)
-        blf.color(fid, *col)
+        blf.color(fid, *col)            # (그림자 없이: 패널의 다른 글자와 같게)
         blf.position(fid, -w9 * ax, -h9 * 0.5, 0)
         blf.draw(fid, text)
-        blf.disable(fid, blf.SHADOW)
     return True
 
 
@@ -3258,8 +3254,9 @@ def _note_draw():
         rig = s.rig
         if rig is None or getattr(s, "arrange", False) or \
                 not getattr(s, "mouth_gizmo", True) or \
-                overlays_hidden(ctx, s) or panel_off(rig):
-            return
+                overlays_hidden(ctx, s) or panel_off(rig) or \
+                not getattr(s, "labels_visible", True):
+            return                      # (글자 숨김이면 이 글도 같이 숨김)
         items = note_items(s, rig)
         if not items:
             return
