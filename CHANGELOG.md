@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.386
+
+- Rest mouth also applies while talking with A·I·U·E·O: with no extra mouth
+  picked, when every vowel is below the open threshold the rest cell is shown
+  instead of the Closed drawing (shader node `RestOn`). Size sliders and the
+  position pad edit the rest cell while it shows, as with extra mouths.
+- Viewport: mouth corners slider (-1 … +1, centre 0, sticky at 0) between the
+  Open and fixed-edge sliders; live while dragging (`L_BEND`), keyable.
+- The "range" label sits under its slider.
+- tests/check.py: checks for both.
+
 ## v1.0.385
 
 - Blink: "closed height" goes down to -50 %. At 0 % or below the squashed

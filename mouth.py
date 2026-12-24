@@ -294,6 +294,7 @@ def prop(it, k):
 
 
 OPEN = "OPEN"       # 추가 입의 벌림 (모음 A·I·U·E·O 와는 따로 있는 값)
+BEND = "BEND"       # 입꼬리 (-1 ~ +1): 뷰포트 슬라이더를 끄는 동안의 값 이름
 
 
 def prop_open(it):
@@ -357,11 +358,28 @@ def rest_ensure(rig, it):
     return p
 
 
+def vow_best(rig, it):
+    """A·I·U·E·O (와 옛 추가 슬라이더) 중 가장 큰 값."""
+    h = PV(rig)
+    m = 0.0
+    for k in keys(it)[1:]:
+        try:
+            m = max(m, float(h.get(prop(it, k), 0.0)))
+        except Exception:
+            pass
+    return m
+
+
 def rest_showing(rig, it):
-    """지금 화면에 상태 입이 나오고 있는가 (추가 입을 골랐고, 상태 입이 있고,
-    벌림이 '입 열림 시작' 이하)."""
-    return ex_now(rig, it) >= 0 and rest_now(rig, it) >= 0 and \
-        open_now(rig, it) <= float(it.mthr) + 1e-5
+    """지금 화면에 상태 입이 나오고 있는가: 상태 입이 정해져 있고 입이 닫혀 있을 때.
+    닫힘 = 추가 입을 골랐으면 벌림이 '입 열림 시작' 이하, 안 골랐으면 A·I·U·E·O 가
+    전부 '입 열림 시작' 아래."""
+    if rest_now(rig, it) < 0:
+        return False
+    thr = float(it.mthr)
+    if ex_now(rig, it) >= 0:
+        return open_now(rig, it) <= thr + 1e-5
+    return vow_best(rig, it) <= thr - 1e-5
 
 
 def ex_edit(rig, it):
@@ -1128,7 +1146,7 @@ def _topo(s, it, cs=None):
     ks = keys(it)
     same = [[[cs[si][k][lo:hi] == cs[0][k][lo:hi] for _f, lo, hi in _CF]
              for k in ks] for si in range(1, len(cs))]
-    return json.dumps([15, ks, len(cs), prop_set(it), prop_ex(it),
+    return json.dumps([16, ks, len(cs), prop_set(it), prop_ex(it),
                        list(ex_allowed(it)),
                        int(it.cols), int(it.rows),
                        [prop(it, k) for k in ks[1:]],
@@ -1426,9 +1444,17 @@ def _group_build(s, it):
     rsn.outputs[0].default_value = -1.0
     if rig is not None:
         _drive(rsn.outputs[0], rig, "v", rest_ensure(rig, it))
-    is_rest = math('MULTIPLY', math('MULTIPLY', ex_on, math(
-        'GREATER_THAN', rsn.outputs[0], -0.5)), math(
-            'LESS_THAN', W_open, math('ADD', thr.outputs[0], 1e-5)))
+    # A·I·U·E·O 로 말할 때(추가 입을 안 골랐을 때)도: 모음이 전부 '입 열림 시작'
+    # 아래로 내려가 입을 다물면 닫힘 그림 대신 상태 입이 나온다
+    cl_ex = math('MULTIPLY', ex_on, math(
+        'LESS_THAN', W_open, math('ADD', thr.outputs[0], 1e-5)))
+    cl_vw = math('SUBTRACT', 1.0, ex_on)
+    if best is not None:
+        cl_vw = math('MULTIPLY', cl_vw, math('SUBTRACT', 1.0, talk))
+    is_rest = math('MULTIPLY', math('GREATER_THAN', rsn.outputs[0], -0.5),
+                   math('MAXIMUM', cl_ex, cl_vw))
+    is_rest.node.name = is_rest.node.label = "RestOn"
+    ex_use = math('MAXIMUM', ex_on, is_rest)   # 추가 입 쪽 그림을 쓰는가
     ex_idx = math('ADD', exn.outputs[0], math('MULTIPLY', math(
         'SUBTRACT', rsn.outputs[0], exn.outputs[0]), is_rest))
     ncol, nrow = max(1, int(it.cols)), max(1, int(it.rows))
@@ -1514,15 +1540,22 @@ def _group_build(s, it):
         ex_bc = vmath('ADD', ex_bc, sh9.outputs[0])
 
     def exmix(sock, alt):
-        return vmix(sock, alt, ex_on)
+        return vmix(sock, alt, ex_use)
 
     bn = node("ShaderNodeValue")
     bn.name = bn.label = "Bend"
     bn.outputs[0].default_value = 0.0
     if rig is not None:
         _drive(bn.outputs[0], rig, "min(max(v,-1),1)", prop_bend(it))
+    lbn = node("ShaderNodeAttribute")       # 끄는 동안: 캔버스 값으로 바로
+    lbn.name = lbn.label = "L_" + BEND
+    lbn.attribute_type = 'OBJECT'
+    lbn.attribute_name = live_name(it, BEND)
+    bend9 = math('MULTIPLY_ADD', math('SUBTRACT', lbn.outputs["Fac"],
+                                      bn.outputs[0]), live.outputs["Fac"])
+    Lk.new(bn.outputs[0], bend9.node.inputs[2])
     go = node("NodeGroupOutput")
-    Lk.new(bn.outputs[0], go.inputs["Bend"])
+    Lk.new(bend9, go.inputs["Bend"])
     if best is None:
         Lk.new(exmix(C["N"]["ofs"], ex_cmb.outputs[0]), go.inputs["Ofs"])
         Lk.new(exmix(C["N"]["sc"], ex_half), go.inputs["TopC"])
@@ -1703,9 +1736,14 @@ def live_set(rig, it, vals):
         return False
     for ob in obs:
         ch = False
-        for k in keys(it)[1:] + [OPEN]:
+        for k in keys(it)[1:] + [OPEN, BEND]:
             if k in vals:
                 v = float(vals[k])
+            elif k == BEND:
+                try:
+                    v = max(-1.0, min(1.0, float(PV(rig)[prop_bend(it)])))
+                except Exception:
+                    v = 0.0
             else:
                 try:
                     v = max(0.0, min(1.0, float(PV(rig)[prop(it, k)])))
@@ -1747,7 +1785,9 @@ def upgrade_all(s):
                 continue
             if ng.get("fskr_sig", "") != _sig(s, it) or \
                     ("W_" + OPEN) not in ng.nodes or \
-                    "Rest" not in ng.nodes or "LT_tkbx" not in ng.nodes:
+                    "Rest" not in ng.nodes or "LT_tkbx" not in ng.nodes \
+                    or "RestOn" not in ng.nodes \
+                    or ("L_" + BEND) not in ng.nodes:
                 ensure_props(s.rig, it)
                 refresh(s, it)
                 n += 1

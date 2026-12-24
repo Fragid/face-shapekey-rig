@@ -3,6 +3,10 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('입꼬리',
+     'Corners',
+     '口角',
+     '嘴角'),
     ('  · ↺ 로 해제',
      None,
      '  · ↺ で解除',

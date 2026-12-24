@@ -70,7 +70,10 @@ def elements(s, rig):
                 if h in rig.pose.bones and (h + "_frame") in rig.pose.bones:
                     out.append({"uid": it.uid, "kind": "open", "h": h,
                                 "f": h + "_frame", "slots": {},
-                                "props": {MO.OPEN: MO.prop_open(it)},
+                                "bend": bool(d.get("bend")),
+                                "props": ({MO.BEND: MO.prop_bend(it)}
+                                          if d.get("bend") else
+                                          {MO.OPEN: MO.prop_open(it)}),
                                 "prop": "", "snap": 0.0, "pm": 1.0,
                                 "vh": float(d.get("H") or 0.2),
                                 "d": d, "m": m, "target": it.target})
@@ -415,6 +418,10 @@ def uv_clamp(el, x, y, snap=False):
         t = max(0.0, min(1.0, y / el["vh"]))
         if snap:
             t = round(t * 10.0) / 10.0        # Ctrl: 10 % 단위
+        elif el.get("bend") and not el.get("_fine"):   # 입꼬리: 0 근처는 0 에
+            from . import atlas_vp as AV
+            if abs(t * 2.0 - 1.0) < AV.BEND_STICK:
+                t = 0.5
         return t, 0.0
     if el["kind"] == "tw":
         from . import atlas_vp as AV
@@ -481,6 +488,8 @@ def values(el, uv):
         i9 = AV._grid_idx(el["m"], el["d"], uv[0], uv[1])
         c9 = max(1, int(el["d"]["cols"]))
         return {("%d-%d" % (i9 // c9, i9 % c9)) if i9 >= 0 else "-": 1.0}
+    if el["kind"] == "open" and el.get("bend"):
+        return {MO.BEND: round(max(-1.0, min(1.0, uv[0] * 2.0 - 1.0)), 4)}
     if el["kind"] == "open":
         import bpy as _b
         from . import atlas as AT
@@ -1221,7 +1230,17 @@ def commit(s, rig, el, uv):
     b = rig.pose.bones[el["h"]]
     x, y = uv_local(el, uv)
     lv = AV._LAST.setdefault(it.uid, {}).setdefault("lv", {})
-    if el["kind"] == "open":
+    if el["kind"] == "open" and el.get("bend"):     # 입꼬리 (-1 ~ +1)
+        p = MO.prop_bend(it)
+        if p not in PV(rig).keys():
+            return False
+        PV(rig)[p] = float(ws.get(MO.BEND, 0.0))
+        b.location[1] = y
+        lv[el["h"]] = round(AV.bend_t(PV(rig)[p]), 4)
+        lv[el["h"] + "#r"] = round(max(0.0, min(1.0, b.location[1]
+                                                / el["vh"])), 4)
+        touched = {p}
+    elif el["kind"] == "open":
         if MO.ex_now(rig, it) < 0:          # 추가 입 전용
             return False
         MO.open_ensure(rig, it)
@@ -1452,8 +1471,8 @@ def extra_lines(rig, el, uv):
     out = []
     try:
         s = bpy.context.scene.fskr
-        if el["kind"] == "open" or (el["kind"] == "tw" and
-                                    int(el["d"].get("tw", 6)) == 7):
+        if (el["kind"] == "open" and not el.get("bend")) or (
+                el["kind"] == "tw" and int(el["d"].get("tw", 6)) == 7):
             pts = anchor_line(s, rig, el)
             if pts:
                 out.append((pts, (0.0, 0.0, 0.0, 0.8), 5.5))
@@ -3037,6 +3056,8 @@ def locked_el(s, rig, el):
         it = AT._find(s, el["uid"])
         if it is None:
             return False
+        if el["kind"] == "open" and el.get("bend"):
+            return False                    # 입꼬리는 언제나 움직임
         if el["kind"] == "open":            # 열림/닫힘은 추가 입 전용
             from . import mouth as MO
             return MO.ex_now(rig, it) < 0

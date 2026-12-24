@@ -345,6 +345,67 @@ def run():
               GZ.grid_rest(s, rig, gr, ok_cells[1]) == -1
               and not GZ.rest_marks(s, rig))
 
+    # (새 슬라이더가 생겼으니 컨트롤러를 한 번 다시 만듦: 실제로는 자동)
+    if AV.vp_stale(rig, it):
+        AV.vp_schedule(it.uid)
+        AV._auto_tick()
+    gr = next(e for e in GZ.elements(s, rig) if e["kind"] == "grid")
+
+    # 상태 입은 A·I·U·E·O 로 말할 때도: 추가 입 없이 모음이 다 내려가면 나옴
+    if len(ok_cells) >= 2:
+        GZ.grid_rest(s, rig, gr, ok_cells[1])
+        hv = CO.PV(rig)
+        hv[MO.prop_ex(it)] = -1
+        pa = MO.prop(it, "A")
+        for k9 in MO.keys(it)[1:]:
+            if MO.prop(it, k9) in hv.keys():
+                hv[MO.prop(it, k9)] = 0.0
+        CO.VT(rig)
+        C.view_layer.update()
+        r_cl = MO.rest_showing(rig, it)
+        e_cl = MO.ex_edit(rig, it)
+        on_cl = AV.tw_on(rig, it, 0) and not AV.tw_locked(rig, it, 0)
+        hv[pa] = 1.0
+        CO.VT(rig)
+        C.view_layer.update()
+        r_op = MO.rest_showing(rig, it)
+        hv[pa] = 0.0
+        ng9 = bpy.data.node_groups.get(MO.group_name(it))
+        check("rest mouth: also shown in A·I·U·E·O mode when closed",
+              r_cl and not r_op and e_cl == ok_cells[1] and on_cl
+              and ng9 is not None and "RestOn" in ng9.nodes,
+              "%s %s %s %s" % (r_cl, r_op, e_cl, on_cl))
+        GZ.grid_rest(s, rig, gr, ok_cells[1])      # 다시 없앰
+        hv[MO.prop_rest(it)] = -1
+
+    # 입꼬리 슬라이더: 뷰포트에서 끌면 값이 -1 ~ +1 로 써짐, 가운데 = 0
+    bd = [e for e in GZ.elements(s, rig)
+          if e["kind"] == "open" and e.get("bend")]
+    okb = len(bd) == 1
+    msg = ""
+    if okb:
+        bd = bd[0]
+        pb9 = MO.prop_bend(it)
+        GZ.commit(s, rig, bd, (1.0, 0.0))
+        v_hi = float(CO.PV(rig)[pb9])
+        GZ.commit(s, rig, bd, (0.25, 0.0))
+        v_lo = float(CO.PV(rig)[pb9])
+        y_lo = rig.pose.bones[bd["h"]].location[1] / bd["vh"]
+        st9 = GZ.uv_clamp(bd, 0.0, 0.51 * bd["vh"])[0]   # 0 근처는 0 에 붙음
+        CO.PV(rig)[pb9] = -1.0                     # 값이 밖에서 바뀌면 손잡이도
+        AV._sync_one(sc, s, rig, it, from_frame=True)
+        y_ext = rig.pose.bones[bd["h"]].location[1] / bd["vh"]
+        CO.PV(rig)[pb9] = 0.0
+        AV._sync_one(sc, s, rig, it, from_frame=True)
+        ng9 = bpy.data.node_groups.get(MO.group_name(it))
+        okb = (abs(v_hi - 1.0) < 1e-4 and abs(v_lo + 0.5) < 1e-4
+               and abs(y_lo - 0.25) < 1e-3 and abs(y_ext) < 1e-3
+               and abs(st9 - 0.5) < 1e-6
+               and not GZ.locked_el(s, rig, bd)
+               and ng9 is not None and "L_BEND" in ng9.nodes)
+        msg = "%s %s %s %s" % (v_hi, v_lo, y_lo, y_ext)
+    check("mouth corners slider in the viewport", okb, msg)
+
     # ---- 4. 키: 입 + 시선 ----
     C, sc, s, rig = load()
     it = [i for i in s.atlases if AT.is_morph(i)][0]

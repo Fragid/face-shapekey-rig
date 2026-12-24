@@ -161,6 +161,12 @@ def _sliders_morph(it):
                     "H": round(H9, 4),
                     "ticks": [_tr("닫힘"), _tr("열림")],
                     "props": {MO.OPEN: MO.prop_open(it)}})
+        # 입꼬리: 벌림 슬라이더 옆의 세로 슬라이더 (가운데 = 0, 위 = 올림). 키가 찍힘
+        out.append({"kind": "open", "bend": True, "h": b + "_bnd",
+                    "f": b + "_bnd_frame", "s": b + "_bnd_sel", "n": 2,
+                    "name": _tr("입꼬리"), "H": round(H9, 4),
+                    "ticks": ["−", "0", "+"],
+                    "props": {MO.BEND: MO.prop_bend(it)}})
     if ok:      # 지금 고른 추가 입의 '다문 높이'와 '고정할 곳'
         out.append({"kind": "tw", "h": b + "_twA", "f": b + "_twA_frame",
                     "s": b + "_twA_sel", "n": 2, "tw": 7,
@@ -1010,13 +1016,11 @@ def _layout(it, cols, rows, cw, ch, step):
             pos.append((xp, y0))
             if "pos" not in col:
                 x += d["L"] + 0.075
-            foot = max(foot, -(y0 - 0.025))
+            foot = max(foot, -(y0 - 0.045))        # 이름('배율')이 레일 아래에
         elif d["kind"] == "open":
             y0 = top_y - 0.04 - d["H"]             # 격자와 위·아래를 맞춤
             pos.append((x + 0.03, y0))
-            x += 0.075
-            if any(e9.get("tw") == 9 for e9 in sls):
-                x += 0.03                          # '배율' 글자가 들어갈 자리
+            x += 0.075 if d.get("bend") else 0.07
             foot = max(foot, -(y0 - 0.04))
         elif d["kind"] == "tw" and d.get("ax") == 0:
             # 가로 슬라이더 (크기): AEIOU 패드 아래에 한 줄씩. 이름은 레일 왼쪽
@@ -1213,6 +1217,7 @@ def vp_build(context, s, it):
                     "props": d.get("props"), "ok": d.get("ok"),
                     "tw": d.get("tw"), "px": d.get("px"), "py": d.get("py"),
                     "H": d.get("H"), "ax": d.get("ax"), "L": d.get("L"),
+                    "bend": d.get("bend"),
                     "base": d.get("base"), "R": d.get("R"),
                     "cols": d.get("cols"), "rows": d.get("rows"),
                     "cw": d.get("cw"), "ch": d.get("ch")}
@@ -1481,6 +1486,19 @@ def vp_build(context, s, it):
             ob = _label(context, rig, "%s_pos" % nm["lbl"], d["name"],
                         0.014, nm["f"], at((sx, sy + _POSM + 0.016, 0.0)))
             ob.data.align_x = 'CENTER'
+        elif d["kind"] == "open" and d.get("bend"):
+            # 입꼬리: 이름은 레일 위, 오른쪽에 작은 눈금 글자 (+ · 0 · −)
+            ob = _label(context, rig, "%s_bnd" % nm["lbl"], "", 0.014,
+                        nm["f"], at((sx, sy + d["H"] + 0.016, 0.0)),
+                        src=[("입꼬리", True)])
+            ob.data.align_x = 'CENTER'
+            tk9 = d.get("ticks") or ("−", "0", "+")
+            for i9, tx9 in enumerate(tk9):
+                ob = _label(context, rig, "%s_bnd%d" % (nm["lbl"], i9),
+                            tx9, 0.011, nm["f"],
+                            at((sx + 0.02, sy + d["H"] * i9 / 2.0 - 0.005,
+                                0.0)))
+                ob.data.align_x = 'LEFT'
         elif d["kind"] == "open":
             # 위 끝 = 열림, 아래 끝 = 닫힘 (레일 위·아래에 가운데 맞춤)
             tk9 = d.get("ticks") or ("", "")
@@ -1490,10 +1508,18 @@ def vp_build(context, s, it):
                             tx9, 0.014, nm["f"], at((sx, sy + yy9, 0.0)))
                 ob.data.align_x = 'CENTER'
         elif d["kind"] == "tw" and d.get("ax") == 0:
-            ob = _label(context, rig, "%s_w%s" % (nm["lbl"], d["h"][-1:]),
-                        d["name"], 0.0125, nm["f"],
-                        at((sx - 0.046, sy - 0.005, 0.0)))
-            ob.data.align_x = 'LEFT'
+            if d.get("tw") == 9:       # 배율: 이름은 레일 아래 가운데
+                ob = _label(context, rig, "%s_w%s" % (nm["lbl"],
+                                                      d["h"][-1:]),
+                            d["name"], 0.0125, nm["f"],
+                            at((sx + d["L"] / 2.0, sy - 0.032, 0.0)))
+                ob.data.align_x = 'CENTER'
+            else:
+                ob = _label(context, rig, "%s_w%s" % (nm["lbl"],
+                                                      d["h"][-1:]),
+                            d["name"], 0.0125, nm["f"],
+                            at((sx - 0.046, sy - 0.005, 0.0)))
+                ob.data.align_x = 'LEFT'
             if d.get("tw") in (8, 9):              # 가운데 눈금의 뜻
                 ob = _label(context, rig, "%s_wc%d" % (nm["lbl"], d["tw"]),
                             "100%" if d["tw"] == 8 else "×1",
@@ -1780,6 +1806,9 @@ def _sync_one(scene, s, rig, it, from_frame=False):
         if d["kind"] == "tw":
             _sync_tw(rig, it, m, d, b, lv_last, from_frame)
             continue
+        if d["kind"] == "open" and d.get("bend"):
+            _sync_bend(rig, it, m, d, b, lv_last, from_frame)
+            continue
         if d["kind"] == "open":
             _sync_open(rig, it, m, d, b, lv_last, from_frame)
             continue
@@ -1847,7 +1876,8 @@ def tw_on(rig, it, k):
     """이 슬라이더가 지금 움직일 수 있는지 (배율은 언제나, 나머지는 추가 입을
     골랐을 때)."""
     from . import mouth as MO
-    return k == 9 or MO.ex_now(rig, it) >= 0
+    return k == 9 or MO.ex_now(rig, it) >= 0 or (
+        k in (0, 1, 8) and MO.rest_showing(rig, it))
 
 
 OPEN_FULL = 0.999
@@ -1971,6 +2001,48 @@ def _sync_open(rig, it, m, d, b, last, from_frame):
                 props.append(p)
         _live_touch(rig, it, vals, props)
         cur = round(MO.open_now(rig, it), 4)
+    last[h] = cur
+    last[rk] = raw
+
+
+BEND_STICK = 0.04   # 입꼬리: 0 근처(±이만큼)는 0 에 붙음
+
+
+def bend_t(v):
+    """입꼬리 값(-1 ~ +1) → 슬라이더 위치(0 ~ 1)."""
+    return max(0.0, min(1.0, (float(v) + 1.0) / 2.0))
+
+
+def bend_v(t, stick=True):
+    v = max(-1.0, min(1.0, float(t) * 2.0 - 1.0))
+    if stick and abs(v) < BEND_STICK:
+        v = 0.0
+    return round(v, 4)
+
+
+def _sync_bend(rig, it, m, d, b, last, from_frame):
+    """입꼬리 슬라이더: 가운데 = 0, 위 = 올림, 아래 = 내림. 끌면 값을 씀."""
+    from . import mouth as MO
+    p = MO.prop_bend(it)
+    if p not in PV(rig).keys():
+        return
+    H = float(d.get("H") or 0.2)
+    try:
+        cur = round(bend_t(PV(rig)[p]), 4)
+    except Exception:
+        cur = 0.5
+    raw = round(max(0.0, min(1.0, b.location[1] / H)), 4)
+    h = d["h"]
+    rk = h + "#r"
+    if from_frame or rk not in last or last.get(h) != cur:
+        if raw != cur:                       # 값이 기준
+            b.location[1] = cur * H
+            raw = cur
+    elif last[rk] != raw:                    # 사용자가 끎 (블렌더 기즈모 등)
+        v = bend_v(raw)
+        PV(rig)[p] = v
+        _live_touch(rig, it, {MO.BEND: v}, [p])
+        cur = round(bend_t(v), 4)
     last[h] = cur
     last[rk] = raw
 
