@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.388
+
+- Blink: per-part "Tuck tail" and "Tail range". As the eye closes, whatever
+  hangs below the line at the outer end of a non-squashing part (the hook of
+  an eyelash) is flattened into the line's lower edge; the line and its tip
+  are untouched. The top edge and line thickness are measured from the art.
+- tests/check.py: check for the tail nodes.
+
 ## v1.0.387
 
 - Blink: per-part "Bend when closing" for the non-squashing parts

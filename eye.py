@@ -2394,14 +2394,23 @@ def _sylk_set(self, v):
 
 
 BLK_BEND = "BLK_bend_"       # + 파츠 lid: 감을 때 휘는 양 (파츠 높이의 배수)
+BLK_TAIL = "BLK_tail_"       # + lid: 꼬리를 접는 양 (0 ~ 1)
+BLK_TAILW = "BLK_tailw_"     # + lid: 꼬리 범위 (바깥 끝에서, 반폭의 배수)
+
+
+def _bend_vals(L):
+    """감을 때 휘기 · 꼬리 접기의 값 노드 이름 → 값."""
+    return {BLK_BEND + L.lid: float(L.blink_bend) / 100.0,
+            BLK_TAIL + L.lid: min(0.97, float(L.blink_tail) / 100.0),
+            BLK_TAILW + L.lid: max(0.05, float(L.blink_tail_w) / 100.0)}
 
 
 def _bend_cb(self, context):
-    """감을 때 휘기: 값 노드만 바꾼다 (다시 만들지 않음). 노드가 아직 없으면 한 번
-    다시 만듦."""
+    """감을 때 휘기 · 꼬리 접기: 값 노드만 바꾼다 (다시 만들지 않음). 노드가 아직
+    없으면 한 번 다시 만듦."""
     try:
-        v = float(self.blink_bend) / 100.0
-        found = False
+        vals = _bend_vals(self)
+        miss = False
         for sc in bpy.data.scenes:
             s = getattr(sc, "fskr", None)
             if s is None:
@@ -2410,12 +2419,16 @@ def _bend_cb(self, context):
                 if not any(L.as_pointer() == self.as_pointer()
                            for L in st.layers):
                     continue
-                for m in blink_mats(st):
-                    nd = m.node_tree.nodes.get(BLK_BEND + self.lid)
-                    if nd is not None:
-                        nd.outputs[0].default_value = v
-                        found = True
-        if not found and v > 0.0:
+                ms = blink_mats(st)
+                miss = miss or not ms
+                for m in ms:
+                    for nm, v in vals.items():
+                        nd = m.node_tree.nodes.get(nm)
+                        if nd is not None:
+                            nd.outputs[0].default_value = v
+                        else:
+                            miss = True
+        if miss and (self.blink_bend > 0.0 or self.blink_tail > 0.0):
             _rebuild_cb(self, context)
     except Exception as e:
         print("FSKR blink bend:", e)
@@ -2519,6 +2532,17 @@ class FSKR_EyeLayer(bpy.types.PropertyGroup):
         description="눈을 감을수록 이 파츠가 반대쪽으로 휩니다 (∩ 모양 속눈썹이 "
                     "펴졌다가 ∪ 모양으로). 선 두께는 그대로입니다. 0 = 휘지 않음, "
                     "값은 파츠 높이 대비 %: 다 감은 모양을 보면서 맞추세요")
+    blink_tail: bpy.props.FloatProperty(
+        name="꼬리 접기", default=0.0, min=0.0, max=100.0,
+        subtype='PERCENTAGE', precision=0, update=_bend_cb,
+        description="눈을 감을수록 이 파츠의 바깥쪽 끝에서 선 아래로 삐친 부분"
+                    "(꼬리)을 선 쪽으로 납작하게 접어 넣습니다. 선 자체는 "
+                    "그대로입니다. 0 = 접지 않음")
+    blink_tail_w: bpy.props.FloatProperty(
+        name="꼬리 범위", default=45.0, min=5.0, max=100.0,
+        subtype='PERCENTAGE', precision=0, update=_bend_cb,
+        description="바깥쪽 끝에서 어디까지를 꼬리로 볼지 (파츠 반폭 대비 %). "
+                    "꼬리가 다 안 접히면 올리고, 선까지 깎이면 내리세요")
     brow: bpy.props.BoolProperty(
         name="눈썹", default=False, update=_rebuild_cb,
         description="눈썹 컨트롤러(왼쪽 · 오른쪽 따로 이동 · 회전)로 움직이는 "
@@ -4689,7 +4713,8 @@ def blink_anchor_v(s, lst, A):
 
 def blink_arch(s, lst, A):
     """파츠 그림이 캔버스에서 차지하는 자리, 눈마다:
-    {'lo': (가운데 U, 반폭, 높이), 'hi': (...)}  — lo = 캔버스 U ≤ 0.5 쪽 눈.
+    {'lo': (가운데 U, 반폭, 높이, 윗선 c0, 윗선 c1, 선 두께), 'hi': (...)}
+    — lo = 캔버스 U ≤ 0.5 쪽 눈. 윗선 = 바깥쪽 끝의 윗선 V = c0 + c1·to.
     한쪽에만 있으면 양쪽에 같은 값."""
     out = {}
     try:
@@ -4718,18 +4743,49 @@ def blink_arch(s, lst, A):
                 if int(mk.sum()) < 8:
                     continue
                 uu, vv = u[mk], v[mk]
-                out[sd] = (float((uu.min() + uu.max()) / 2.0),
-                           max(1e-4, float((uu.max() - uu.min()) / 2.0)),
-                           float(vv.max() - vv.min()))
+                uc = float((uu.min() + uu.max()) / 2.0)
+                hw = max(1e-4, float((uu.max() - uu.min()) / 2.0))
+                # 바깥쪽 절반의 윗선 (꼬리를 접어 붙일 선): 윗선 V = c0 + c1·to,
+                # to = 가운데 0 → 바깥 끝 1
+                to = (uu - uc) / hw * (1.0 if sd == "hi" else -1.0)
+                c0, c1 = float(vv.max()), 0.0
+                try:
+                    bx, by = [], []
+                    for i9 in range(12):
+                        lo9 = 0.4 + 0.6 * i9 / 12.0
+                        m9 = (to >= lo9) & (to < lo9 + 0.05)
+                        if int(m9.sum()) >= 2:
+                            bx.append(lo9 + 0.025)
+                            by.append(float(vv[m9].max()))
+                    if len(bx) >= 3:
+                        c1, c0 = [float(x) for x in np.polyfit(bx, by, 1)]
+                    elif by:
+                        c0 = float(np.mean(by))
+                except Exception:
+                    pass
+                # 선 두께: 꼬리가 시작되기 전(가운데 ~ 바깥 60 %)의 세로 폭
+                th = float(vv.max() - vv.min()) * 0.3
+                try:
+                    ths = []
+                    for i9 in range(8):
+                        lo9 = 0.2 + 0.4 * i9 / 8.0
+                        m9 = (to >= lo9) & (to < lo9 + 0.05)
+                        if int(m9.sum()) >= 2:
+                            ths.append(float(vv[m9].max() - vv[m9].min()))
+                    if ths:
+                        th = float(np.median(ths))
+                except Exception:
+                    pass
+                out[sd] = (uc, hw, float(vv.max() - vv.min()), c0, c1, th)
     except Exception as e:
         print("FSKR blink arch:", e)
     # 그림이 한쪽 눈에만 있으면 반대쪽 눈은 얼굴 가운데(U = 0.5)를 기준으로
     # 거울처럼 그려진 것: 가운데 자리도 뒤집어서 씀
     for sd, ot in (("lo", "hi"), ("hi", "lo")):
         if sd not in out and ot in out:
-            uc, hw, hh = out[ot]
-            out[sd] = (1.0 - uc, hw, hh)
-    one = (0.5, 0.5, 0.0)
+            uc, hw, hh, c0, c1, th = out[ot]
+            out[sd] = (1.0 - uc, hw, hh, c0, c1, th)
+    one = (0.5, 0.5, 0.0, 0.5, 0.0, 0.0)
     return {"lo": out.get("lo", one), "hi": out.get("hi", one)}
 
 
@@ -5310,14 +5366,15 @@ def _eye_mat(s, st, over=False, plate=False):
 
         bend_nd = {}
 
-        def blk_bend_val(mv):
-            """감을 때 휘는 양 (파츠마다 값 노드 하나: 슬라이더가 바로 바꿈)."""
-            nd = bend_nd.get(mv.lid)
+        def blk_bend_val(mv, pre=BLK_BEND):
+            """감을 때 휘는 양 · 꼬리 접기 (파츠마다 값 노드: 슬라이더가 바로 바꿈)."""
+            nm9 = pre + mv.lid
+            nd = bend_nd.get(nm9)
             if nd is None:
                 nd = node('ShaderNodeValue', -2500, -1100 - 40 * len(bend_nd))
-                nd.name = nd.label = BLK_BEND + mv.lid
-                nd.outputs[0].default_value = float(mv.blink_bend) / 100.0
-                bend_nd[mv.lid] = nd
+                nd.name = nd.label = nm9
+                nd.outputs[0].default_value = _bend_vals(mv)[nm9]
+                bend_nd[nm9] = nd
             return nd.outputs[0]
 
         def blk_mv(uv, x9, y9, vc, mv=None):
@@ -5338,7 +5395,8 @@ def _eye_mat(s, st, over=False, plate=False):
                 # 감을수록 반대쪽으로 휨: 가운데는 내려가고 양 끝은 올라감
                 #   그림이 옮겨지는 양 D = 휘기·높이·감김·(t² − ½),  t = (u − 가운데)/반폭
                 ar = blink_arch(s, lst, mv)
-                (uc0, hw0, hh0), (uc1, hw1, hh1) = ar["lo"], ar["hi"]
+                (uc0, hw0, hh0, ta0, tb0, tk0), \
+                    (uc1, hw1, hh1, ta1, tb1, tk1) = ar["lo"], ar["hi"]
                 def pick(v0, v1, yy):       # 눈마다 다른 숫자
                     return math('ADD', math('MULTIPLY', sel, v1 - v0,
                                             x9 + 30, yy), v0, x9 + 60, yy)
@@ -5361,6 +5419,51 @@ def _eye_mat(s, st, over=False, plate=False):
                                x9 + 210, y9 - 100),
                           x9 + 240, y9 - 100)
                 vy = math('SUBTRACT', vy, dd, x9 + 270, y9 + 40)
+                # 꼬리 접기: 바깥쪽 끝에서 선 아래로 삐친 부분(꼬리)만 선의 아랫변
+                # 쪽으로 납작하게 접어 넣음. 선 자체(윗선 ~ 윗선 − 두께)는 그대로.
+                #   to = 가운데 0 → 바깥 끝 1,  w = 꼬리 범위에 들어서면 곧 1
+                #   아랫변 Lb = 윗선 − 두께,  d = max(Lb − 높이, 0)
+                #   읽는 높이 = 높이 − d·(1/s − 1),  s = 1 − 접기·감김·w
+                to = math('MULTIPLY', tt,
+                          math('SUBTRACT', math('MULTIPLY', sel, 2.0,
+                                                x9 + 60, y9 - 220), 1.0,
+                               x9 + 90, y9 - 220), x9 + 120, y9 - 220)
+                tw9 = blk_bend_val(mv, BLK_TAILW)
+                xw = math('DIVIDE',
+                          math('SUBTRACT', to,
+                               math('SUBTRACT', 1.0, tw9, x9 + 90, y9 - 260),
+                               x9 + 120, y9 - 260),
+                          math('MULTIPLY', tw9, 0.15, x9 + 120, y9 - 300),
+                          x9 + 150, y9 - 260)
+                xw.node.use_clamp = True
+                ww = math('MULTIPLY', math('MULTIPLY', xw, xw,
+                                           x9 + 180, y9 - 260),
+                          math('SUBTRACT', 3.0,
+                               math('MULTIPLY', xw, 2.0, x9 + 180, y9 - 300),
+                               x9 + 210, y9 - 300), x9 + 240, y9 - 260)
+                sc9 = math('MAXIMUM', math(
+                    'SUBTRACT', 1.0,
+                    math('MULTIPLY',
+                         math('MULTIPLY', blk_bend_val(mv, BLK_TAIL),
+                              cl9, x9 + 210, y9 - 340), ww,
+                         x9 + 240, y9 - 340), x9 + 270, y9 - 340),
+                    0.03, x9 + 300, y9 - 340)
+                lb9 = math('SUBTRACT',
+                           math('ADD', pick(ta0, ta1, y9 - 380),
+                                math('MULTIPLY', pick(tb0, tb1, y9 - 420),
+                                     to, x9 + 150, y9 - 420),
+                                x9 + 180, y9 - 380),
+                           pick(tk0, tk1, y9 - 460), x9 + 210, y9 - 380)
+                d9 = math('MAXIMUM',
+                          math('SUBTRACT', lb9, vy, x9 + 300, y9 - 380), 0.0,
+                          x9 + 330, y9 - 380)
+                vy = math('SUBTRACT', vy,
+                          math('MULTIPLY', d9,
+                               math('SUBTRACT',
+                                    math('DIVIDE', 1.0, sc9,
+                                         x9 + 330, y9 - 340), 1.0,
+                                    x9 + 360, y9 - 340),
+                               x9 + 390, y9 - 380), x9 + 420, y9 + 40)
             cb9 = node('ShaderNodeCombineXYZ', x9 + 180, y9)
             link(sp9.outputs[0], cb9.inputs[0])
             link(vy, cb9.inputs[1])

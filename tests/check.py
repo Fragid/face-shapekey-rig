@@ -584,6 +584,16 @@ def run():
         L9.blink_bend = 60.0
         ids1 = [m.node_tree.nodes[0].as_pointer() for m in EY.blink_mats(st9)]
         v9 = [n.outputs[0].default_value for n in nds if n is not None]
+        L9.blink_tail = 80.0                       # 꼬리 접기도 같은 식으로
+        ids2 = [m.node_tree.nodes[0].as_pointer() for m in EY.blink_mats(st9)]
+        tl9 = [m.node_tree.nodes[EY.BLK_TAIL + L9.lid].outputs[0].default_value
+               for m in EY.blink_mats(st9)
+               if (EY.BLK_TAIL + L9.lid) in m.node_tree.nodes]
+        L9.blink_tail = 0.0
+        check("blink tail tuck: live value node per part (%s)" % st9.uid,
+              len(tl9) == len(nds) and all(abs(x - 0.8) < 1e-6 for x in tl9)
+              and ids2 == ids1 and len(ar9["lo"]) == 6 and ar9["lo"][5] > 0,
+              "%s %s" % (tl9, ar9["lo"]))
         L9.blink_bend = 0.0
         check("blink bend: live value node per part (%s)" % st9.uid,
               bool(nds) and all(n is not None for n in nds)
