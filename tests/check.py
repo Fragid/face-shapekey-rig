@@ -712,6 +712,43 @@ def run():
     except Exception as e9:
         check("panel notes: drawn in the panel plane", False, str(e9))
 
+    # ---- 임시 값(끄는 동안 셰이더가 리그 값 대신 보는 값)이 켜진 채 남으면 안 됨 ----
+    #      (남으면 키 · 립싱크 값이 화면에 안 나와 입이 굳는다)
+    try:
+        for it9 in s.atlases:
+            if not AT.is_morph(it9) or not MO._live_obs(it9):
+                continue
+            ob9 = MO._live_obs(it9)[0]
+            on9 = MO.live_name(it9, "on")
+            sc9 = bpy.context.scene
+            ex0 = MO.ex_now(rig, it9)
+            # (1) 추가 입 전용 '열림' 슬라이더를 추가 입 없이 끌었다 놓음
+            PV9 = MO.PV(rig)
+            PV9[MO.prop_ex(it9)] = -1
+            MO.live_off(it9)
+            r1 = None
+            for el9 in GZ.elements(s, rig):
+                if el9["kind"] == "open" and not el9.get("bend") \
+                        and el9["uid"] == it9.uid:
+                    GZ.live(s, rig, el9, (0.6, 0.0))
+                    GZ.commit(s, rig, el9, (0.6, 0.0))
+                    r1 = float(ob9.get(on9, 0.0))
+                    break
+            # (2) 어떻게든 켜진 채 남았더라도 프레임이 바뀌면 꺼져야 함
+            MO.live_set(rig, it9, {})
+            r2a = float(ob9.get(on9, 0.0))
+            sc9.frame_set(sc9.frame_current + 1)
+            r2b = float(ob9.get(on9, 0.0))
+            sc9.frame_set(sc9.frame_current - 1)
+            PV9[MO.prop_ex(it9)] = ex0
+            check("mouth live values never left on (%s)" % it9.uid,
+                  (r1 is None or r1 < 0.5) and r2a > 0.5 and r2b < 0.5,
+                  "after open-slider drag %s, set %s, after frame change %s"
+                  % (r1, r2a, r2b))
+            break
+    except Exception as e9:
+        check("mouth live values never left on", False, str(e9))
+
     # ---- 감정표현 Plane 이 숨겨져 있으면: 경고가 뜨고, 칸을 켜면 다시 보임 ----
     from face_shapekey_rig import emote as EM
     est9 = EM.host(s)

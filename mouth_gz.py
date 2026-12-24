@@ -780,6 +780,9 @@ def live(s, rig, el, uv):
             PV(rig)[el["prop"]] = int(idx)
             VT(rig)
         return True
+    if el["kind"] == "open" and not el.get("bend") and \
+            MO.ex_now(rig, it) < 0:
+        return False        # 추가 입 전용: 고른 게 없으면 임시 값도 켜지 않음
     return MO.live_set(rig, it, values(el, uv))
 
 
@@ -1230,9 +1233,12 @@ def commit(s, rig, el, uv):
     b = rig.pose.bones[el["h"]]
     x, y = uv_local(el, uv)
     lv = AV._LAST.setdefault(it.uid, {}).setdefault("lv", {})
+    # (아래에서 값을 못 쓰고 그만두더라도 임시 값은 꺼야 한다: 켜진 채 남으면
+    #  셰이더가 키 · 드라이버 값 대신 임시 값만 봐서 입이 굳는다)
     if el["kind"] == "open" and el.get("bend"):     # 입꼬리 (-1 ~ +1)
         p = MO.prop_bend(it)
         if p not in PV(rig).keys():
+            MO.live_off(it)
             return False
         PV(rig)[p] = float(ws.get(MO.BEND, 0.0))
         b.location[1] = y
@@ -1242,6 +1248,7 @@ def commit(s, rig, el, uv):
         touched = {p}
     elif el["kind"] == "open":
         if MO.ex_now(rig, it) < 0:          # 추가 입 전용
+            MO.live_off(it)
             return False
         MO.open_ensure(rig, it)
         props = {k: p for k, p in el["props"].items() if p in PV(rig).keys()}
@@ -1268,6 +1275,7 @@ def commit(s, rig, el, uv):
     else:
         p = el["prop"]
         if p not in PV(rig).keys():
+            MO.live_off(it)
             return False
         u = round(float(uv[0]), 4)
         PV(rig)[p] = u

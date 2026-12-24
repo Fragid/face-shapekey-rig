@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.397
+
+- Fixed: mouth frozen in the viewport although lipsync / keys change the
+  values (render was fine). The "live" override the shader reads while a
+  handle is dragged could stay on: dragging the extra-mouth open/close slider
+  with no extra mouth selected turned it on and `commit` returned early
+  without turning it off.
+  - `mouth_gz.live`: that slider no longer turns the override on without an
+    extra mouth; `commit` turns it off on every early return.
+  - `atlas_vp._live_end`: `live_off` in `finally`.
+  - `atlas_vp.live_guard`: any override left on is cleared on frame change.
+- tests/check.py: check for the stuck override.
+
 ## v1.0.396
 
 - warm.py: only wait for the shader when the addon itself rebuilt a node tree

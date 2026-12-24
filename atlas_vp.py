@@ -2191,12 +2191,14 @@ def _live_end(uid):
         if it is None or rig is None:
             return
         from .mouth import key_lin, live_off
-        if _autokey_on(it):
-            for p in e["props"]:
-                if p in PV(rig).keys():
-                    key_lin(rig, p)
-        _tag(rig, it)
-        live_off(it)
+        try:
+            if _autokey_on(it):
+                for p in e["props"]:
+                    if p in PV(rig).keys():
+                        key_lin(rig, p)
+            _tag(rig, it)
+        finally:
+            live_off(it)        # (키 넣기가 실패해도 임시 값은 반드시 끔)
     except Exception as ex:
         print("FSKR mouth live:", ex)
 
@@ -2470,8 +2472,29 @@ def _on_depsgraph(scene, depsgraph=None):
         pass
 
 
+def live_guard(scene=None):
+    """끄는 중이 아닌데 임시 값(셰이더가 리그 값 대신 보는 값)이 켜져 있으면 끈다.
+    켜진 채 남으면 키 · 드라이버 값이 화면에 안 나와 입이 굳는다. 끈 개수."""
+    n = 0
+    try:
+        from .mouth import _live_obs, live_name, live_off
+        s = (scene or bpy.context.scene).fskr
+        for it in s.atlases:
+            if it.uid in _LIVE:
+                continue                    # 본 손잡이를 끄는 중
+            for ob in _live_obs(it):
+                if float(ob.get(live_name(it, "on"), 0.0)) > 0.5:
+                    live_off(it)
+                    n += 1
+                    break
+    except Exception as e:
+        print("FSKR live guard:", e)
+    return n
+
+
 @bpy.app.handlers.persistent
 def _on_frame(scene, depsgraph=None):
+    live_guard(scene)       # 프레임이 바뀜: 이제부터는 키 값이 나와야 함
     if scrub_mark(scene):
         return
     _sync_all(scene, True)
