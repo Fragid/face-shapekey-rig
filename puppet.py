@@ -2616,6 +2616,7 @@ def _brow_tick():
                         print("FSKR flatten upgrade:", e)
                     try:        # 깜빡임 숫자 (기본값이 바뀌면 캔버스 값도 맞춤)
                         from . import eye as EY9
+                        EY9.blink_upgrade(s)
                         for st9 in s.eyes:
                             if getattr(st9, "blink_on", False):
                                 EY9.blink_values(st9)

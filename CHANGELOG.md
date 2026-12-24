@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.385
+
+- Blink: "closed height" goes down to -50 %. At 0 % or below the squashed
+  parts (eye white, iris, highlights) are not drawn at all when fully closed
+  (a hairline remained at the 0.2 % floor); below 0 % the non-squashing parts
+  (eyelashes) travel past the baseline by that much and overlap further.
+- Eye materials built by older versions are rebuilt once on load.
+
 ## v1.0.384
 
 - Blink: "closed height" default 6 % -> 1 % and the slider goes down to 0 %

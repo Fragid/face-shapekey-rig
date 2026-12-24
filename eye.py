@@ -2896,9 +2896,11 @@ class FSKR_EyeStack(bpy.types.PropertyGroup):
         description="눈이 감기며 모이는 높이 (캔버스 세로 위치, 0 = 아래 끝, "
                     "1 = 위 끝). 기준선 보기를 켜고 맞추세요")
     blink_min: bpy.props.FloatProperty(
-        name="다 감았을 때 높이", default=1.0, min=0.0, max=100.0,
+        name="다 감았을 때 높이", default=1.0, min=-50.0, max=100.0,
         subtype='PERCENTAGE', precision=1, update=_blink_cb,
-        description="다 감았을 때 눈의 세로 크기 (뜬 눈 대비 %)")
+        description="다 감았을 때 눈의 세로 크기 (뜬 눈 대비 %). 0 이하면 다 "
+                    "감았을 때 눌리는 파츠(흰자 · 눈동자)는 사라지고, 속눈썹은 "
+                    "기준 높이를 그만큼 더 지나가서 더 꽉 감깁니다")
     blink_line: bpy.props.BoolProperty(
         name="기준선 보기", default=False, update=_blink_cb,
         description="기준 높이를 얼굴 위에 초록 선으로 보여 줍니다 (맞춘 뒤 "
@@ -4813,7 +4815,9 @@ def lash_ready(s, st):
         m.node_tree.nodes.get("LSH_c_L") is not None for m in blink_mats(st))
 
 
-BLK_MIN = 0.002     # 다 감았을 때 높이의 바닥 (0 이면 나눗셈이 터짐): 사실상 안 보임
+BLK_MIN = 0.002     # 눌린 높이 k 의 바닥 (0 이면 나눗셈이 터짐)
+BLK_HIDE = 0.004    # k 가 이보다 작으면 눌리는 파츠를 아예 안 그림
+BLK_FAR = 1000.0    # 안 그리기 = 그림 밖(캔버스 V + 1000)을 읽게 함
 
 
 BLK_P = {"BLK_base": "fskr_bk_base", "BLK_min": "fskr_bk_min",
@@ -4822,8 +4826,30 @@ BLK_P = {"BLK_base": "fskr_bk_base", "BLK_min": "fskr_bk_min",
 
 def _blink_vals(st):
     return {"BLK_base": float(st.blink_base),
-            "BLK_min": max(BLK_MIN, float(st.blink_min) / 100.0),
+            "BLK_min": float(st.blink_min) / 100.0,
             "BLK_line": 1.0 if st.blink_line else 0.0}
+
+
+def blink_hide_ok(st):
+    """다 감았을 때 눌리는 파츠를 숨기는 노드가 있는가 (1.0.385부터)."""
+    ms = blink_mats(st)
+    return bool(ms) and all(
+        m.node_tree.nodes.get("BLK_min") is None
+        or m.node_tree.nodes.get("BLK_hid_L") is not None for m in ms)
+
+
+def blink_upgrade(s):
+    """예전 버전으로 만든 깜빡임 머티리얼을 한 번 다시 만듦. 다시 만든 개수."""
+    n = 0
+    for st in s.eyes:
+        try:
+            if getattr(st, "blink_on", False) and st.built \
+                    and not blink_hide_ok(st):
+                eye_build(s, st)
+                n += 1
+        except Exception as e:
+            print("FSKR blink upgrade:", e)
+    return n
 
 
 def blink_live_ok(st):
@@ -5053,7 +5079,7 @@ def _eye_mat(s, st, over=False, plate=False):
                     mob[BLINK_L + sd] = 0.0
         bmn = node('ShaderNodeValue', -2500, -300)
         bmn.name = bmn.label = "BLK_min"
-        bmn.outputs[0].default_value = max(BLK_MIN, lst.blink_min / 100.0)
+        bmn.outputs[0].default_value = lst.blink_min / 100.0
         bby = node('ShaderNodeValue', -2500, -400)
         bby.name = bby.label = "BLK_base"
         bby.outputs[0].default_value = lst.blink_base
@@ -5064,7 +5090,7 @@ def _eye_mat(s, st, over=False, plate=False):
                 _drv_vars(_nd9.outputs[0], None, "v",
                           [("v", mob, '["%s"]' % BLK_P[_nm9])])
         b1m = math('SUBTRACT', 1.0, bmn.outputs[0], -2350, -300)
-        binv, bloc, bk = {}, {}, {}
+        binv, bloc, bk, bhid = {}, {}, {}, {}
         for i9, sd in enumerate(("L", "R")):
             cv9 = node('ShaderNodeValue', -2500, -520 - 220 * i9)
             cv9.name = cv9.label = "BLK_c_" + sd
@@ -5081,8 +5107,15 @@ def _eye_mat(s, st, over=False, plate=False):
                       math('MULTIPLY', cv9.outputs[0], b1m,
                            -2350, -520 - 220 * i9),
                       -2250, -520 - 220 * i9)
-            bk[sd] = k9
-            binv[sd] = math('DIVIDE', 1.0, k9, -2150, -520 - 220 * i9)
+            bk[sd] = k9     # (0 아래로도 감: 속눈썹은 기준 높이를 지나침)
+            hd9 = math('LESS_THAN', k9, BLK_HIDE, -2200, -470 - 220 * i9)
+            hd9.node.name = hd9.node.label = "BLK_hid_" + sd
+            bhid[sd] = math('MULTIPLY', hd9, BLK_FAR,
+                            -2150, -470 - 220 * i9)
+            binv[sd] = math('DIVIDE', 1.0,
+                            math('MAXIMUM', k9, BLK_MIN,
+                                 -2200, -520 - 220 * i9),
+                            -2150, -520 - 220 * i9)
             bloc[sd] = math('MULTIPLY', bby.outputs[0],
                             math('SUBTRACT', 1.0, binv[sd],
                                  -2050, -580 - 220 * i9),
@@ -5102,6 +5135,7 @@ def _eye_mat(s, st, over=False, plate=False):
         bdi = math('SUBTRACT', binv[hi9], binv[lo9], -1850, -520)
         bdl = math('SUBTRACT', bloc[hi9], bloc[lo9], -1850, -620)
         bdk = math('SUBTRACT', bk[hi9], bk[lo9], -1850, -720)
+        bdh = math('SUBTRACT', bhid[hi9], bhid[lo9], -1850, -800)
 
         # ---- 속눈썹 회전: 왼쪽 · 오른쪽 눈 따로, 찍은 피벗을 중심으로 ----
         #   값(도)은 리그 프로퍼티 LashRot_L / _R (+ 끄는 중인 차이는 캔버스 값).
@@ -5223,6 +5257,10 @@ def _eye_mat(s, st, over=False, plate=False):
                       bloc[lo9], x9 + 90, y9 + 20)
             vy = math('ADD', math('MULTIPLY', sp9.outputs[1], iv,
                                   x9 + 120, y9 + 40), lc, x9 + 150, y9 + 40)
+            # 다 감겨서 높이가 0 이면 그리지 않음 (가는 줄이 남지 않게)
+            vy = math('ADD', vy,
+                      math('ADD', math('MULTIPLY', sel, bdh, x9 + 60, y9 - 20),
+                           bhid[lo9], x9 + 90, y9 - 20), x9 + 165, y9 + 40)
             cb9 = node('ShaderNodeCombineXYZ', x9 + 180, y9)
             link(sp9.outputs[0], cb9.inputs[0])
             link(vy, cb9.inputs[1])
