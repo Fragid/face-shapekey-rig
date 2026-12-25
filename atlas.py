@@ -25,6 +25,7 @@ from .core import (
     _stable_items,
     _tr,
 )
+from .quiet import note as _quiet
 
 
 # ------------------------------------------------------------------
@@ -263,7 +264,7 @@ def _pv_ensure(rig, it):
         try:
             PV(rig).id_properties_ui(p).update(min=-1, max=max(0, n - 1))
         except Exception:
-            pass
+            _quiet()
 
 
 def _pv_active(rig, it):
@@ -283,7 +284,7 @@ def _pv_set(rig, it, r=None, c=None, tcode=None, q=None):
         _PV_STATE["frame"] = (bpy.context.scene.frame_current if on
                               else None)
     except Exception:
-        pass
+        _quiet()
     PV(rig)[_prop_pv(it, "r")] = -1 if r is None else int(r)
     PV(rig)[_prop_pv(it, "c")] = -1 if c is None else int(c)
     PV(rig)[_prop_pv(it, "t")] = -1 if tcode is None else int(tcode)
@@ -291,7 +292,7 @@ def _pv_set(rig, it, r=None, c=None, tcode=None, q=None):
     try:
         VT(rig)
     except Exception:
-        pass
+        _quiet()
 
 
 def _find(s, uid):
@@ -341,7 +342,7 @@ def _ensure_prop(rig, prop, n):
         ui.update(min=0, max=max(0, n - 1), soft_min=0,
                   soft_max=max(0, n - 1), step=1)
     except Exception:
-        pass
+        _quiet()
 
 
 def _fcurves_for(rig, path):
@@ -393,7 +394,7 @@ def _autokey_on(it):
         if preset_editing():
             return False
     except Exception:
-        pass
+        _quiet()
     try:
         sc = bpy.context.scene
         return bool(mouth_autokey(sc.fskr, it)
@@ -409,11 +410,11 @@ def _poke(context=None):
         s = ctx.scene.fskr
         s.ui_mode = s.ui_mode
     except Exception:
-        pass
+        _quiet()
     try:
         ctx.view_layer.update()
     except Exception:
-        pass
+        _quiet()
     _redraw_ui(ctx)
 
 
@@ -457,7 +458,7 @@ def _set_val(it, prop, v, n, key=None):
         if ob is not None:
             ob.update_tag()
     except Exception:
-        pass
+        _quiet()
 
 
 # ----- 썸네일 -----
@@ -619,10 +620,10 @@ def _thumbs_tick():
                 try:
                     _thumbs_build(it)
                 except Exception:
-                    pass
+                    _quiet()
         _redraw_ui(bpy.context)
     except Exception:
-        pass
+        _quiet()
     _PREV_PENDING.clear()
     return None
 
@@ -635,7 +636,7 @@ def _thumbs_request(it):
     try:
         bpy.app.timers.register(_thumbs_tick, first_interval=0.05)
     except Exception:
-        pass
+        _quiet()
 
 
 def _icon(it, r, c):
@@ -758,7 +759,7 @@ def _flap_cache_all():
             for it in s.atlases:
                 _flap_cache(it)
     except Exception:
-        pass
+        _quiet()
 
 
 def _single_update(self, context):
@@ -786,7 +787,7 @@ def _flap_update(self, context):
                 else:
                     _lut_refresh(it)
     except Exception:
-        pass
+        _quiet()
     finally:
         _SIZE_BUSY[0] = False
 
@@ -1041,14 +1042,14 @@ def _lut_refresh(it):
         try:  # RNA로 드라이버를 건드려 즉시 재계산 (표만 바뀐 경우 대비)
             fc.driver.expression = fc.driver.expression
         except Exception:
-            pass
+            _quiet()
     for owner in touched:
         try:
             if isinstance(owner, bpy.types.Material):
                 owner.node_tree.update_tag()
             owner.update_tag()
         except Exception:
-            pass
+            _quiet()
     _poke()
     return len(touched)
 
@@ -1073,7 +1074,7 @@ def _atl_ns_install():
     try:
         bpy.app.driver_namespace["fskr_atl"] = _atl_eval
     except Exception:
-        pass
+        _quiet()
 
 
 @bpy.app.handlers.persistent
@@ -1107,7 +1108,7 @@ def _pv_clear_on_frame(scene, *_args):
                 if ob is not None:
                     ob.update_tag()
     except Exception:
-        pass
+        _quiet()
 
 
 def _drivers_revive():
@@ -1123,7 +1124,7 @@ def _drivers_revive():
                     fc.driver.is_valid = True
                     fc.driver.expression = fc.driver.expression
                 except Exception:
-                    pass
+                    _quiet()
     try:
         for ob in bpy.data.objects:
             fix(ob.animation_data)
@@ -1131,7 +1132,7 @@ def _drivers_revive():
             if m.node_tree is not None:
                 fix(m.node_tree.animation_data)
     except Exception:
-        pass
+        _quiet()
 
 
 @bpy.app.handlers.persistent
@@ -1175,7 +1176,7 @@ def pct_migrate(force=False):
             try:
                 k = _lut_refresh(it)
             except Exception:
-                pass
+                _quiet()
             if not k:   # 칸별 배치 노드가 아직 없는 머티리얼 → 다시 만들기
                 try:
                     from .eye import eye_build, _layer_atlas
@@ -1194,7 +1195,7 @@ def _atl_on_load(*_args):
     try:
         bpy.app.timers.register(_mig_tick, first_interval=0.6)
     except Exception:
-        pass
+        _quiet()
 
 
 def step_node_migrate():
@@ -1251,7 +1252,7 @@ def atlas_register():
     try:
         bpy.app.timers.register(_revive_tick, first_interval=0.3)
     except Exception:
-        pass
+        _quiet()
     app_handler_add(bpy.app.handlers.load_post, _atl_on_load)
 
 
@@ -1372,7 +1373,7 @@ def _owner_atlas(self):
         if at is not None:
             return at
     except Exception:
-        pass
+        _quiet()
     try:
         m = re.search(r"atlases\[(\d+)\]", self.path_from_id())
         return self.id_data.fskr.atlases[int(m.group(1))]
@@ -1459,7 +1460,7 @@ def _mk_single(field):
             if rig is not None:
                 _pv_set(rig, it, src[0], src[1], 3)  # 말하는 중 미리보기
         except Exception:
-            pass
+            _quiet()
         _size_update(it, None)
     return get, set_
 
@@ -1637,7 +1638,7 @@ def _step_update(self, context, step):
             _pv_set(rig, it, src[0] if src else None,
                     src[1] if src else None, code, qi)
     except Exception:
-        pass
+        _quiet()
     _flap_update(self, context)
 
 
@@ -1949,7 +1950,7 @@ def _atlas_name_cb(self, context):
             from .atlas_vp import _lbl_font
             _lbl_font(ob.data)
         except Exception:
-            pass
+            _quiet()
 
 
 def _mside_cb(self, context):
@@ -2453,7 +2454,7 @@ def _cleanup(it, target=None, method=None):
                 try:
                     ob.driver_remove('modifiers["%s"].%s' % (mn, pp))
                 except Exception:
-                    pass
+                    _quiet()
             ob.modifiers.remove(md)
         for m in _mats(ob):
             nt = m.node_tree
@@ -2463,7 +2464,7 @@ def _cleanup(it, target=None, method=None):
                     try:
                         nd.inputs[sk].driver_remove("default_value")
                     except Exception:
-                        pass
+                        _quiet()
                 src = (nd.inputs["Vector"].links[0].from_socket
                        if nd.inputs["Vector"].is_linked else None)
                 dsts = [lk.to_socket for lk in nd.outputs["Vector"].links]
@@ -2561,30 +2562,30 @@ def _setup_alpha(it):
         try:
             tex.image.alpha_mode = 'STRAIGHT'
         except Exception:
-            pass
+            _quiet()
         # 렌더 방식 (4.2+ EEVEE) / 구버전 블렌드 모드
         if hasattr(m, "surface_render_method"):
             try:
                 m.surface_render_method = 'BLENDED'
             except Exception:
-                pass
+                _quiet()
         if hasattr(m, "blend_method"):
             try:
                 m.blend_method = 'BLEND'
             except Exception:
-                pass
+                _quiet()
         if hasattr(m, "shadow_method"):
             try:
                 m.shadow_method = 'NONE'
             except Exception:
-                pass
+                _quiet()
         n += 1
     for attr in ("visible_shadow",):
         if hasattr(ob, attr):
             try:
                 setattr(ob, attr, False)
             except Exception:
-                pass
+                _quiet()
     return n
 
 
@@ -2602,7 +2603,7 @@ def _mask_remove(it, nt):
                 try:
                     sk.driver_remove("default_value")
                 except Exception:
-                    pass
+                    _quiet()
         nt.nodes.remove(nd)
     mix = _alpha_mix(nt)
     tex = _alpha_tex(it, nt)
@@ -2897,7 +2898,7 @@ def _build_rest(s, it, ob, rig, cols, rows, cw, ch, bind, put):
         VT(rig)
         ob.update_tag()
     except Exception:
-        pass
+        _quiet()
     return ""
 
 
@@ -2990,7 +2991,7 @@ def atlas_apply(s, data, key=False):
             if ob is not None:
                 ob.update_tag()
     except Exception:
-        pass
+        _quiet()
     _poke()
     return n
 
@@ -3270,7 +3271,7 @@ def atlas_lip_bake(s, rig, start, n, opens, prev=None):
     try:
         VT(rig)
     except Exception:
-        pass
+        _quiet()
     return done
 
 
@@ -3314,7 +3315,7 @@ class FSKR_OT_atlas_add(bpy.types.Operator):
                     if _setup_alpha(it) > 0:
                         _build(s, it)
                 except Exception:
-                    pass
+                    _quiet()
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -3362,7 +3363,7 @@ class FSKR_OT_atlas_remove(bpy.types.Operator):
             from .eye import eye_rebuild_for_atlas
             eye_rebuild_for_atlas(s, self.uid)
         except Exception:
-            pass
+            _quiet()
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -3392,7 +3393,7 @@ class FSKR_OT_atlas_build(bpy.types.Operator):
             try:
                 _thumbs_build(it)
             except Exception:
-                pass
+                _quiet()
         context.view_layer.update()
         self.report({'INFO'}, _tr("스프라이트 시트 적용: ") + it.name)
         return {'FINISHED'}
@@ -3547,7 +3548,7 @@ def mouth_watch_props(s, it):
             out += [p for p in EY._anim_props(*EY._anim_source(s, st, L))
                     if p in PV(s.rig).keys()]
         except Exception:
-            pass
+            _quiet()
     return list(dict.fromkeys(out))
 
 
@@ -3721,7 +3722,7 @@ class FSKR_OT_atlas_cell_show(bpy.types.Operator):
             if ob is not None:
                 ob.update_tag()
         except Exception:
-            pass
+            _quiet()
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -3971,7 +3972,7 @@ class FSKR_OT_atlas_flip_copy(bpy.types.Operator):
         try:
             _thumbs_build(it)
         except Exception:
-            pass
+            _quiet()
         _redraw_ui(context)
         self.report({'INFO'}, _tr("반전 칸 만들기: %d-%d → %d-%d")
                     % (r, c, tr, tc))
@@ -4034,7 +4035,7 @@ class FSKR_OT_atlas_merge(bpy.types.Operator):
                     g[k] = v.to_list() if hasattr(v, "to_list") else (
                         v.to_dict() if hasattr(v, "to_dict") else v)
                 except Exception:
-                    pass
+                    _quiet()
             n += 1
         name9 = dst.name
         suid = src.uid
@@ -4161,7 +4162,7 @@ class FSKR_PT_mode(bpy.types.Panel):
             from .layer_vp import draw_copy_warning
             draw_copy_warning(col)
         except Exception:
-            pass
+            _quiet()
         if getattr(s, "ui_mode", 'DRIVER') == 'SPRITE' and \
                 hasattr(s, "sprite_tab"):
             g = col.grid_flow(row_major=True, columns=3, even_columns=True,
@@ -4177,13 +4178,13 @@ class FSKR_PT_mode(bpy.types.Panel):
             if ap:
                 col.prop(ap, "lang")
         except Exception:
-            pass
+            _quiet()
         try:
             from .layer_vp import draw_perf, draw_vals
             draw_perf(col)
             draw_vals(col, s)
         except Exception:
-            pass
+            _quiet()
 
 
 class FSKR_PT_atlas(bpy.types.Panel):
@@ -4438,7 +4439,7 @@ class FSKR_PT_atlas(bpy.types.Panel):
         try:
             op.uid = it.uid
         except Exception:
-            pass
+            _quiet()
 
     def _draw_msel(self, layout, it, cur):
         """여러 칸 함께 조절: 칸 썸네일에서 체크 (접을 수 있음)."""
@@ -4777,11 +4778,11 @@ class FSKR_OT_image_open(bpy.types.Operator):
             try:
                 img.filepath = bpy.path.relpath(path)
             except Exception:
-                pass  # 다른 드라이브 등 상대 경로가 안 되면 절대 경로 유지
+                _quiet()  # 다른 드라이브 등 상대 경로가 안 되면 절대 경로 유지
         try:
             img.alpha_mode = 'STRAIGHT'
         except Exception:
-            pass
+            _quiet()
         s = context.scene.fskr
         if self.kind == 'EYE':
             from .eye import _find as _efind, _layer as _elayer
@@ -4823,7 +4824,7 @@ class FSKR_OT_image_open(bpy.types.Operator):
                     if _setup_alpha(it) > 0:
                         _build(s, it)
                 except Exception:
-                    pass
+                    _quiet()
             if err:
                 self.report({'WARNING'}, err)
         _thumbs_request(it)
@@ -4832,7 +4833,7 @@ class FSKR_OT_image_open(bpy.types.Operator):
             if vp_exists(s.rig, it):
                 vp_schedule(it.uid)
         except Exception:
-            pass
+            _quiet()
         _redraw_ui(context)
         if swapped:
             self.report({'INFO'}, _tr("이미지 불러오기: ") + img.name)
@@ -4906,7 +4907,7 @@ class FSKR_OT_atlas_flap_auto(bpy.types.Operator):
             try:
                 _thumbs_build(it)
             except Exception:
-                pass
+                _quiet()
         fl = _PREV_FILLED.get(it.uid, {})
         rows, cols = int(it.rows), int(it.cols)
         have = {tuple(e.src) for e in it.flaps if not e.any_src}
