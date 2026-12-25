@@ -683,7 +683,7 @@ _EN = {
     "대상 텍스트가 없습니다 (팝업에서 텍스트를 선택하세요)": "No target text (choose one in the popup)",
     "돌림 →": "Turn →",
     "돌림 방향 반전": "Invert turn direction",
-    "드래그 = 범위 선택 · 클릭 = 이동/선택 해제 · 선택 드래그 = 범위 이동 · + = 구간 추가 · ✂ = 잘라내기 · 패드 = 입모양 · ★ = 즐겨찾기 (우클릭 편집) · Ctrl+Z = 실행취소 · Ctrl+C/V = 복사/붙여넣기 · Del = 삭제 · Space = 재생 · 휠 = 줌 · 휠 클릭 = 패닝": "Drag = select range · Click = seek/deselect · Drag selection = move range · + = add segment · ✂ = cut · Pad = mouth shape · ★ = favorites (right-click to edit) · Ctrl+Z = undo · Ctrl+C/V = copy/paste · Del = delete · Space = play · Wheel = zoom · Middle-drag = pan",
+    "드래그 = 범위 선택 · 클릭 = 이동/선택 해제 · 선택 드래그 = 범위 이동 · + = 구간 추가 · ✂ = 잘라내기 · 패드 = 입모양 (범위를 골랐으면 그 범위만) · ★ = 즐겨찾기 (우클릭 편집) · Ctrl+Z = 실행취소 · Ctrl+C/V = 복사/붙여넣기 · Del = 삭제 · Space = 재생 · 휠 = 줌 · 휠 클릭 = 패닝": "Drag = select range · Click = seek/deselect · Drag selection = move range · + = add segment · ✂ = cut · Pad = mouth shape (only the selected range, if any) · ★ = favorites (right-click to edit) · Ctrl+Z = undo · Ctrl+C/V = copy/paste · Del = delete · Space = play · Wheel = zoom · Middle-drag = pan",
     "라벨": "Label",
     "라벨을 셰이프 키(또는 대상 본) 이름으로 채웁니다": "Fills the label with the shape key (or target bone) name",
     "레이아웃 가져오기": "Import Layout",
@@ -1311,7 +1311,7 @@ _JA = {
     "대상 텍스트가 없습니다 (팝업에서 텍스트를 선택하세요)": "対象テキストがありません (ポップアップで選択してください)",
     "돌림 →": "振り向き →",
     "돌림 방향 반전": "振り向き方向を反転",
-    "드래그 = 범위 선택 · 클릭 = 이동/선택 해제 · 선택 드래그 = 범위 이동 · + = 구간 추가 · ✂ = 잘라내기 · 패드 = 입모양 · ★ = 즐겨찾기 (우클릭 편집) · Ctrl+Z = 실행취소 · Ctrl+C/V = 복사/붙여넣기 · Del = 삭제 · Space = 재생 · 휠 = 줌 · 휠 클릭 = 패닝": "ドラッグ = 範囲選択 · クリック = 移動/選択解除 · 選択をドラッグ = 範囲移動 · + = 区間追加 · ✂ = 切り取り · パッド = 口の形 · ★ = お気に入り (右クリックで編集) · Ctrl+Z = 元に戻す · Ctrl+C/V = コピー/貼り付け · Del = 削除 · Space = 再生 · ホイール = ズーム · ホイールクリック = パン",
+    "드래그 = 범위 선택 · 클릭 = 이동/선택 해제 · 선택 드래그 = 범위 이동 · + = 구간 추가 · ✂ = 잘라내기 · 패드 = 입모양 (범위를 골랐으면 그 범위만) · ★ = 즐겨찾기 (우클릭 편집) · Ctrl+Z = 실행취소 · Ctrl+C/V = 복사/붙여넣기 · Del = 삭제 · Space = 재생 · 휠 = 줌 · 휠 클릭 = 패닝": "ドラッグ = 範囲選択 · クリック = 移動/選択解除 · 選択をドラッグ = 範囲移動 · + = 区間追加 · ✂ = 切り取り · パッド = 口の形（範囲選択中はその範囲だけ）· ★ = お気に入り (右クリックで編集) · Ctrl+Z = 元に戻す · Ctrl+C/V = コピー/貼り付け · Del = 削除 · Space = 再生 · ホイール = ズーム · ホイールクリック = パン",
     "라벨": "ラベル",
     "라벨을 셰이프 키(또는 대상 본) 이름으로 채웁니다": "ラベルをシェイプキー(またはターゲットボーン)名で埋めます",
     "레이아웃 가져오기": "レイアウト読み込み",
@@ -1936,7 +1936,7 @@ _ZH = {
     "대상 텍스트가 없습니다 (팝업에서 텍스트를 선택하세요)": "没有目标文本 (请在弹窗中选择)",
     "돌림 →": "转头 →",
     "돌림 방향 반전": "反转转头方向",
-    "드래그 = 범위 선택 · 클릭 = 이동/선택 해제 · 선택 드래그 = 범위 이동 · + = 구간 추가 · ✂ = 잘라내기 · 패드 = 입모양 · ★ = 즐겨찾기 (우클릭 편집) · Ctrl+Z = 실행취소 · Ctrl+C/V = 복사/붙여넣기 · Del = 삭제 · Space = 재생 · 휠 = 줌 · 휠 클릭 = 패닝": "拖动 = 选择范围 · 单击 = 移动/取消选择 · 拖动选区 = 移动范围 · + = 添加区间 · ✂ = 剪切 · 面板 = 口型 · ★ = 收藏 (右键编辑) · Ctrl+Z = 撤销 · Ctrl+C/V = 复制/粘贴 · Del = 删除 · Space = 播放 · 滚轮 = 缩放 · 中键拖动 = 平移",
+    "드래그 = 범위 선택 · 클릭 = 이동/선택 해제 · 선택 드래그 = 범위 이동 · + = 구간 추가 · ✂ = 잘라내기 · 패드 = 입모양 (범위를 골랐으면 그 범위만) · ★ = 즐겨찾기 (우클릭 편집) · Ctrl+Z = 실행취소 · Ctrl+C/V = 복사/붙여넣기 · Del = 삭제 · Space = 재생 · 휠 = 줌 · 휠 클릭 = 패닝": "拖动 = 选择范围 · 单击 = 移动/取消选择 · 拖动选区 = 移动范围 · + = 添加区间 · ✂ = 剪切 · 面板 = 口型（已选范围时仅该范围）· ★ = 收藏 (右键编辑) · Ctrl+Z = 撤销 · Ctrl+C/V = 复制/粘贴 · Del = 删除 · Space = 播放 · 滚轮 = 缩放 · 中键拖动 = 平移",
     "라벨": "标签",
     "라벨을 셰이프 키(또는 대상 본) 이름으로 채웁니다": "用形态键(或目标骨骼)名称填充标签",
     "레이아웃 가져오기": "导入布局",
@@ -9538,6 +9538,23 @@ function padMove(e){const sg=D.segs[sel];if(!sg)return;
  if(now-lastPad>50){lastPad=now;post('/pad',{x:p[0],y:p[1]});}
  draw();}
 pad.addEventListener('mousedown',e=>{if(!D)return;
+ if(selA!==null&&selB!==null){
+  // 범위를 골라 둔 채로 패드를 잡으면: 그 범위만 따로 떼어 입 모양을 바꿈
+  const end=D.start+D.opens.length-1;
+  let a=Math.max(D.start,Math.min(selA,selB));
+  let b=Math.min(end,Math.max(selA,selB)-1);if(b<a)b=a;
+  pushHist();
+  let j=D.segs.findIndex(sg=>sg.fs===a&&sg.fe===b);
+  if(j<0){const base=D.segs.find(sg=>sg.fs<=a&&a<=sg.fe)
+    ||D.segs.find(sg=>sg.fs<=b&&b<=sg.fe);
+   carve(a,b);
+   D.segs.push({fs:a,fe:b,v:base?base.v:'_N',
+    px:base?base.px:999,py:base?base.py:999});
+   D.segs.sort((p,q)=>p.fs-q.fs);
+   j=D.segs.findIndex(sg=>sg.fs===a&&sg.fe===b);}
+  selA=null;selB=null;sel=j;
+  if(Math.round(frame)<a||Math.round(frame)>b)seek(a);
+  padDrag=true;padMove(e);return;}
  const fr=Math.round(frame);
  let i=D.segs.findIndex(sg=>sg.fs<=fr&&fr<=sg.fe);
  pushHist();
@@ -10459,7 +10476,7 @@ def _lipsync_html():
     h = h.replace("{HINT}",
                   _tr(_tr("드래그 = 범위 선택 · 클릭 = 이동/선택 해제 · "
                       "선택 드래그 = 범위 이동 · + = 구간 추가 · "
-                      "✂ = 잘라내기 · 패드 = 입모양 · "
+                      "✂ = 잘라내기 · 패드 = 입모양 (범위를 골랐으면 그 범위만) · "
                       "★ = 즐겨찾기 (우클릭 편집) · Ctrl+Z = 실행취소 · "
                       "Ctrl+C/V = 복사/붙여넣기 · Del = 삭제 · "
                       "Space = 재생 · 휠 = 줌 · 휠 클릭 = 패닝")))

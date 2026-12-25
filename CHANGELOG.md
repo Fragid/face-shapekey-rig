@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.407
+
+- Lipsync editor: with a range selected on the waveform, dragging the AEIOU
+  pad now changes only that range (it is split off as its own segment; the
+  playhead moves into it if it was outside). Without a selection the pad
+  edits the whole segment under the playhead as before. Hint line updated.
+
 ## v1.0.406
 
 - Lipsync: lip sounds (Korean ㅁ ㅂ ㅃ ㅍ as onset or final consonant, kana
