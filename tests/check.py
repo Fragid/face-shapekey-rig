@@ -959,6 +959,46 @@ def run():
         except Exception as e9l:
             check("lipsync: lip sounds get a one-frame closed mouth", False,
                   str(e9l))
+        # ---- 조용히 넘기던 오류: 자리마다 한 번만 적고, 되풀이돼도 느려지지 않음 ----
+        try:
+            import contextlib
+            import io
+            from face_shapekey_rig import quiet as QT9
+
+            def _boom9():
+                try:
+                    raise ValueError("check")
+                except Exception:
+                    QT9.note()
+            n0q = QT9.seen()
+            buf9 = io.StringIO()
+            with contextlib.redirect_stdout(buf9):
+                for _i9 in range(3):
+                    _boom9()
+            out9 = buf9.getvalue()
+            tq9 = time.perf_counter()
+            for _i9 in range(100000):
+                _boom9()
+            per9 = (time.perf_counter() - tq9) / 100000 * 1e6
+
+            def _plain9():
+                try:
+                    raise ValueError("check")
+                except Exception:
+                    pass
+            tq9 = time.perf_counter()
+            for _i9 in range(100000):
+                _plain9()
+            base9 = (time.perf_counter() - tq9) / 100000 * 1e6
+            check("quiet errors: one line per place, repeats cost nothing",
+                  out9.count("\n") == 1 and "ValueError: check" in out9
+                  and "_boom9" in out9 and QT9.seen() == n0q + 1
+                  and per9 - base9 < 2.0,
+                  "lines %d, %.2f us per repeat (plain pass %.2f us)"
+                  % (out9.count("\n"), per9, base9))
+        except Exception as e9q:
+            check("quiet errors: one line per place, repeats cost nothing",
+                  False, str(e9q))
         # ---- 편집기의 입꼬리 슬라이더: 그 프레임에 키, 미리 보기는 놓으면 꺼짐 ----
         try:
             it9b = MO.lip_item(s)

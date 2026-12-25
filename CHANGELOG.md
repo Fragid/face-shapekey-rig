@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.410
+
+- Internal (no behaviour, UI or file-format change): new `quiet.py` helper.
+  Places that used to swallow an error silently (`except Exception: pass`)
+  now print one console line the first time it happens at that place
+  (`FSKR (quiet, once) file:line function: Type: message`) and still carry
+  on exactly as before. Repeats at the same place do nothing (one set
+  lookup), so per-frame code is not slowed down.
+- Applied to `blink.py` (6 places; 1 clean-up-only place left as is). Other
+  files follow one at a time.
+- tests: quiet helper prints once per place and repeats are free (58 checks).
+
 ## v1.0.409
 
 - Fix: with "Split expression keys" on, every file load rebuilt the eye

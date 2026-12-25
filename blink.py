@@ -17,6 +17,7 @@ import bpy
 from . import eye as EY
 from .core import PV, VT
 from .core import _EN, _JA, _ZH, _redraw_ui, _tr
+from .quiet import note as _quiet
 
 SIDES = ("", "L", "R")
 
@@ -113,7 +114,7 @@ def commit(s, st, side, target, key=False):
         try:
             PV(rig).keyframe_insert('["%s"]' % p)
         except Exception:
-            pass
+            _quiet()
     VT(rig)
 
 
@@ -172,7 +173,7 @@ def rot_commit(s, st, side, target, key=False):
         try:
             PV(rig).keyframe_insert('["%s"]' % p)
         except Exception:
-            pass
+            _quiet()
     VT(rig)
     return True
 
@@ -271,7 +272,7 @@ class FSKR_OT_lash_pivot(bpy.types.Operator):
                 _tr("얼굴 위를 클릭해 피벗을 찍으세요 · Esc = 취소"))
             context.window.cursor_modal_set('CROSSHAIR')
         except Exception:
-            pass
+            _quiet()
         context.window_manager.modal_handler_add(self)
         ar.tag_redraw()
         return {'RUNNING_MODAL'}
@@ -317,7 +318,7 @@ class FSKR_OT_lash_pivot(bpy.types.Operator):
             context.window.cursor_modal_restore()
             self._ar.tag_redraw()
         except Exception:
-            pass
+            _quiet()
 
     def modal(self, context, event):
         s = context.scene.fskr
@@ -384,7 +385,7 @@ class FSKR_OT_blink_setup(bpy.types.Operator):
                             st.blink_base = max(0.0, min(1.0, EY.marker_uv(
                                 st, cand[0].tag)[1]))
                         except Exception:
-                            pass
+                            _quiet()
                 st.blink_on = True
         finally:
             EY._MUTE_REBUILD["on"] = False
@@ -637,7 +638,7 @@ class FSKR_OT_blink_apply(bpy.types.Operator):
             try:
                 EY.bend_sync(st)
             except Exception:
-                pass
+                _quiet()
         elif "parts_dirty" in st.keys():
             del st["parts_dirty"]
         _redraw_ui(context)
