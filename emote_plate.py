@@ -29,6 +29,7 @@ from mathutils import Euler, Matrix, Vector
 from . import eye as EY
 from .core import PV, VT, VID
 from .core import _EN, _JA, _ZH, _redraw_ui, _tr
+from .quiet import note as _quiet
 
 OLD_BN = "FSKR_EP_"                 # 1.0.303~304: 본 방식
 KINDS = ("Ref", "Cam", "S", "Pivot", "Adj")
@@ -82,7 +83,7 @@ def ensure_props(s, est):
                                            soft_max=hi, default=0.0,
                                            description=d)
         except Exception:
-            pass
+            _quiet()
 
 
 # ---- 예전 본 방식 정리 ----
@@ -161,7 +162,7 @@ def _restore_mode(context, prev_act, prev_mode, rig):
                 and context.mode != 'POSE':
             bpy.ops.object.mode_set(mode='POSE')
     except Exception:
-        pass
+        _quiet()
 
 
 def _detach(context, s, est):
@@ -299,7 +300,7 @@ def _drv(ob, path, idx, expr, vars_):
     try:
         ob.driver_remove(path, idx)
     except Exception:
-        pass
+        _quiet()
     fc = ob.driver_add(path, idx)
     dr = fc.driver
     dr.type = 'SCRIPTED'
@@ -409,7 +410,7 @@ def slider_set(est, v):
         if not bpy.app.timers.is_registered(_flush_tick):
             bpy.app.timers.register(_flush_tick, first_interval=FLUSH)
     except Exception:
-        pass
+        _quiet()
 
 
 def flush(s, est, key=None):
@@ -428,7 +429,7 @@ def flush(s, est, key=None):
         if key:
             PV(rig).keyframe_insert('["%s"]' % p)
     except Exception:
-        pass
+        _quiet()
     VT(rig)
     S.update_tag()
 
@@ -530,7 +531,7 @@ def edit_end(context, s, est, save):
         ob.hide_select = bool(est.get("esp_hs", 0))
         ob.select_set(False)
     except Exception:
-        pass
+        _quiet()
     refresh(s, est)
     try:
         context.view_layer.objects.active = rig
@@ -538,7 +539,7 @@ def edit_end(context, s, est, save):
         if est.get("esp_mode", "") == 'POSE':
             bpy.ops.object.mode_set(mode='POSE')
     except Exception:
-        pass
+        _quiet()
 
 
 def on_setting(self, context):
@@ -620,7 +621,7 @@ class FSKR_OT_emote_side_mode(bpy.types.Operator):
             if context.scene.tool_settings.use_keyframe_insert_auto:
                 PV(rig).keyframe_insert('["%s"]' % p)
         except Exception:
-            pass
+            _quiet()
         VT(rig)
         _redraw_ui(context)
         return {'FINISHED'}

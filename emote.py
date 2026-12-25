@@ -15,6 +15,7 @@ import bpy
 from . import eye as EY
 from .core import PV, VT
 from .core import _EN, _JA, _ZH, _redraw_ui, _tr
+from .quiet import note as _quiet
 
 MAT_VER = 3         # 3: 끄는 중인 회전도 Plane 오브젝트 값으로
 SLOTS = 3           # 동시에 띄울 수 있는 감정표현 수
@@ -205,7 +206,7 @@ def master_sheet(s, sh):
     try:
         path = bpy.path.abspath(img.filepath) if img is not None else ""
     except Exception:
-        pass
+        _quiet()
     for st in s.eyes:
         if st.get("fx"):
             continue
@@ -218,7 +219,7 @@ def master_sheet(s, sh):
                         bpy.path.abspath(im2.filepath) == path:
                     return m
             except Exception:
-                pass
+                _quiet()
     for st in s.eyes:           # 파일은 다르지만 같은 그림 (PSD ↔ PNG 등)
         if st.get("fx"):
             continue
@@ -312,7 +313,7 @@ def auto_request(est):
                      and sh.uid not in seen):
                 _sheet_request(est, sh)
     except Exception:
-        pass
+        _quiet()
 
 
 def sheet_state(est, sh):
@@ -372,7 +373,7 @@ def _key(rig, prop, constant=False):
                     for kp in fc.keyframe_points:
                         kp.interpolation = 'CONSTANT'
     except Exception:
-        pass
+        _quiet()
 
 
 def slot_cell(rig, est, k):
@@ -691,7 +692,7 @@ class FSKR_OT_emote_sheet(bpy.types.Operator):
         try:
             img.alpha_mode = 'STRAIGHT'
         except Exception:
-            pass
+            _quiet()
         used = {x.uid for x in est.sheets}
         i = 1
         while "S%d" % i in used:
@@ -806,7 +807,7 @@ def drop_fx_gaze(context, s):
                     and context.mode != 'POSE':
                 bpy.ops.object.mode_set(mode='POSE')
         except Exception:
-            pass
+            _quiet()
     try:
         cur = stack(s, getattr(s, "canvas_uid", ""))
         if cur is not None and cur.get("fx"):
@@ -814,7 +815,7 @@ def drop_fx_gaze(context, s):
             if face is not None:
                 s.canvas_uid = face.uid
     except Exception:
-        pass
+        _quiet()
     return n
 
 
@@ -886,7 +887,7 @@ def _after_change(context, s, est):
             win = context.window_manager.windows[0]
             kw = {"window": win, "screen": win.screen}
     except Exception:
-        pass
+        _quiet()
     if kw:
         try:
             with context.temp_override(**kw):
@@ -988,7 +989,7 @@ def draw(lay, s):
         elif sh is not None:
             FU._sheet_request(est, sh)
     except Exception:
-        pass
+        _quiet()
     fl = col.grid_flow(columns=min(8, max(3, gd["cols"])), row_major=True,
                        even_columns=True, align=True)
     for num, cell in enumerate(gd["cells"], 1):

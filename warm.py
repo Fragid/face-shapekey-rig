@@ -17,6 +17,7 @@ import time
 import bpy
 from bpy.app.handlers import persistent
 from mathutils import Matrix
+from .quiet import note as _quiet
 
 PREFIXES = ("FSKR_", "FPLBL_", "Sprite ")
 PEND_KEEP = 3.0     # 알림이 이보다 오래되면 버림(초)
@@ -155,7 +156,7 @@ def flush():
     try:
         bpy.context.view_layer.update()     # 여기서 핸들러가 돌면 pend 가 풀림
     except Exception:
-        pass
+        _quiet()
     if _ST["pend"]:
         _ST["pend"] = False
         if enabled() and not _playing():
@@ -180,7 +181,7 @@ def _playing():
                 if w.screen is not None and w.screen.is_animation_playing:
                     return True
     except Exception:
-        pass
+        _quiet()
     return False
 
 

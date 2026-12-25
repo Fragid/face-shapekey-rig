@@ -29,6 +29,7 @@ from .core import (
     _to_object_mode,
     _tr,
 )
+from .quiet import note as _quiet
 
 _EN.update({
     "표정 컨트롤러 만들기": "Create expression controller",
@@ -272,7 +273,7 @@ def pre_build(context, s, st):
         from .core import _fskr_apply_locks
         _fskr_apply_locks(rig, arr)
     except Exception:
-        pass
+        _quiet()
     context.view_layer.update()
 
     fmw = rig.matrix_world @ fb.matrix
@@ -305,7 +306,7 @@ def pre_build(context, s, st):
         try:
             bpy.ops.object.mode_set(mode='POSE')
         except Exception:
-            pass
+            _quiet()
     elif prev is not None:
         context.view_layer.objects.active = prev
     _redraw_ui(context)
@@ -343,7 +344,7 @@ def note(s, st, idx, key):
             from .atlas import _key
             _key(rig, P)
         except Exception:
-            pass
+            _quiet()
     hb = rig.pose.bones.get(_base(st))
     if hb is not None and _loc_index(hb.location[1], n) != PV(rig)[P]:
         hb.location[1] = -PV(rig)[P] * STEP
@@ -551,7 +552,7 @@ def _sync_safe(scene, from_frame):
         if bpy.app.is_job_running('RENDER'):
             return
     except Exception:
-        pass
+        _quiet()
     _BUSY[0] = True
     try:
         _sync(scene, from_frame)
@@ -597,7 +598,7 @@ def _ctx_kw():
             kw["region"] = next((r for r in area.regions
                                  if r.type == 'WINDOW'), None)
     except Exception:
-        pass
+        _quiet()
     return kw
 
 
@@ -627,7 +628,7 @@ def schedule(uid):
         if not bpy.app.timers.is_registered(_auto_tick):
             bpy.app.timers.register(_auto_tick, first_interval=0.05)
     except Exception:
-        pass
+        _quiet()
 
 
 @bpy.app.handlers.persistent
@@ -722,7 +723,7 @@ def row_click(context, s, st, idx):
     try:
         VT(s.rig)
     except Exception:
-        pass
+        _quiet()
     return True
 
 
@@ -761,7 +762,7 @@ class FSKR_GT_preset_row(bpy.types.Gizmo):
                 try:
                     bpy.ops.ed.undo_push(message="Expression preset")
                 except Exception:
-                    pass
+                    _quiet()
                 _redraw_ui(context)
         except Exception as e:
             print("FSKR preset row click:", e)

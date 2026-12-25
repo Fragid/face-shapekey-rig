@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.411
+
+- Internal (no behaviour, UI or file-format change): once-per-place error
+  logging applied to warm, brow, emote, emote_plate, preset_vp and __init__
+  (41 places; 9 clean-up-only places left as is).
+
 ## v1.0.410
 
 - Internal (no behaviour, UI or file-format change): new `quiet.py` helper.

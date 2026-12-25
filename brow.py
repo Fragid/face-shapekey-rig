@@ -24,6 +24,7 @@ from mathutils import Vector
 from . import eye as EY
 from .core import PV, VT
 from .core import TGL, _EN, _JA, _ZH, _ensure_root, _redraw_ui, _to_object_mode, _tr
+from .quiet import note as _quiet
 
 VER = 4             # 4: 테두리를 없애고 연결선으로, 이동 범위를 넓힘 (3: R · 둥근 화살표)
 SIDES = ("B", "L", "R")
@@ -140,7 +141,7 @@ def commit(s, st, target, key=False):
             try:
                 PV(rig).keyframe_insert('["%s"]' % p)
             except Exception:
-                pass
+                _quiet()
     if ok:
         VT(rig)
     return ok
@@ -331,7 +332,7 @@ def build(context, s, st):
     try:
         rig.data.use_mirror_x = False
     except Exception:
-        pass
+        _quiet()
     bpy.ops.object.mode_set(mode='EDIT')
     eb = rig.data.edit_bones
 
@@ -355,7 +356,7 @@ def build(context, s, st):
     try:
         rig.data.use_mirror_x = mir0
     except Exception:
-        pass
+        _quiet()
     coll = _widget_coll(context)
     w_rect, w_ring, _w_cor = EY._tgt_widgets(context)
     pbs = rig.pose.bones
@@ -389,7 +390,7 @@ def build(context, s, st):
         from .core import _fskr_apply_locks
         _fskr_apply_locks(rig, arr)
     except Exception:
-        pass
+        _quiet()
     context.view_layer.update()
     _LAST.pop(st.uid, None)
     sync_one(s, rig, st, True)
@@ -403,7 +404,7 @@ def build(context, s, st):
         try:
             bpy.ops.object.mode_set(mode='POSE')
         except Exception:
-            pass
+            _quiet()
     elif prev is not None:
         context.view_layer.objects.active = prev
     _redraw_ui(context)

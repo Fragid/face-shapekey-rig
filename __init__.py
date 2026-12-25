@@ -138,6 +138,7 @@ from . import (blink as _blink, brow as _brow, emote as _emote,  # noqa
                emote_plate as _emote_plate, mouth_gz as _mouth_gz,
                mouth_plate as _mouth_plate)
 from . import l10n as _l10n     # 맨 마지막: 영어로 채워 둔 자리를 번역으로 덮음
+from .quiet import note as _quiet
 
 
 classes = (FSKR_CollectionItem, FSKR_PresetItem, FSKR_ChainItem,
@@ -201,12 +202,12 @@ def _fskr_on_load(_dummy):
         _SWITCH["rig"] = r9.name if r9 is not None else ""
         _SWITCH["busy"] = False
     except Exception:
-        pass
+        _quiet()
     try:
         bpy.app.timers.register(_fskr_refresh_drivers,
                                 first_interval=0.2)
     except Exception:
-        pass
+        _quiet()
 
 
 def register():
@@ -319,7 +320,7 @@ def register():
     try:
         bpy.app.timers.register(_retranslate, first_interval=0.1)
     except Exception:
-        pass
+        _quiet()
     # iFacialMocap 수신 미리보기 (좌측 상단)
     _persist_handlers.append(draw_add(bpy.types.SpaceView3D, _draw_mocap_preview, (),
                                       'WINDOW', 'POST_PIXEL', "init_draw_mocap_preview"))
@@ -333,20 +334,20 @@ def register():
         bpy.app.timers.register(_fskr_refresh_drivers,
                                 first_interval=0.2)
     except Exception:
-        pass
+        _quiet()
     try:
         app_handler_add(bpy.app.handlers.load_post, _fskr_on_load)
     except Exception:
-        pass
+        _quiet()
     try:
         app_handler_add(bpy.app.handlers.save_pre, _fskr_char_save_pre)
     except Exception:
-        pass
+        _quiet()
     try:
         app_handler_add(bpy.app.handlers.depsgraph_update_post,
                         _fskr_char_autoswitch)
     except Exception:
-        pass
+        _quiet()
 
 
 def unregister():
@@ -366,7 +367,7 @@ def unregister():
         if _fskr_char_autoswitch in h9:
             h9.remove(_fskr_char_autoswitch)
     except Exception:
-        pass
+        _quiet()
     _mocap_stop_sock()
     _lipsrv_stop()
     ime_unregister()
@@ -391,7 +392,7 @@ def unregister():
         if im9 is not None:
             bpy.data.images.remove(im9)
     except Exception:
-        pass
+        _quiet()
     bpy.app.driver_namespace.pop("fskr_pad", None)
     bpy.app.driver_namespace.pop("fskr_pofs", None)
     bpy.app.driver_namespace.pop("fskr_ssnap", None)
