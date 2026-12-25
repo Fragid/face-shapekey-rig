@@ -3,6 +3,12 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('대사 입력',
+     'Type the line', 'セリフを入力', '输入台词'),
+    ("대사 줄: [클러스터 생성]으로 말소리 덩어리를 잡으면 덩어리마다 대사를 적을 칸이 생깁니다",
+     'Line row: press Detect clusters to find the speech chunks, then each chunk gets a box for its line',
+     'セリフ行：「クラスター検出」で発話のかたまりを見つけると、かたまりごとにセリフ欄ができます',
+     '台词行：点击“检测语音簇”找出语音片段后，每个片段都会有一个填写台词的格子'),
     ('대사 (Enter = 맞추기)',
      'Line (Enter = align)', 'セリフ（Enter = 合わせる）', '台词（Enter = 对齐）'),
     ('이 클러스터에서 말하는 대사. 모음(아·이·우·에·오)은 글자에서 정하고 소리로는 타이밍만 맞춥니다. 괄호 안은 읽지 않습니다. Enter = 맞추기',

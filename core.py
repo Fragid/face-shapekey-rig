@@ -8749,7 +8749,10 @@ canvas{display:block}
  <button class="tb" onclick="trStep(1)"
   title="{TR_NX}">&gt;</button>
 </div>
-<canvas id="cv" height="286"></canvas>
+<canvas id="cv" height="312"></canvas>
+<input id="txin" class="cni" autocomplete="off" spellcheck="false"
+ style="display:none;position:absolute;z-index:5;text-align:left;
+ box-sizing:border-box;height:26px;border-color:#ff5a50">
 <div id="lvbar" style="display:none;gap:6px;align-items:center;padding:6px 10px">
  <span style="opacity:.8">{LV_T}</span>
  <button class="lb" style="background:#8fa3bf;color:#111" onclick="setLevel('_U')">{LV_C}</button>
@@ -9323,7 +9326,8 @@ function layout(){
  return {W:cv.width,H:cv.height,
   wave:{x:10,y:26,w:cv.width-20,h:158},
   seg:{x:10,y:194,w:cv.width-20,h:48},
-  sbar:{x:10,y:266,w:cv.width-20,h:14}};}
+  txl:{x:10,y:256,w:cv.width-20,h:26},
+  sbar:{x:10,y:290,w:cv.width-20,h:14}};}
 function span(){return Math.max(1,v1-v0);}
 function f2x(f,r){return r.x+(f-v0)/span()*r.w;}
 function x2f(x,r){return D.start+ (x-r.x)/r.w*span()+ (v0-D.start);}
@@ -9405,14 +9409,6 @@ function draw(){if(!D)return;const L=layout();
    ctx.lineWidth=on?2:1.5;
    ctx.strokeRect(x0,L.wave.y+1,x1-x0,L.wave.h-2);
    ctx.lineWidth=1;
-   if((c.tx||'').trim()&&x1-x0>24){  // 이 클러스터의 대사
-    ctx.save();
-    ctx.beginPath();ctx.rect(x0+2,L.wave.y+2,x1-x0-4,18);ctx.clip();
-    ctx.font='12px sans-serif';ctx.textAlign='left';
-    ctx.textBaseline='top';
-    ctx.fillStyle=on?'#fff':'rgba(255,225,220,0.9)';
-    ctx.fillText(c.tx.trim(),Math.max(x0,L.wave.x)+5,L.wave.y+5);
-    ctx.restore();}
    // 양 끝 점선 + 삼각형 + 이름 (블렌더 마커처럼, 립싱크 바 아래)
    const nm=(i+1<10?'0':'')+(i+1);
    const dfa='LS_'+nm+'A',dfb='LS_'+nm+'B';
@@ -9437,6 +9433,36 @@ function draw(){if(!D)return;const L=layout();
     ctx.font=(on?'bold ':'')+'10px sans-serif';
     ctx.fillStyle=on?'#fff':'#d9a8a2';
     ctx.fillText(sfx,xx+7,my-1);});});}
+ // 대사 줄: 모음 구간 줄 아래에 클러스터마다 칸 하나 (누르면 대사 입력)
+ ctx.fillStyle='#1c1c22';
+ ctx.fillRect(L.txl.x,L.txl.y,L.txl.w,L.txl.h);
+ if(D.clus&&D.clus.length&&!D.sprite){
+  D.clus.forEach((c,i)=>{
+   const x0=Math.max(L.txl.x,f2x(c.a,L.wave));
+   const x1=Math.min(L.txl.x+L.txl.w,f2x(c.b+1,L.wave));
+   if(x1-x0<3)return;
+   const on=(i===clSel),has=!!(c.tx||'').trim();
+   ctx.fillStyle=on?'#4a3538':(has?'#33333d':'#2a2a31');
+   ctx.fillRect(x0,L.txl.y+1,x1-x0,L.txl.h-2);
+   ctx.strokeStyle=on?'#ff5a50':(has?'#6a6a78':'#4a4a55');
+   ctx.lineWidth=1;
+   ctx.strokeRect(x0+0.5,L.txl.y+1.5,x1-x0-1,L.txl.h-3);
+   if(x1-x0>18){
+    ctx.save();
+    ctx.beginPath();ctx.rect(x0+3,L.txl.y+1,x1-x0-6,L.txl.h-2);ctx.clip();
+    ctx.textAlign='left';ctx.textBaseline='middle';
+    if(has){ctx.font='13px sans-serif';
+     ctx.fillStyle=on?'#fff':'#e6e6ee';
+     ctx.fillText(c.tx.trim(),x0+7,L.txl.y+L.txl.h/2+1);}
+    else{ctx.font='italic 11px sans-serif';ctx.fillStyle='#8a8a96';
+     ctx.fillText('{TX_PH}',x0+7,L.txl.y+L.txl.h/2+1);}
+    ctx.restore();}});
+  ctx.textAlign='left';ctx.textBaseline='alphabetic';}
+ else if(!D.sprite){
+  ctx.font='italic 11px sans-serif';ctx.fillStyle='#777';
+  ctx.textBaseline='middle';
+  ctx.fillText('{TX_NONE}',L.txl.x+8,L.txl.y+L.txl.h/2+1);
+  ctx.textBaseline='alphabetic';}
  // 초 눈금 (줌 레벨에 맞춰)
  ctx.font='10px sans-serif';
  const secSpan=span()/D.fps;
@@ -9516,6 +9542,38 @@ function clusName(which,v){
  if(!D||clSel===null||!D.clus[clSel])return;
  D.clus[clSel][which]=(v||'').trim();
  clusPush(true);draw();}
+function txHit(L,x){  // 대사 줄에서 x 자리에 있는 클러스터
+ if(!D||!D.clus||D.sprite)return -1;
+ for(let i=0;i<D.clus.length;i++){const c=D.clus[i];
+  if(x>=f2x(c.a,L.wave)&&x<=f2x(c.b+1,L.wave))return i;}
+ return -1;}
+let txI=null;  // 대사 줄에서 입력 중인 클러스터
+function txOpen(i){
+ const el=document.getElementById('txin');
+ if(!D||!D.clus[i])return;
+ if(txI!==null&&txI!==i){txClose(true,false);  // 적던 칸은 저장하고 넘어감
+  clSel=i;clusNames();draw();}
+ const L=layout(),c=D.clus[i],r=cv.getBoundingClientRect();
+ let x0=Math.max(L.txl.x,f2x(c.a,L.wave));
+ let x1=Math.min(L.txl.x+L.txl.w,f2x(c.b+1,L.wave));
+ let w=Math.max(260,x1-x0);
+ if(x0+w>L.txl.x+L.txl.w)x0=Math.max(L.txl.x,L.txl.x+L.txl.w-w);
+ txI=i;
+ el.style.left=(r.left+window.scrollX+x0)+'px';
+ el.style.top=(r.top+window.scrollY+L.txl.y)+'px';
+ el.style.width=w+'px';el.style.display='block';
+ el.value=c.tx||'';el.placeholder='{CL_TX}';
+ setTimeout(()=>{el.focus();el.select();},0);}
+function txClose(save,align){
+ const el=document.getElementById('txin');
+ if(txI===null)return;
+ const i=txI;txI=null;el.style.display='none';
+ if(!D||!D.clus[i])return;
+ if(save){const v=(el.value||'').trim();
+  if(v!==(D.clus[i].tx||'')){D.clus[i].tx=v;clusPush(false);}
+  clSel=i;clusNames();draw();
+  if(align&&v)clusAlign(false);}
+ else draw();}
 function clusText(v){  // 고른 클러스터의 대사
  if(!D||clSel===null||!D.clus[clSel])return;
  D.clus[clSel].tx=(v||'').trim();
@@ -9687,6 +9745,10 @@ cv.addEventListener('mousedown',e=>{if(!D)return;
  if(e.button===1){e.preventDefault();
   dragMode='pan';panX=x;panV0=v0;return;}
  if(e.button!==0)return;
+ if(y>=L.txl.y&&y<=L.txl.y+L.txl.h){  // 대사 줄: 칸을 누르면 그 자리에서 입력
+  const i=txHit(L,x);
+  if(i>=0){e.preventDefault();clSel=i;clusNames();draw();txOpen(i);}
+  return;}
  if(y>=L.sbar.y&&y<=L.sbar.y+L.sbar.h){
   const n2=D.opens.length;
   const tx=L.sbar.x+(v0-D.start)/n2*L.sbar.w;
@@ -9757,6 +9819,7 @@ cv.addEventListener('mousemove',e=>{if(!D)return;
     const x0=f2x(c.a,L.wave),x1=f2x(c.b+1,L.wave);
     if(Math.abs(x-x0)<tol||Math.abs(x-x1)<tol){
      cur='col-resize';break;}}}
+  if(y>=L.txl.y&&y<=L.txl.y+L.txl.h&&txHit(L,x)>=0)cur='text';
   if(y>=L.seg.y&&y<=L.seg.y+L.seg.h){
    for(const sg of D.segs){
     const x0=f2x(sg.fs,L.wave),x1=f2x(sg.fe+1,L.wave);
@@ -10012,6 +10075,14 @@ document.getElementById('sf').addEventListener('change',e=>{
    e.stopPropagation();
    if(e.key==='Enter'){clusText(e.target.value);e.target.blur();
     clusAlign(false);}});}
+ {const el=document.getElementById('txin');
+  el.addEventListener('keydown',e=>{
+   e.stopPropagation();
+   if(e.key==='Enter'){e.preventDefault();txClose(true,true);}
+   else if(e.key==='Escape'){e.preventDefault();txClose(false,false);}});
+  el.addEventListener('blur',()=>txClose(true,false));
+  el.addEventListener('mousedown',e=>e.stopPropagation());
+  window.addEventListener('resize',()=>txClose(true,false));}
  // 클러스터가 아직 없으면 말소리 덩어리를 자동으로 찾아 둠 (마커는 안 만듦)
  if(!D.clus.length&&(D.opens||[]).length&&!D.sprite)clusGen(true);
  ['cna','cnb'].forEach((id,k)=>{
@@ -10129,6 +10200,10 @@ def _lipsync_html():
     h = h.replace("{CL_ALL}",
                   _tr(_tr("대사를 적어 둔 모든 클러스터를 한 번에 맞춥니다")))
     h = h.replace("{CL_NOTX}", _tr(_tr("먼저 클러스터에 대사를 적어 주세요")))
+    h = h.replace("{TX_PH}", _tr(_tr("대사 입력")))
+    h = h.replace("{TX_NONE}",
+                  _tr(_tr("대사 줄: [클러스터 생성]으로 말소리 덩어리를 잡으면 "
+                          "덩어리마다 대사를 적을 칸이 생깁니다")))
     h = h.replace("{CL_NOSEL}",
                   _tr(_tr("먼저 파형에서 범위를 드래그해 선택하세요")))
     h = h.replace("{CL_NOSPL}",

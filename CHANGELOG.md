@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.401
+
+- Lipsync editor: a dedicated **line row** under the vowel segment row. Each
+  cluster gets a box as wide as the cluster ("Type the line" when empty);
+  clicking a box edits in place (Enter = save + align, Esc = cancel, clicking
+  away = save). The line is no longer drawn on top of the waveform.
+
 ## v1.0.400
 
 - Lipsync editor: the script is now entered **per cluster** instead of in the
