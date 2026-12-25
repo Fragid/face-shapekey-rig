@@ -16,6 +16,7 @@ from mathutils.geometry import intersect_line_plane
 
 from .core import PV, VT
 from .core import _EN, _JA, _ZH, _tr
+from .quiet import note as _quiet
 
 _R = 0.019          # 손잡이 반지름 (패널 단위)
 
@@ -765,7 +766,7 @@ def live(s, rig, el, uv):
                     i2 = AV.tw_idx(rig, it, k2)
                     lv[e2["h"]] = (i2, round(AV.tw_get(it, i2, k2), 3))
         except Exception:
-            pass
+            _quiet()
         return True
     if el["kind"] == "pos":
         return _pos_live(s, rig, it, el, uv)
@@ -830,7 +831,7 @@ def _lock_note_clear():
         for w in bpy.context.window_manager.windows:
             w.workspace.status_text_set(None)
     except Exception:
-        pass
+        _quiet()
     return None
 
 
@@ -845,7 +846,7 @@ def lock_note():
             bpy.app.timers.unregister(_lock_note_clear)
         bpy.app.timers.register(_lock_note_clear, first_interval=3.0)
     except Exception:
-        pass
+        _quiet()
 
 
 _EN.update({"크기 · 가로 · 세로는 '열림' 슬라이더를 끝까지 올린 상태에서만 바꿀 수 있습니다":
@@ -979,7 +980,7 @@ def _pos_rest_set(rig, it, el, uv):
                        ("rest", idx, round(tw[2], 3), round(tw[3], 3),
                         MO.pos_mul(it)))
     except Exception:
-        pass
+        _quiet()
     return idx
 
 
@@ -1178,7 +1179,7 @@ def commit(s, rig, el, uv):
             EV._LAST.pop(el["uid"], None)
             EV._sync(bpy.context.scene, True)
         except Exception:
-            pass
+            _quiet()
         return ok
     if el["kind"] == "blink":
         from . import blink as BK
@@ -1724,7 +1725,7 @@ class FSKR_OT_handle_rotate(bpy.types.Operator):
             context.area.header_text_set(None)
             context.area.tag_redraw()
         except Exception:
-            pass
+            _quiet()
 
     def invoke(self, context, event):
         try:
@@ -1792,7 +1793,7 @@ class FSKR_OT_handle_rotate(bpy.types.Operator):
                 rot_cancel(s, self.el)
                 self._end(context)
             except Exception:
-                pass
+                _quiet()
             return {'CANCELLED'}
         return {'RUNNING_MODAL'}
 
@@ -2131,7 +2132,7 @@ def key_element(s, rig, el):
                     PV(rig)[k9] = v9
                     PV(rig).keyframe_insert('["%s"]' % k9)
             except Exception:
-                pass
+                _quiet()
     finally:
         ts.use_keyframe_insert_auto = a0
     if el.get("rot"):                   # 돌릴 수 있는 손잡이: 회전 값도 같이
@@ -2236,7 +2237,7 @@ class FSKR_OT_mouth_grab(bpy.types.Operator):
             context.area.header_text_set(None)
             context.area.tag_redraw()
         except Exception:
-            pass
+            _quiet()
 
     def invoke(self, context, event):
         try:
@@ -2335,7 +2336,7 @@ class FSKR_OT_mouth_grab(bpy.types.Operator):
                 cancel(s, self.el)
                 self._end(context)
             except Exception:
-                pass
+                _quiet()
             return {'CANCELLED'}
         return {'RUNNING_MODAL'}
 
@@ -2483,7 +2484,7 @@ class _HandleMixin:
             try:
                 bpy.ops.ed.undo_push(message="Mouth pad")
             except Exception:
-                pass
+                _quiet()
         except Exception as e:
             print("FSKR mouth gizmo exit:", e)
 
@@ -2627,7 +2628,7 @@ class FSKR_GT_handle_arc(bpy.types.Gizmo):
                     context.area.header_text_set("%s  %.1f°" % (
                         _tr_k("회전"), deg))
                 except Exception:
-                    pass
+                    _quiet()
                 context.area.tag_redraw()
         except Exception as e:
             print("FSKR arc modal:", e)
@@ -2638,7 +2639,7 @@ class FSKR_GT_handle_arc(bpy.types.Gizmo):
         try:
             context.area.header_text_set(None)
         except Exception:
-            pass
+            _quiet()
         try:
             s = context.scene.fskr
             rig = s.rig
@@ -2654,7 +2655,7 @@ class FSKR_GT_handle_arc(bpy.types.Gizmo):
             try:
                 bpy.ops.ed.undo_push(message="Rotate")
             except Exception:
-                pass
+                _quiet()
         except Exception as e:
             print("FSKR arc exit:", e)
 
@@ -2793,7 +2794,7 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
                     else:
                         gz.color = (1.0, 0.82, 0.12)
                 except Exception:
-                    pass
+                    _quiet()
                 gz.scale_basis = float(el.get("gs", 1.0))
                 deg9 = rot_now(s, el)
                 try:        # 끄는 중인 차이(R 로 돌리는 중)도 반영
@@ -2804,7 +2805,7 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
                     if ob9 is not None:
                         deg9 += float(ob9.get(BR._lk(el["side"], "r"), 0.0))
                 except Exception:
-                    pass
+                    _quiet()
                 gz.matrix_basis = gz.basis(
                     rig, el, ov if ov is not None else uv_now(rig, el), deg9)
             for gz in self.gizmos:
@@ -2829,7 +2830,7 @@ class FSKR_GGT_mouth(bpy.types.GizmoGroup):
                     else:
                         gz.color = (1.0, 0.82, 0.12)
                 except Exception:
-                    pass
+                    _quiet()
                 ov = _OVERRIDE.get(el["h"])
                 if ov is None and el["h"] in hid9:
                     gz.hide = True          # 끌려가는 손잡이에 딸린 고리: 원래
@@ -2897,7 +2898,7 @@ def brow_links(s, rig):
                     F3 = frame_matrix(rig, els["B"]).to_3x3()
                     nrm = (F3 @ Vector((0.0, 0.0, 1.0))).cross(dr)
                 except Exception:
-                    pass
+                    _quiet()
                 if nrm.length > 1e-9:
                     nrm.normalize()
                     h0 = b - dr * (0.55 * u)
@@ -3085,7 +3086,7 @@ def lock_reason(s, rig, el):
         if AV.tw_locked(rig, it, k):
             return _tr("입 벌림 슬라이더가 '열림'에 가 있어야 합니다")
     except Exception:
-        pass
+        _quiet()
     return ""
 
 
@@ -3386,12 +3387,12 @@ def _guide_draw():
                     not getattr(s, "show_no_overlay", False):
                 return
         except Exception:
-            pass
+            _quiet()
         try:                            # 메시 파츠의 핀도 같은 포즈 모드에
             from . import puppet as _PP
             _PP.join_check(s)
         except Exception:
-            pass
+            _quiet()
         if panel_off(rig):              # 패널을 꺼 두면 덧그린 것도 같이
             return
         hid = set(_HID.get(rig.name) or ())
@@ -3522,7 +3523,7 @@ def grid_rest(s, rig, el, idx):
         if AT._autokey_on(it):
             AT._key(rig, p)
     except Exception:
-        pass
+        _quiet()
     VT(rig)
     return idx
 
@@ -3727,7 +3728,7 @@ class FSKR_GT_mouth_cell(bpy.types.Gizmo):
                     try:
                         bpy.ops.ed.undo_push(message="Extra mouth")
                     except Exception:
-                        pass
+                        _quiet()
                     for a in context.screen.areas:
                         a.tag_redraw()
                     break
@@ -3873,4 +3874,4 @@ try:
         _JA.setdefault(_k, _j)
         _ZH.setdefault(_k, _e)
 except Exception:
-    pass
+    _quiet()

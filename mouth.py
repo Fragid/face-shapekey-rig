@@ -19,6 +19,7 @@ import bpy
 from . import atlas as AT
 from .core import PV, VT, VID
 from .core import _EN, _JA, _ZH, _redraw_ui, _tr, kfi
+from .quiet import note as _quiet
 
 VOWELS = ("A", "I", "U", "E", "O")
 GROUP_PREFIX = "FSKR_MouthMorph_"
@@ -314,7 +315,7 @@ def open_ensure(rig, it):
                 min=0.0, max=1.0, soft_min=0.0, soft_max=1.0, default=1.0,
                 description="%s: extra mouth open" % it.name)
         except Exception:
-            pass
+            _quiet()
     elif not isinstance(PV(rig)[p], float):
         PV(rig)[p] = float(PV(rig)[p])
     return p
@@ -354,7 +355,7 @@ def rest_ensure(rig, it):
                 min=-1, max=4096, default=-1,
                 description="%s: rest mouth cell (-1 = none)" % it.name)
         except Exception:
-            pass
+            _quiet()
     return p
 
 
@@ -366,7 +367,7 @@ def vow_best(rig, it):
         try:
             m = max(m, float(h.get(prop(it, k), 0.0)))
         except Exception:
-            pass
+            _quiet()
     return m
 
 
@@ -427,7 +428,7 @@ def ex_allowed(it):
                 if measure_cell(it, r, c) is None:
                     continue                 # 빈 칸
             except Exception:
-                pass
+                _quiet()
             out.append(r * cols + c)
     _EX_OK[it.uid] = (sig, out)
     return out
@@ -458,14 +459,14 @@ def preload_all():
                     try:
                         ducks.append((FU._sheet_duck(st, sh), sh.image))
                     except Exception:
-                        pass
+                        _quiet()
                 for L in st.layers:
                     if getattr(L, "image", ""):
                         try:
                             ducks.append((EY._Duck(EY._thumb_uid(st, L), L),
                                           L.image))
                         except Exception:
-                            pass
+                            _quiet()
             for d, iname in ducks:
                 img = bpy.data.images.get(iname) if iname else None
                 if img is None:
@@ -474,7 +475,7 @@ def preload_all():
                     if img.size[0] == 0:
                         img.pixels[0]            # 아직 안 읽힌 이미지 읽기
                 except Exception:
-                    pass
+                    _quiet()
                 imgs[img.name] = img
                 try:
                     if not AT._thumbs_ready(d):
@@ -493,7 +494,7 @@ def preload_all():
                 try:
                     img.gl_load()                # 뷰포트 텍스처 미리 올리기
                 except Exception:
-                    pass
+                    _quiet()
     finally:
         AT._PIX_KEEP[0] = False
         AT._PIX.clear()
@@ -529,9 +530,9 @@ def _keep_tick():
                     try:
                         img.gl_touch()
                     except Exception:
-                        pass
+                        _quiet()
     except Exception:
-        pass
+        _quiet()
     return 45.0
 
 
@@ -549,7 +550,7 @@ def drop_extras(s, it):
             it["mpad"] = json.dumps({sl: k for sl, k in pm.items()
                                      if k in VOWELS})
     except Exception:
-        pass
+        _quiet()
     try:
         refresh(s, it)
     except Exception as e:
@@ -649,7 +650,7 @@ def ex_set(rig, it, idx, key=None):
     try:
         group_fresh(bpy.context.scene.fskr, it)
     except Exception:
-        pass
+        _quiet()
     ensure_props(rig, it)
     if idx not in ex_allowed(it):
         idx = -1
@@ -664,7 +665,7 @@ def ex_set(rig, it, idx, key=None):
         if ob is not None:
             ob.update_tag()
     except Exception:
-        pass
+        _quiet()
 
 
 def key_props(it):
@@ -686,7 +687,7 @@ def ensure_props(rig, it):
                 min=0.0, max=1.0, soft_min=0.0, soft_max=1.0, default=0.0,
                 description="%s: %s" % (it.name, label(it, k)))
         except Exception:
-            pass
+            _quiet()
     open_ensure(rig, it)
     rest_ensure(rig, it)
     p = prop_bend(it)
@@ -697,7 +698,7 @@ def ensure_props(rig, it):
                 min=-1.0, max=1.0, soft_min=-1.0, soft_max=1.0, default=0.0,
                 description="%s: mouth corners (-1 down, +1 up)" % it.name)
         except Exception:
-            pass
+            _quiet()
     p = prop_ex(it)
     if p not in PV(rig).keys():
         PV(rig)[p] = -1
@@ -706,7 +707,7 @@ def ensure_props(rig, it):
                 min=-1, max=4096, step=1, default=-1,
                 description="%s: extra mouth cell (-1 = none)" % it.name)
         except Exception:
-            pass
+            _quiet()
     p = prop_set(it)
     n = max(1, len(it.msets))
     if p not in PV(rig).keys():
@@ -715,7 +716,7 @@ def ensure_props(rig, it):
         PV(rig).id_properties_ui(p).update(min=0, max=n - 1, soft_min=0,
                                        soft_max=n - 1, step=1, default=0)
     except Exception:
-        pass
+        _quiet()
 
 
 def set_now(rig, it):
@@ -1102,7 +1103,7 @@ def ex_talk(it, idx):
             cy, h = float(bx[1]), float(bx[3])
             anc = (cy + h / 2, cy, cy - h / 2)[int(round(tw[7])) % 3]
     except Exception:
-        pass
+        _quiet()
     return (1.0 - closed, (anc - 0.5) * sy)
 
 
@@ -1187,7 +1188,7 @@ def _drive(sock, rig, expr, pname):
     try:
         sock.driver_remove("default_value")
     except Exception:
-        pass
+        _quiet()
     fc = sock.driver_add("default_value")
     d = fc.driver
     d.type = 'SCRIPTED'
@@ -1800,7 +1801,7 @@ def refresh(s, it):
         if ob is not None:
             ob.update_tag()
     except Exception:
-        pass
+        _quiet()
 
 
 # ------------------------------------------------------------------
@@ -1813,7 +1814,7 @@ def state_capture(d, rig, it):
     try:
         d["mb"] = round(float(PV(rig).get(prop_bend(it), 0.0)), 4)
     except Exception:
-        pass
+        _quiet()
 
 
 def state_apply(rig, it, d, key=False, frame=None):
@@ -1901,7 +1902,7 @@ def migrate_item(s, it):
                 sl["px"] = float(getattr(e, step + "_px"))
                 sl["py"] = float(getattr(e, step + "_py"))
             except Exception:
-                pass
+                _quiet()
 
         if main is not None:
             res = AT._flap_resolve(main, it)
@@ -1997,7 +1998,7 @@ def _on_load(*_a):
     try:
         bpy.app.timers.register(run, first_interval=0.5)
     except Exception:
-        pass
+        _quiet()
 
 
 # ------------------------------------------------------------------
@@ -2123,7 +2124,7 @@ def lip_bend_del(s, frame):
         try:
             VT(s.rig)
         except Exception:
-            pass
+            _quiet()
     return n
 
 
@@ -2150,7 +2151,7 @@ def lip_bend_restore(s, keys, v=None):
             try:
                 PV(rig)[p] = float(fc.evaluate(sc.frame_current))
             except Exception:
-                pass
+                _quiet()
     live_off(it)
     VT(rig)
     return True
@@ -2591,7 +2592,7 @@ def _pad_key_items(self, context):
         if it is not None:
             out += [(k, label(it, k), "") for k in keys(it)[1:]]
     except Exception:
-        pass
+        _quiet()
     _PAD_ITEMS = out
     return _PAD_ITEMS
 
@@ -2617,7 +2618,7 @@ class FSKR_OT_mouth_pad_slot(bpy.types.Operator):
             if s.rig is not None and vp_exists(s.rig, it):
                 vp_schedule(it.uid)
         except Exception:
-            pass
+            _quiet()
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -2656,7 +2657,7 @@ def key_lin(rig, p, frame=None):
                     kp.interpolation = 'LINEAR'
             fc.update()
     except Exception:
-        pass
+        _quiet()
 
 
 class FSKR_OT_mouth_key(bpy.types.Operator):
@@ -3119,7 +3120,7 @@ def draw_place(col, s, rig, it):
         g9.label(text=_tr("격자에서 Shift + 클릭으로 정합니다. 닫힘일 때 "
                           "이 입이 대신 보입니다"))
     except Exception:
-        pass
+        _quiet()
     if xi >= 0 and float(it.mex_closed) >= 99.0:
         w9 = b.row()
         w9.alert = True
@@ -3294,7 +3295,7 @@ def draw(col, context, s, rig, it, has_icons):
                 sp.label(text=_tr("손잡이 색"))
                 sp.prop(hb9, "fskr_vcol", text="")
     except Exception:
-        pass
+        _quiet()
     draw_pad_map(vb, it)
 
 
@@ -3347,14 +3348,14 @@ def mouth_register():
     try:      # 애드온을 갈아 끼운 직후: 열려 있는 파일의 노드도 새 버전으로
         bpy.app.timers.register(_fresh_tick, first_interval=1.2)
     except Exception:
-        pass
+        _quiet()
     try:      # 시트 이미지·썸네일 미리 불러오기 + 텍스처 유지
         bpy.app.timers.register(_preload_tick, first_interval=1.6)
         if not bpy.app.timers.is_registered(_keep_tick):
             bpy.app.timers.register(_keep_tick, first_interval=45.0,
                                     persistent=True)
     except Exception:
-        pass
+        _quiet()
 
 
 def mouth_unregister():
@@ -3367,7 +3368,7 @@ def mouth_unregister():
         from . import mouth_gz
         mouth_gz.unregister()
     except Exception:
-        pass
+        _quiet()
     try:
         if _on_load in bpy.app.handlers.load_post:
             bpy.app.handlers.load_post.remove(_on_load)
@@ -3393,4 +3394,4 @@ try:
         _JA.setdefault(_k, _j)
         _ZH.setdefault(_k, _e)
 except Exception:
-    pass
+    _quiet()

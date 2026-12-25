@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.413
+
+- Internal (no behaviour, UI or file-format change): once-per-place error
+  logging applied to mouth_gz, puppet and mouth (86 places; 15
+  clean-up-only places left as is).
+
 ## v1.0.412
 
 - Internal (no behaviour, UI or file-format change): once-per-place error

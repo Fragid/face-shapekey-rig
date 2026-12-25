@@ -21,6 +21,7 @@ from bpy_extras import view3d_utils
 from .core import PV, VT, VID
 from .core import _redraw_ui, _tr, _EN, _JA, _ZH
 from . import eye as EY
+from .quiet import note as _quiet
 
 
 ARM_PREFIX = "FSKR_Puppet_"
@@ -625,7 +626,7 @@ def _mod_set(mod, ident, value):
     try:
         mod.id_data.update_tag()
     except Exception:
-        pass
+        _quiet()
 
 
 def _mod_path(mod, ident):
@@ -735,7 +736,7 @@ def _part_mat(s, st, L, aff):
         try:
             setattr(mat, attr, val)
         except Exception:
-            pass
+            _quiet()
     N, Lk = nt.nodes, nt.links
 
     def nd(tp, x, y, **kw):
@@ -841,7 +842,7 @@ def _part_mat(s, st, L, aff):
     try:
         nt.nodes.active = out
     except Exception:
-        pass
+        _quiet()
     return mat
 
 
@@ -850,7 +851,7 @@ def _mode_obj(context):
         if context.mode != 'OBJECT':
             bpy.ops.object.mode_set(mode='OBJECT')
     except Exception:
-        pass
+        _quiet()
 
 
 def _edit_bones(context, arm, fn):
@@ -936,7 +937,7 @@ def apply_shapes(arm):
                 try:
                     pb.custom_shape_wire_width = 2.5
                 except Exception:
-                    pass
+                    _quiet()
                 b.show_wire = True
                 col = PIN_COL[flag][0]
                 for c9 in (pb.color, b.color):
@@ -1335,7 +1336,7 @@ def _msync_depsgraph(scene, depsgraph):
                 _MSYNC["timer"] = True
                 bpy.app.timers.register(_msync_tick, first_interval=0.4)
     except Exception:
-        pass
+        _quiet()
 
 
 def _canvas_gap(st):
@@ -1378,7 +1379,7 @@ def _layer_uv_boxes(context, s, st, X):
         if float(PV(s.rig).get(EY._p_flip(st, X), 0.0)) >= 0.5:
             u0, u1 = 1.0 - u1, 1.0 - u0
     except Exception:
-        pass
+        _quiet()
     pts = [sp._q2uv((qu, qv)) for qu in (u0, u1) for qv in (v0, v1)]
     bx = (min(p.x for p in pts), max(p.x for p in pts),
           min(p.y for p in pts), max(p.y for p in pts))
@@ -1832,7 +1833,7 @@ def face_view(context, area, arm, ob):
             c = sum((v.co for v in me.vertices), Vector()) / len(me.vertices)
             rv3d.view_location = arm.matrix_world @ c
     except Exception:
-        pass
+        _quiet()
     area.tag_redraw()
 
 
@@ -1857,7 +1858,7 @@ class FSKR_OT_mesh_edit_guard(bpy.types.Operator):
             self.xray = (attr, getattr(sh, attr))
             setattr(sh, attr, True)
         except Exception:
-            pass
+            _quiet()
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
 
@@ -1866,12 +1867,12 @@ class FSKR_OT_mesh_edit_guard(bpy.types.Operator):
             if self.xray is not None:
                 setattr(self.area.spaces.active.shading, *self.xray)
         except Exception:
-            pass
+            _quiet()
         if leave and context.mode == 'EDIT_MESH':
             try:
                 bpy.ops.object.mode_set(mode='OBJECT')
             except Exception:
-                pass
+                _quiet()
             self.report({'INFO'}, _tr("뷰가 돌아가 메시 편집을 끝냈습니다"))
         try:
             self.area.tag_redraw()
@@ -2041,7 +2042,7 @@ def pose_arms(s):
             if arm is not None and arm not in out and len(arm.data.bones):
                 out.append(arm)
     except Exception:
-        pass
+        _quiet()
     return out
 
 
@@ -2115,7 +2116,7 @@ def _join_tick():
                 kw["region"] = next((r for r in area.regions
                                      if r.type == 'WINDOW'), None)
         except Exception:
-            pass
+            _quiet()
         with ctx.temp_override(**kw):
             c2 = bpy.context
             if c2.mode != 'POSE':
@@ -2184,7 +2185,7 @@ def join_check(s):
                 join_request()
                 return
     except Exception:
-        pass
+        _quiet()
 
 
 def join_subscribe():
@@ -2368,7 +2369,7 @@ def _bone_shown(pb):
             return any(getattr(c, "is_visible_effectively", c.is_visible)
                        for c in cols)
     except Exception:
-        pass
+        _quiet()
     return True
 
 
@@ -2511,7 +2512,7 @@ def _brow_tick():
             win = ctx.window or ctx.window_manager.windows[0]
             kw["window"] = win
         except Exception:
-            pass
+            _quiet()
         with ctx.temp_override(**kw):
             c2 = bpy.context
             if c2.mode not in ('OBJECT', 'POSE'):
@@ -2588,7 +2589,7 @@ def brow_link_request():
         if not bpy.app.timers.is_registered(_brow_tick):
             bpy.app.timers.register(_brow_tick, first_interval=0.6)
     except Exception:
-        pass
+        _quiet()
 
 
 # ------------------------------------------------------------------
@@ -2843,7 +2844,7 @@ class FSKR_GT_pin(bpy.types.Gizmo):
             try:
                 bpy.ops.ed.undo_push(message="Move pin")
             except Exception:
-                pass
+                _quiet()
         except Exception as e:
             print("FSKR pin gizmo exit:", e)
 
@@ -3009,7 +3010,7 @@ class FSKR_GT_pin_arc(bpy.types.Gizmo):
                     context.area.header_text_set(
                         "%s: %+.1f°" % (_tr("회전"), m.degrees(ang)))
                 except Exception:
-                    pass
+                    _quiet()
             if a is not None:
                 self.a_last = a
             context.area.tag_redraw()
@@ -3022,7 +3023,7 @@ class FSKR_GT_pin_arc(bpy.types.Gizmo):
         try:
             context.area.header_text_set(None)
         except Exception:
-            pass
+            _quiet()
         try:
             arm, pb = self._pb()
             if pb is None:
@@ -3038,7 +3039,7 @@ class FSKR_GT_pin_arc(bpy.types.Gizmo):
             try:
                 bpy.ops.ed.undo_push(message="Rotate pin")
             except Exception:
-                pass
+                _quiet()
         except Exception as e:
             print("FSKR pin arc exit:", e)
 
@@ -3128,7 +3129,7 @@ def puppet_unregister():
     try:
         bpy.msgbus.clear_by_owner(_JOIN["owner"])
     except Exception:
-        pass
+        _quiet()
     for h in list(bpy.app.handlers.depsgraph_update_post):
         if getattr(h, "__name__", "") == "_msync_depsgraph":
             bpy.app.handlers.depsgraph_update_post.remove(h)
@@ -3268,7 +3269,7 @@ class FSKR_OT_mesh_pin(bpy.types.Operator):
         try:
             context.window.cursor_modal_set('CROSSHAIR')
         except Exception:
-            pass
+            _quiet()
         _pin_cleanup()
         _PIN["op"] = self
         _PIN["h"] = bpy.types.SpaceView3D.draw_handler_add(
@@ -3364,12 +3365,12 @@ class FSKR_OT_mesh_pin(bpy.types.Operator):
         try:
             context.window.cursor_modal_restore()
         except Exception:
-            pass
+            _quiet()
         try:
             context.area.header_text_set(None)
             context.area.tag_redraw()
         except Exception:
-            pass
+            _quiet()
         s, st, L = _ctx(self, context)
         arm = puppet_arm(st) if st else None
         if arm is not None and self.added:
@@ -3386,7 +3387,7 @@ class FSKR_OT_mesh_pin(bpy.types.Operator):
                     pb.bone.select = pb.name in self.added
                 arm.data.bones.active = arm.data.bones.get(self.added[-1])
             except Exception:
-                pass
+                _quiet()
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -3501,7 +3502,7 @@ class FSKR_OT_mesh_ik(bpy.types.Operator):
                 pb9.bone.select = pb9.name == tname
             arm.data.bones.active = arm.data.bones[tname]
         except Exception:
-            pass
+            _quiet()
         self.report({'INFO'}, _tr("IK 컨트롤러: ") + tname)
         return {'FINISHED'}
 
@@ -3534,7 +3535,7 @@ class FSKR_OT_mesh_mirror_pose(bpy.types.Operator):
             try:
                 EY.kfi(PV(rig), data_path='["%s"]' % p, group="Face Parts")
             except Exception:
-                pass
+                _quiet()
         VT(rig)
         arm.update_tag()
         _redraw_ui(context)
