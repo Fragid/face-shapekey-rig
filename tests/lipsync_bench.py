@@ -89,6 +89,7 @@ def synth(vset, k, f0, rng, ntok=14):
             nz = rng.normal(0, 1, ib - ia); nz = np.append(0, np.diff(nz))
             x[ia:ib] += nz * 0.15 * np.abs(x).max()
     x = x / np.abs(x).max() * 0.8
+    synth.last = toks
     return x.astype(np.float32), lab
 
 def score(frames, lab, fps):
@@ -124,6 +125,38 @@ def run(conds, seeds=(11,), ntok=16, fps=24.0):
     return a / max(1, n), b / max(1, n), fl
 
 
+_KO = {"_A": "아", "_I": "이", "_U": "우", "_E": "에", "_O": "오"}
+
+
+def run_script(conds, seeds=(11,), ntok=16, fps=24.0):
+    """대본을 줬을 때: (맞은 프레임 비율, 음절 시작 오차의 중앙값(초))."""
+    ok = n = 0
+    errs = []
+    for seed in seeds:
+        rng = np.random.default_rng(seed)
+        for sname, k, f0 in conds:
+            x, lab = synth(SETS[sname], k, f0, rng, ntok=ntok)
+            toks = synth.last
+            text = ""
+            for q, (v, a, b) in enumerate(toks):
+                if q and a - toks[q - 1][2] > 0.10:
+                    text += ". "
+                elif q and a - toks[q - 1][2] > 0.03:
+                    text += " "
+                text += _KO[v]
+            inf = {}
+            fr = lipnew.analyze_script(x, SR, fps, 1.0, 0.06, 0.35, text, inf)
+            if fr is None:
+                n += len([1 for q in lab[::int(SR / fps)] if q])
+                continue
+            a9, n9 = score(fr, lab, fps)
+            ok += a9
+            n += n9
+            for (v, a, b), (sa, sb) in zip(toks, inf["spans_sub"]):
+                errs.append(abs(sa / (fps * inf["sub"]) - a))
+    return ok / max(1, n), (float(np.median(errs)) if errs else 9.0)
+
+
 if __name__ == "__main__":
     conds = [(sn, k, f0) for sn in SETS for k, f0 in
              ((1.0, 120), (1.0, 250), (1.12, 180), (1.2, 230), (1.3, 150),
@@ -133,3 +166,5 @@ if __name__ == "__main__":
         print("%s k=%.2f F0=%3d  old %3.0f%%  new %3.0f%%" % (c + (100 * o, 100 * nw)))
     o, nw, fl = run(conds, seeds=(11, 12, 13))
     print("TOTAL old %.0f%%  new %.0f%%  (new: %d one-frame flickers)" % (100 * o, 100 * nw, fl))
+    sc, er = run_script(conds, seeds=(11, 12, 13))
+    print("WITH SCRIPT  %.0f%% of frames, syllable start off by %.0f ms (median)" % (100 * sc, 1000 * er))

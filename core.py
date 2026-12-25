@@ -3440,6 +3440,12 @@ class FSKR_Settings(bpy.types.PropertyGroup):
     lipsync_open: bpy.props.StringProperty(default="")  # 프레임별 개방도 JSON
     lipsync_start: bpy.props.IntProperty(default=1)
     lipsync_audio: bpy.props.StringProperty(default="")  # 원본 오디오 경로
+    lipsync_script: bpy.props.StringProperty(
+        name="대본", default="",
+        description="이 오디오의 대사. 넣으면 모음(아·이·우·에·오)은 글자에서 "
+                    "정하고 소리로는 타이밍만 맞춥니다. 괄호 안(지문)은 읽지 "
+                    "않습니다. 한글과 일본어 가나를 읽습니다. 비워 두면 소리만으로 "
+                    "분석합니다")
     lipsync_baked: bpy.props.StringProperty(default="")  # 마지막 굽기 범위
     lipsync_fps: bpy.props.FloatProperty(default=0.0)  # 분석 시점 fps
     # 재생 오디오 (스페이스바로 들리는 소리) — 립싱크 분석용과 별개
@@ -6589,8 +6595,29 @@ def _lipsync_analyze_v1(data, sr, fps, gain, sil, smooth):
     return frames
 
 
-def _lipsync_analyze(data, sr, fps, gain, sil, smooth):
-    """프레임별 A/I/U/E/O 가중치 [{키: 값}] (합 = 입 벌림 정도)."""
+_LIP_NOTE = {"script": "", "n": 0}     # 방금 분석이 대본을 썼는지 (보고용)
+
+
+def _lipsync_analyze(data, sr, fps, gain, sil, smooth, script=""):
+    """프레임별 A/I/U/E/O 가중치 [{키: 값}] (합 = 입 벌림 정도).
+    script(대사)가 있으면 모음은 글자에서 정하고 소리로는 타이밍만 맞춘다."""
+    _LIP_NOTE["script"] = ""
+    _LIP_NOTE["n"] = 0
+    if script and script.strip():
+        try:
+            from .lipsync_an import analyze_script, script_syllables
+            n9 = len(script_syllables(script))
+            fr9 = analyze_script(data, sr, fps, gain, sil, smooth, script) \
+                if n9 else None
+            if fr9 is not None:
+                _LIP_NOTE["script"] = "ok"
+                _LIP_NOTE["n"] = n9
+                return fr9
+            _LIP_NOTE["script"] = "none" if not n9 else "fail"
+            _LIP_NOTE["n"] = n9
+        except Exception as e:
+            print("FSKR lipsync script:", e)
+            _LIP_NOTE["script"] = "fail"
     try:
         from .lipsync_an import analyze
         return analyze(data, sr, fps, gain, sil, smooth)

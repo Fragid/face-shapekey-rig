@@ -233,6 +233,8 @@ def analyze(data, sr, fps, gain, sil, smooth, info=None):
     # ---- 프레임별 점수 ----
     E = np.zeros((n_out, len(KEYS)))        # 관측 확률 (모음별)
     conf = np.zeros(n_out)                  # 그 프레임을 얼마나 믿을지
+    E_sub = np.zeros((n_out, sub, len(KEYS)))    # (대본 맞추기에서 씀)
+    c_sub = np.zeros((n_out, sub))
     for i in range(n_out):
         if not act[i]:
             continue
@@ -249,9 +251,16 @@ def analyze(data, sr, fps, gain, sil, smooth, info=None):
                 continue
             acc += v * sc / tot
             w += v
+            E_sub[i, j] = sc / tot
+            c_sub[i, j] = v
         if w > 0:
             E[i] = acc / w
             conf[i] = min(1.0, w / sub * 1.6)
+    if info is not None:
+        info.update({"E_sub": E_sub, "c_sub": c_sub, "rms": rms, "act": act,
+                     "sub": sub, "n_out": n_out})
+        if info.get("stop_after_scores"):
+            return None
     # ---- 시간으로 이어 붙이기 (앞뒤 프레임과 같은 모음일 가능성이 큼) ----
     nk = len(KEYS)
     stay = 0.80
@@ -304,4 +313,337 @@ def analyze(data, sr, fps, gain, sil, smooth, info=None):
         for k in KEYS:
             ema[k] = ema[k] * (1.0 - alpha) + w[k] * alpha
         frames.append({k: (ema[k] if ema[k] > 0.005 else 0.0) for k in KEYS})
+    return frames
+
+
+# ----------------------------------------------------------------------
+# 대본 맞추기: 모음은 글자에서 확정하고, 소리는 각 음절이 '언제' 인지만 정한다
+# ----------------------------------------------------------------------
+_JUNG = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
+_JUNG_V = {"ㅏ": "_A", "ㅑ": "_A", "ㅘ": "_A",
+           "ㅐ": "_E", "ㅒ": "_E", "ㅔ": "_E", "ㅖ": "_E", "ㅙ": "_E",
+           "ㅚ": "_E", "ㅞ": "_E",
+           "ㅓ": "_O", "ㅕ": "_O", "ㅗ": "_O", "ㅛ": "_O", "ㅝ": "_O",
+           "ㅜ": "_U", "ㅠ": "_U", "ㅡ": "_U",
+           "ㅣ": "_I", "ㅟ": "_I", "ㅢ": "_I"}
+# 소리로는 어떻게 들리는지 (맞출 때만 씀): 입 모양으로 고른 키와 다를 수 있다.
+# 예) ㅡ 는 입 모양은 '우' 칸이지만 소리는 '이' 와 '우' 사이.
+_JUNG_AC = {
+    "ㅏ": "A7 E15 O15", "ㅑ": "A6 E3 O1", "ㅘ": "A6 O4",
+    "ㅐ": "E8 I1 A1", "ㅔ": "E8 I1 A1", "ㅒ": "E8 I1 A1", "ㅖ": "E8 I1 A1",
+    "ㅙ": "E7 O2 A1", "ㅚ": "E7 O2 I1", "ㅞ": "E7 U2 I1",
+    "ㅓ": "O5 A4 U1", "ㅕ": "O5 A3 E2", "ㅗ": "O7 U3", "ㅛ": "O7 U3",
+    "ㅝ": "O4 A3 U3",
+    "ㅜ": "U7 O3", "ㅠ": "U6 I2 O2", "ㅡ": "U45 I45 E1",
+    "ㅣ": "I8 E2", "ㅟ": "I6 U4", "ㅢ": "I6 U4"}
+
+
+def _ac(spec):
+    w = np.zeros(len(KEYS))
+    for part in spec.split():
+        w[KEYS.index("_" + part[0])] = float(part[1:])
+    return w / w.sum()
+
+
+_CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+_JONG = [""] + list("ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ")
+_LIPS = set("ㅁㅂㅃㅍ")                 # 입술이 닫히는 자음
+_KANA_ROWS = {
+    "_A": "あかさたなはまやらわがざだばぱぁゃ",
+    "_I": "いきしちにひみりぎじぢびぴぃ",
+    "_U": "うくすつぬふむゆるぐずづぶぷぅゅゔ",
+    "_E": "えけせてねへめれげぜでべぺぇ",
+    "_O": "おこそとのほもよろをごぞどぼぽぉょ"}
+_KANA_V = {c: v for v, row in _KANA_ROWS.items() for c in row}
+_KANA_LIPS = set("まみむめもばびぶべぼぱぴぷぺぽ")
+_STRONG = set(".,?!…~。、？！\n\r;:")
+
+
+def script_syllables(text):
+    """대본 → [{"v": 모음 키 또는 None(닫힘), "on": 첫소리가 입술소리,
+    "off": 받침이 입술소리, "brk": 이 음절 앞의 끊김 (0 없음 · 1 띄어쓰기 ·
+    2 문장부호), "ch": 글자}]. 괄호 안(지문)은 읽지 않는다."""
+    out = []
+    depth = 0
+    brk = 2
+    for ch in text or "":
+        if ch in "([（【<":
+            depth += 1
+            continue
+        if ch in ")]）】>":
+            depth = max(0, depth - 1)
+            brk = max(brk, 1)
+            continue
+        if depth:
+            continue
+        o = ord(ch)
+        if 0x30A1 <= o <= 0x30F6:           # 가타카나 → 히라가나
+            ch = chr(o - 0x60)
+            o -= 0x60
+        if 0xAC00 <= o <= 0xD7A3:           # 한글 음절
+            k = o - 0xAC00
+            cho, jung, jong = _CHO[k // 588], _JUNG[(k // 28) % 21], \
+                _JONG[k % 28]
+            out.append({"v": _JUNG_V[jung], "ac": _ac(_JUNG_AC[jung]),
+                        "on": cho in _LIPS,
+                        "off": jong in ("ㅁ", "ㅂ", "ㅍ", "ㄻ", "ㄼ", "ㅄ",
+                                        "ㄿ"),
+                        "brk": brk if out else 2, "ch": ch})
+            brk = 0
+        elif ch in "ゃゅょぁぃぅぇぉ" and out and brk == 0:
+            out[-1]["v"] = _KANA_V[ch]      # きゃ = '아' 하나
+            out[-1]["ch"] += ch
+        elif ch in _KANA_V:
+            out.append({"v": _KANA_V[ch], "on": ch in _KANA_LIPS,
+                        "off": False, "brk": brk if out else 2, "ch": ch})
+            brk = 0
+        elif ch == "ー" and out:            # 장음: 앞 모음을 한 박 더
+            d = dict(out[-1])
+            d.update({"on": False, "brk": 0, "ch": ch})
+            out.append(d)
+        elif ch == "ん":                    # 입을 거의 닫음
+            out.append({"v": None, "on": False, "off": False,
+                        "brk": brk if out else 2, "ch": ch})
+            brk = 0
+        elif ch == "っ":                    # 촉음: 짧은 끊김
+            brk = max(brk, 1)
+        elif ch in _STRONG:
+            brk = 2
+        elif ch.isspace():
+            brk = max(brk, 1)
+    return out
+
+
+def _align(syl, em, runs, dip, gaps=None, hz=96.0):
+    """음절 열을 소리 조각(10ms 쯤)에 순서대로 배정. em[t, k] = 그 조각이 모음 k
+    일 확률(모르면 균등), runs = [(시작, 끝+1)] 말소리 덩어리, dip[t] = 그 자리가
+    음절 경계처럼 보이는 정도. 돌려주는 값: 음절별 (시작, 끝+1) 또는 None."""
+    T, m = em.shape[0], len(syl)
+    if m == 0 or T < 2 * m:
+        return None
+    NEG = -1e18
+    Lavg = T / float(m)
+    Lmax = int(min(T, max(30, Lavg * 6)))
+    Ls = np.arange(1, Lmax + 1)
+    lr = np.log(Ls / Lavg)
+    # 길이: 평균보다 짧은 쪽은 너그럽게, 긴 쪽은 엄하게. 다만 문장 끝 음절은
+    # 원래 길게 끄는 일이 많다.
+    dur_mid = -0.5 * (lr / np.where(lr > 0, 0.45, 0.7)) ** 2
+    dur_end = -0.5 * (lr / np.where(lr > 0, 0.9, 0.7)) ** 2
+    dur_mid[Ls < 3] -= 4.0                  # 30ms 보다 짧은 음절은 거의 없음
+    dur_end[Ls < 3] -= 4.0
+    run_start = np.zeros(T + 1, dtype=np.int64)     # 끝 t 의 덩어리 시작
+    is_edge = np.zeros(T + 1, dtype=bool)           # 덩어리 사이 자리
+    gsec = np.zeros(T + 1)                          # 그 자리의 쉼 길이 (초)
+    for n9, (a, b) in enumerate(runs):
+        run_start[a + 1:b + 1] = a
+        is_edge[a] = True
+        is_edge[b] = True
+        if gaps is not None and n9 > 0:
+            gsec[a] = gaps[n9 - 1] / hz
+    run_start[0] = 0
+    # 쉼 길이에 따른 점수: 문장부호 자리는 길게 쉴수록 좋고, 낱말 안에서는
+    # 짧은 끊김(ㄲ ㅊ ㅌ 같은 소리의 닫힘)만 괜찮다
+    e_punct = np.where(is_edge, np.minimum(5.0, 1.0 + 14.0 * gsec), -2.5)
+    e_space = np.where(is_edge & (gsec >= 0.13) & (gsec <= 0.6), 1.0, 0.0)
+    e_word = np.where(is_edge, np.where(gsec < 0.13, -0.5,
+                                        np.where(gsec < 0.3, -3.5, -9.0)),
+                      0.0)
+    dipx = np.concatenate([dip, [0.0]])
+    # 음절별 '소리로 본' 점수: 그 모음이 낼 법한 소리들의 섞음. 한 조각이 아주
+    # 안 맞아도 조금만 깎이게 바닥을 둔다 (소리 분석이 틀릴 수 있으므로).
+    nk = em.shape[1]
+    cums = {}
+    vi = []
+    for s in syl:
+        ac = s.get("ac")
+        if ac is None:
+            if s["v"] in KEYS:
+                ac = np.full(nk, 0.15 / (nk - 1))
+                ac[KEYS.index(s["v"])] = 0.85
+            else:
+                vi.append(None)
+                continue
+        key = tuple(np.round(ac, 3))
+        if key not in cums:
+            p = 0.7 * (em @ ac) + 0.3 / nk
+            cums[key] = np.concatenate([[0.0], np.cumsum(
+                0.7 * np.log(p * nk))])
+        vi.append(key)
+    D = np.full((m + 1, T + 1), NEG)
+    D[0, 0] = 0.0
+    BP = np.zeros((m + 1, T + 1), dtype=np.int32)
+
+    def _skip(row, bp):
+        # 덩어리를 통째로 건너뛰기 (숨소리 · 딸깍 소리): 길수록 비쌈
+        for a9, b9 in runs:
+            c9 = row[a9] - (2.0 + 0.5 * (b9 - a9))
+            if c9 > row[b9]:
+                row[b9] = c9
+                bp[b9] = -(a9 + 1)
+
+    _skip(D[0], BP[0])
+    tt = np.arange(T + 1)
+    for j in range(1, m + 1):
+        s = syl[j - 1]
+        # 음절 j 가 시작하는 자리의 점수 (경계 ↔ 대본의 끊김이 맞는지)
+        if j == 1:
+            bs = np.zeros(T + 1)
+        else:
+            b = s["brk"]
+            bs = (e_punct if b == 2 else e_space if b == 1 else e_word) \
+                + 1.5 * dipx
+        prev = D[j - 1] + bs
+        col = cums[vi[j - 1]] if vi[j - 1] is not None else np.zeros(T + 1)
+        dur = dur_end if (j == m or syl[j]["brk"] == 2) else dur_mid
+        best = np.full(T + 1, NEG)
+        arg = np.zeros(T + 1, dtype=np.int32)
+        for n9, L in enumerate(Ls):
+            # 끝 t, 시작 a = t - L (같은 덩어리 안이어야 함)
+            a_idx = tt[L:] - L
+            ok = a_idx >= run_start[L:]
+            cand = prev[:-L] + (col[L:] - col[:-L]) + dur[n9]
+            cand = np.where(ok, cand, NEG)
+            upd = cand > best[L:]
+            best[L:] = np.where(upd, cand, best[L:])
+            arg[L:] = np.where(upd, L, arg[L:])
+        D[j] = best
+        BP[j] = arg
+        _skip(D[j], BP[j])
+    if D[m, T] <= NEG / 2:
+        return None
+    out = []
+    t = T
+    j = m
+    guard = 0
+    while j > 0:
+        guard += 1
+        if guard > T + m + 10:
+            return None
+        L = int(BP[j, t])
+        if L < 0:               # 이 덩어리는 건너뜀 (말소리가 아님)
+            t = -L - 1
+            continue
+        if L == 0:
+            return None
+        out.append((t - L, t))
+        t -= L
+        j -= 1
+    out.reverse()
+    return out
+
+
+def analyze_script(data, sr, fps, gain, sil, smooth, text, info=None):
+    """대본이 있을 때: 프레임별 가중치 [{키: 값}] (analyze 와 같은 모양).
+    맞출 수 없으면(음절이 소리보다 많음 등) None."""
+    syl = script_syllables(text)
+    if not syl:
+        return None
+    inf = {"stop_after_scores": True}
+    analyze(data, sr, fps, gain, sil, smooth, inf)
+    E, C = inf["E_sub"], inf["c_sub"]
+    n_out, sub, rms = inf["n_out"], inf["sub"], inf["rms"]
+    nk = len(KEYS)
+    N = n_out * sub
+    # 조각별 크기 (프레임보다 촘촘하게: 음절 경계의 꺼짐을 보려고)
+    x, fs = _decimate(np.asarray(data, dtype=np.float64), sr)
+    hop = fs / (fps * sub)
+    w = int(fs * 0.025)
+    e = np.zeros(N)
+    for t in range(N):
+        c = int(((t // sub) / fps + ((t % sub) - (sub - 1) / 2.0)
+                 / (fps * sub)) * fs)
+        seg = x[max(0, c - w // 2):max(0, c - w // 2) + w]
+        if len(seg):
+            seg = seg - seg.mean()
+            e[t] = float(np.sqrt((seg ** 2).mean()))
+    e /= (e.max() or 1.0)
+    act = e >= sil
+    # 짧은 끊김(파열음의 닫힘 등, 100ms 미만)은 같은 덩어리로
+    gap = max(1, int(round(0.10 * fps * sub)))
+    idx = np.nonzero(act)[0]
+    if len(idx) < 2 * len(syl):
+        return None
+    for a, b in zip(idx[:-1], idx[1:]):
+        if 1 < b - a <= gap:
+            act[a:b] = True
+    # 아주 짧은 덩어리(30ms 미만: 딸깍 소리)는 버림
+    runs_n, t = [], 0
+    while t < N:
+        if act[t]:
+            u = t
+            while u < N and act[u]:
+                u += 1
+            if u - t >= 3:
+                runs_n.append((t, u))
+            else:
+                act[t:u] = False
+            t = u
+        else:
+            t += 1
+    if not runs_n:
+        return None
+    pos = np.concatenate([np.arange(a, b) for a, b in runs_n])   # 압축 → 원래
+    T = len(pos)
+    # 말소리 길이에 비해 음절이 터무니없이 많거나 적으면 다른 대사로 봄
+    rate = len(syl) / max(1e-6, T / float(fps * sub))
+    if info is not None:
+        info["rate"] = rate
+    if rate > 10.0 or rate < 0.7:
+        return None
+    runs, k = [], 0
+    for a, b in runs_n:
+        runs.append((k, k + (b - a)))
+        k += b - a
+    Ef = E.reshape(N, nk)[pos]
+    Cf = C.reshape(N)[pos]
+    em = Cf[:, None] * Ef + (1.0 - Cf[:, None]) / nk     # 조각별 모음 확률
+    ef = e[pos]
+    ker = np.ones(9) / 9.0
+    sm = np.convolve(ef, ker, mode='same')
+    dip = np.clip((sm - ef) / np.maximum(sm, 1e-6), 0.0, 1.0)
+    gaps = [runs_n[n9 + 1][0] - runs_n[n9][1] for n9 in range(len(runs_n) - 1)]
+    al = _align(syl, em, runs, dip, gaps, fps * sub)
+    if al is None:
+        return None
+    owner = np.full(N, -1, dtype=np.int64)
+    for j, (a, b) in enumerate(al):
+        owner[pos[a:b]] = j
+    spans = [(int(pos[a]), int(pos[b - 1])) for a, b in al]
+    if info is not None:
+        info.update({"syl": syl, "spans_sub": spans, "sub": sub,
+                     "runs": runs_n})
+    # ---- 프레임별 가중치 ----
+    fr_owner = []
+    for i in range(n_out):
+        c = i * sub + sub // 2
+        j = int(owner[c])
+        if j < 0:           # 가운데 조각이 비었으면 그 프레임의 다른 조각
+            js = owner[i * sub:(i + 1) * sub]
+            js = js[js >= 0]
+            j = int(js[len(js) // 2]) if len(js) else -1
+        fr_owner.append(j)
+    alpha = 1.0 - min(0.95, max(0.0, smooth))
+    ema = {k9: 0.0 for k9 in KEYS}
+    frames = []
+    for i in range(n_out):
+        wv = {k9: 0.0 for k9 in KEYS}
+        j = fr_owner[i]
+        if j >= 0 and rms[i] >= sil and syl[j]["v"] in KEYS:
+            openv = min(1.0, (rms[i] - sil) / 0.4) * gain
+            openv = max(openv, 0.12 * gain)
+            s = syl[j]
+            first = i == 0 or fr_owner[i - 1] != j
+            last = i == n_out - 1 or fr_owner[i + 1] != j
+            n_fr = sum(1 for q in fr_owner[max(0, i - 6):i + 7] if q == j)
+            # 입술소리(ㅁ ㅂ ㅍ): 음절이 충분히 길면 그 끝을 한 프레임 닫음
+            if n_fr >= 3 and ((first and s["on"] and i > 0
+                               and fr_owner[i - 1] >= 0)
+                              or (last and s["off"])):
+                openv *= 0.2
+            wv[s["v"]] = openv
+        for k9 in KEYS:
+            ema[k9] = ema[k9] * (1.0 - alpha) + wv[k9] * alpha
+        frames.append({k9: (ema[k9] if ema[k9] > 0.005 else 0.0)
+                       for k9 in KEYS})
     return frames

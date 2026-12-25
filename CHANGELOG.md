@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.0.399
+
+- Auto lipsync: optional **script**. With the spoken line given (Hangul or
+  Japanese kana), the vowels come from the text and the audio is only used to
+  time each syllable (`lipsync_an.analyze_script`).
+  - Semi-Markov alignment at ~10 ms: acoustic vowel scores (by how each
+    vowel sounds, with a floor), duration model with phrase-final
+    lengthening, pause length vs. punctuation / spaces / in-word, energy dips.
+  - Non-speech blips can be skipped; an impossible script (syllable rate out
+    of range) is rejected and the sound-only analysis is used with a warning.
+  - Bilabial onsets / codas (ㅁ ㅂ ㅃ ㅍ, ま/ば/ぱ rows) close the mouth for a frame.
+  - Scene property `lipsync_script`, operator property `script`, fields in
+    both lipsync panels. Text in brackets is ignored.
+- tests: synthetic script alignment (99 % of frames, 17 ms median start
+  error on synthetic voices); checks for parsing, alignment and rejection.
+
 ## v1.0.398
 
 - Auto lipsync: new vowel analysis (`lipsync_an.py`, numpy only).

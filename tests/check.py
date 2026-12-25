@@ -764,6 +764,26 @@ def run():
     except Exception as e9:
         check("lipsync vowels: new analysis beats old on known voices", False,
               str(e9))
+    # ---- 대본 입력: 모음은 글자에서, 소리는 타이밍만 ----
+    try:
+        from face_shapekey_rig import lipsync_an as AN9
+        sy9 = AN9.script_syllables("(머쓱) 그냥 들어갈까... きゃー ん")
+        p9 = "".join((q["v"] or "_N")[1] for q in sy9)
+        sc9, er9 = LB.run_script([("KR", 1.0, 130), ("JP", 1.25, 260)],
+                                 seeds=(5,), ntok=10)
+        x9, lab9 = LB.synth(LB.SETS["KR"], 1.0, 130,
+                            LB.np.random.default_rng(2), ntok=6)
+        bad9 = AN9.analyze_script(x9, LB.SR, 24.0, 1.0, 0.06, 0.35,
+                                  "가나다라마바사" * 30)
+        check("lipsync script: parsed, aligned, wrong script rejected",
+              p9 == "UAUOAAAAN" and sy9[1]["brk"] == 0 and sy9[2]["brk"] == 1
+              and sc9 >= 0.93 and er9 < 0.06 and bad9 is None,
+              "parse %s, frames %.0f%%, start error %.0f ms, bad -> %s"
+              % (p9, 100 * sc9, 1000 * er9, "rejected" if bad9 is None
+                 else "accepted"))
+    except Exception as e9:
+        check("lipsync script: parsed, aligned, wrong script rejected", False,
+              str(e9))
 
     # ---- 감정표현 Plane 이 숨겨져 있으면: 경고가 뜨고, 칸을 켜면 다시 보임 ----
     from face_shapekey_rig import emote as EM

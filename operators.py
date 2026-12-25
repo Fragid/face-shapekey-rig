@@ -4111,6 +4111,12 @@ class FSKR_OT_lipsync(bpy.types.Operator, ImportHelper):
     use_sound: bpy.props.BoolProperty(
         name="사운드 스트립 추가", default=True,
         description="시퀀서에 오디오를 넣어 재생 시 소리가 같이 나오게 합니다")
+    script: bpy.props.StringProperty(
+        name="대본", default="",
+        description="이 오디오의 대사. 넣으면 모음(아·이·우·에·오)은 글자에서 "
+                    "정하고 소리로는 타이밍만 맞춥니다. 괄호 안(지문)은 읽지 "
+                    "않습니다. 한글과 일본어 가나를 읽습니다. 비워 두면 소리만으로 "
+                    "분석합니다")
 
     @classmethod
     def poll(cls, context):
@@ -4119,6 +4125,7 @@ class FSKR_OT_lipsync(bpy.types.Operator, ImportHelper):
 
     def invoke(self, context, event):
         self.frame_start = context.scene.frame_current
+        self.script = context.scene.fskr.lipsync_script
         return ImportHelper.invoke(self, context, event)
 
     def execute(self, context):
@@ -4145,8 +4152,12 @@ class FSKR_OT_lipsync(bpy.types.Operator, ImportHelper):
             return {'CANCELLED'}
         scene = context.scene
         fps = scene.render.fps / scene.render.fps_base
+        s.lipsync_script = self.script
         frames = _lipsync_analyze(data, sr, fps, float(self.gain),
-                                  float(self.silence), float(self.smooth))
+                                  float(self.silence), float(self.smooth),
+                                  self.script)
+        from .core import _LIP_NOTE
+        lip_note = dict(_LIP_NOTE)
 
         if self.use_sound:
             try:
@@ -4187,9 +4198,23 @@ class FSKR_OT_lipsync(bpy.types.Operator, ImportHelper):
             bpy.ops.fskr.lipsync_apply()
         except Exception:
             pass
-        self.report({'INFO'},
-                    _tr("립싱크 생성: %d프레임 (%.1f초). 필요하면 '녹화 커브 "
-                    "단순화'로 정리하세요") % (len(frames), len(data) / sr))
+        if lip_note.get("script") == "ok":
+            self.report({'INFO'},
+                        _tr("립싱크 생성: 대본 %d음절을 소리에 맞췄습니다 "
+                            "(%.1f초)") % (lip_note["n"], len(data) / sr))
+        elif lip_note.get("script") == "fail":
+            self.report({'WARNING'},
+                        _tr("대본을 소리에 맞추지 못해 소리만으로 분석했습니다 "
+                            "(대본 %d음절이 이 오디오에 비해 너무 많거나, "
+                            "다른 대사일 수 있습니다)") % lip_note["n"])
+        elif lip_note.get("script") == "none":
+            self.report({'WARNING'},
+                        _tr("대본에서 읽을 글자(한글 · 가나)를 찾지 못해 "
+                            "소리만으로 분석했습니다"))
+        else:
+            self.report({'INFO'},
+                        _tr("립싱크 생성: %d프레임 (%.1f초). 필요하면 '녹화 커브 "
+                        "단순화'로 정리하세요") % (len(frames), len(data) / sr))
         try:
             bpy.ops.fskr.lipsync_edit()  # 편집 창 자동 열기
         except Exception:

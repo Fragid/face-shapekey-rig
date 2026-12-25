@@ -332,6 +332,9 @@ class FSKR_PT_mocap(bpy.types.Panel):
             col.prop(s, "mocap_preview_scale", slider=True)
         col.prop(s, "mocap_smooth", slider=True)
         col.prop(s, "mocap_blend")
+        col.label(text=_tr("대본 (넣으면 모음을 글자에서 정함)"),
+                  icon='FILE_TEXT')
+        col.prop(s, "lipsync_script", text="")
         rowl = col.row(align=True)
         rowl.operator("fskr.lipsync", icon='SPEAKER')
         rowl.operator("fskr.lipsync_edit", text="", icon='GREASEPENCIL')
