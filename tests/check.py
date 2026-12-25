@@ -893,6 +893,36 @@ def run():
         except Exception as e9p:
             check("lipsync editor pad: viewport layout, hand-set shape "
                   "is baked", False, str(e9p))
+        # ---- 편집기의 입꼬리 슬라이더: 그 프레임에 키, 미리 보기는 놓으면 꺼짐 ----
+        try:
+            it9b = MO.lip_item(s)
+            if it9b is None:
+                print("  (editor mouth-corner check skipped)")
+            else:
+                sc9b = bpy.context.scene
+                fb0 = sc9b.frame_current
+                k0 = MO.lip_bend_keys(s)
+                MO.live_set(rig, it9b, {MO.BEND: 0.6})
+                ob9b = MO._live_obs(it9b)[0]
+                on1 = float(ob9b.get(MO.live_name(it9b, "on"), 0.0))
+                MO.lip_bend_set(s, 0.6, 700, True)
+                MO.lip_bend_set(s, -0.4, 720, True)
+                on2 = float(ob9b.get(MO.live_name(it9b, "on"), 0.0))
+                ks9 = [q for q in MO.lip_bend_keys(s) if q[0] in (700.0, 720.0)]
+                sc9b.frame_set(710)
+                mid9 = MO.lip_bend_now(s)
+                nd9 = MO.lip_bend_del(s, 700) + MO.lip_bend_del(s, 720)
+                sc9b.frame_set(fb0)
+                check("lipsync editor mouth corners: keys at the frame, "
+                      "preview off on release",
+                      on1 > 0.5 and on2 < 0.5 and len(ks9) == 2
+                      and abs(mid9 - 0.1) < 0.02 and nd9 == 2
+                      and MO.lip_bend_keys(s) == k0,
+                      "live %s -> %s, keys %s, mid %.2f, deleted %d"
+                      % (on1, on2, ks9, mid9, nd9))
+        except Exception as e9b:
+            check("lipsync editor mouth corners: keys at the frame, "
+                  "preview off on release", False, str(e9b))
         try:
             s.lipsync_segs.clear()
             s.lipsync_open = "[]"

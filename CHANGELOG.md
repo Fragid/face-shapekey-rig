@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.404
+
+- Lipsync editor: dragging the AEIOU pad now redraws the 3D viewport right
+  away (the live values were already sent in 1.0.403, but the viewport was
+  not asked to redraw until the mouse moved over it).
+- Lipsync editor: new **mouth corners** slider under the pad (sprite lipsync).
+  - Live preview on the face while dragging; on release the value is written
+    at the playhead frame, as a keyframe when Auto Key is on.
+  - Key button (insert at the playhead), delete button, double-click = 0.
+  - Uses the same property as the viewport mouth-corner slider; keys are
+    shown under the waveform and survive "Apply (re-bake)".
+- tests: mouth-corner keys from the editor (54 checks).
+
 ## v1.0.403
 
 - Lipsync editor: the 2D AEIOU pad now also appears for sprite (vowel slider)

@@ -2077,6 +2077,71 @@ def lip_pad_weights(it, x, y):
             if k in VOWELS}
 
 
+def _lip_bend_fc(s):
+    it = lip_item(s)
+    rig = s.rig
+    if it is None or rig is None:
+        return None, None, None
+    p = prop_bend(it)
+    fcs = AT._fcurves_for(rig, '["%s"]' % p)
+    return it, p, (fcs[0] if fcs else None)
+
+
+def lip_bend_now(s):
+    """지금 프레임의 입꼬리 값 (-1 ~ +1). 립싱크용 입이 없으면 None."""
+    it = lip_item(s)
+    if it is None or s.rig is None:
+        return None
+    try:
+        return max(-1.0, min(1.0, float(PV(s.rig).get(prop_bend(it), 0.0))))
+    except Exception:
+        return 0.0
+
+
+def lip_bend_keys(s):
+    """입꼬리 키 [[프레임, 값], …] (편집기에 표시)."""
+    _it, _p, fc = _lip_bend_fc(s)
+    if fc is None:
+        return []
+    return [[round(float(k.co[0]), 2), round(float(k.co[1]), 4)]
+            for k in fc.keyframe_points]
+
+
+def lip_bend_set(s, v, frame=None, key=False):
+    """입꼬리 값을 적고 (key 면 그 프레임에 키), 끄는 동안의 미리 보기를 끔."""
+    it = lip_item(s)
+    rig = s.rig
+    if it is None or rig is None:
+        return False
+    p = prop_bend(it)
+    PV(rig)[p] = max(-1.0, min(1.0, float(v)))
+    if key:
+        key_lin(rig, p, frame)
+    live_off(it)
+    VT(rig)
+    return True
+
+
+def lip_bend_del(s, frame):
+    """그 프레임의 입꼬리 키를 지움. 지운 개수."""
+    _it, _p, fc = _lip_bend_fc(s)
+    if fc is None:
+        return 0
+    n = 0
+    pts = fc.keyframe_points
+    for i in range(len(pts) - 1, -1, -1):
+        if abs(pts[i].co[0] - float(frame)) < 0.5:
+            pts.remove(pts[i], fast=True)
+            n += 1
+    if n:
+        fc.update()
+        try:
+            VT(s.rig)
+        except Exception:
+            pass
+    return n
+
+
 def lip_bake(s, rig, it, start, n, opens, prev=None):
     """립싱크 구간(모음)과 음량으로 모음 슬라이더 키를 굽는다."""
     ensure_props(rig, it)

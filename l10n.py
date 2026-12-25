@@ -3,6 +3,18 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('입꼬리: 왼쪽 = 내려감, 오른쪽 = 올라감. 끄는 동안 얼굴에 바로 보이고, 놓으면 재생 헤드 프레임에 적습니다 (오토 키가 켜져 있으면 키로). 더블클릭 = 0',
+     'Mouth corners: left = down, right = up. Shown on the face while dragging; on release it is written at the playhead frame (as a key when Auto Key is on). Double-click = 0',
+     '口角：左 = 下がる、右 = 上がる。ドラッグ中は顔にすぐ反映され、離すと再生ヘッドのフレームに書き込みます（オートキーがオンならキーとして）。ダブルクリック = 0',
+     '嘴角：左 = 下垂，右 = 上扬。拖动时立即显示在脸上，松开后写入播放头所在帧（开启自动关键帧时写为关键帧）。双击 = 0'),
+    ('재생 헤드 프레임에 지금 입꼬리 값으로 키 넣기',
+     'Insert a key at the playhead with the current mouth-corner value',
+     '再生ヘッドのフレームに現在の口角の値でキーを挿入',
+     '在播放头所在帧以当前嘴角值插入关键帧'),
+    ('재생 헤드 프레임의 입꼬리 키 지우기',
+     'Delete the mouth-corner key at the playhead',
+     '再生ヘッドのフレームの口角キーを削除',
+     '删除播放头所在帧的嘴角关键帧'),
     ('대사 입력',
      'Type the line', 'セリフを入力', '输入台词'),
     ("대사 줄: [클러스터 생성]으로 말소리 덩어리를 잡으면 덩어리마다 대사를 적을 칸이 생깁니다",

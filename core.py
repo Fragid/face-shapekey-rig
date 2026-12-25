@@ -8114,6 +8114,7 @@ def _lipsrv_tick():
         _LIPSRV["queue"] = []
     stop = False
     need_ref = False
+    need_draw = False
     for path, pl in q:
         try:
             if path == "/frame":
@@ -8202,6 +8203,7 @@ def _lipsrv_tick():
                             ws9p[_MO9.OPEN] = max(list(ws9p.values())
                                                   or [0.0])
                             _MO9.live_set(s.rig, it9p, ws9p)
+                            need_draw = True    # 뷰포트에 바로 보이게
                     except Exception as e9p:
                         print("FSKR lipsync pad live:", e9p)
                 if pad9 is not None:
@@ -8241,6 +8243,34 @@ def _lipsrv_tick():
                         pass
                 _LIPSRV["pad_mute"] = False
                 need_ref = True
+            elif path == "/bend":
+                # 입꼬리 슬라이더를 끄는 중: 얼굴에 바로 미리 보기
+                try:
+                    from . import mouth as _MO9
+                    it9b = _MO9.lip_item(s)
+                    if it9b is not None and s.rig is not None:
+                        _MO9.live_set(s.rig, it9b, {_MO9.BEND: max(
+                            -1.0, min(1.0, float(pl.get("v", 0.0))))})
+                        need_draw = True
+                except Exception as e9b:
+                    print("FSKR lipsync bend live:", e9b)
+            elif path == "/bendset":
+                try:
+                    from . import mouth as _MO9
+                    _MO9.lip_bend_set(s, float(pl.get("v", 0.0)),
+                                      int(pl.get("f", bpy.context.scene
+                                                 .frame_current)),
+                                      bool(pl.get("key")))
+                    need_ref = True
+                except Exception as e9b:
+                    print("FSKR lipsync bend:", e9b)
+            elif path == "/benddel":
+                try:
+                    from . import mouth as _MO9
+                    _MO9.lip_bend_del(s, int(pl.get("f", 0)))
+                    need_ref = True
+                except Exception as e9b:
+                    print("FSKR lipsync bend:", e9b)
             elif path == "/trim":
                 try:
                     _lipsync_trim(s, int(pl.get("a", 0)),
@@ -8554,6 +8584,14 @@ def _lipsrv_tick():
             _lipsync_topmost_try(_LIPSRV.get("ontop", True))
         except Exception:
             pass
+    if need_draw and not need_ref:
+        try:    # 끄는 중인 미리 보기: 뷰포트만 다시 그림
+            for win9 in bpy.context.window_manager.windows:
+                for ar9 in win9.screen.areas:
+                    if ar9.type == 'VIEW_3D':
+                        ar9.tag_redraw()
+        except Exception:
+            pass
     if need_ref:
         _LIPSRV["padsig"] = None  # 자체 굽기는 외부 편집으로 안 봄
         try:
@@ -8622,10 +8660,19 @@ def _lipsrv_tick():
                         pv9v.get(_MO9.prop(it9v, k9v), 0.0)))), 4)
         except Exception:
             pass
+    bend9, bkeys9 = None, []
+    try:
+        from . import mouth as _MO9
+        bend9 = _MO9.lip_bend_now(s)
+        if bend9 is not None:
+            bkeys9 = _MO9.lip_bend_keys(s)
+    except Exception:
+        pass
     hj9, hx9 = _lipsync_hist_json()
     st_d = {"frame": bpy.context.scene.frame_current,
             "playing": playing, "rev": _LIPSRV["rev"],
             "vals": vals9, "hist": hj9, "hidx": hx9,
+            "bend": bend9, "bkeys": bkeys9,
             "err": str(_LIPSRV.get("err", ""))}
     with _LIPSRV["lock"]:
         _LIPSRV["state"] = json.dumps(st_d)
@@ -8887,6 +8934,19 @@ canvas{display:block}
    <canvas id="pad" width="240" height="160"></canvas>
    <div id="vwr" style="width:76px;font-size:12px;color:#ccc;
     display:flex;flex-direction:column;gap:3px"></div>
+  </div>
+  <div id="bdrow" style="display:none;gap:6px;align-items:center;
+   font-size:12px;color:#ccc">
+   <span title="{BD_TIP}" style="color:#5fd0e0;font-weight:700">{BD_L}</span>
+   <span style="color:#777">&#9660;</span>
+   <input id="bds" type="range" min="-1" max="1" step="0.01" value="0"
+    title="{BD_TIP}" style="width:170px;accent-color:#5fd0e0">
+   <span style="color:#777">&#9650;</span>
+   <span id="bdv" style="width:44px;text-align:right">0.00</span>
+   <button class="cb" id="bdk" onclick="bendKey()"
+    title="{BD_KEY}">&#9670;</button>
+   <button class="cb" id="bdx" onclick="bendDel()"
+    title="{BD_DEL}">&#10005;</button>
   </div>
  </div>
  <span style="flex:1"></span>
@@ -9536,6 +9596,7 @@ function draw(){if(!D)return;const L=layout();
     ctx.font=(on?'bold ':'')+'10px sans-serif';
     ctx.fillStyle=on?'#fff':'#d9a8a2';
     ctx.fillText(sfx,xx+7,my-1);});});}
+ drawBend(L);
  // 대사 줄: 모음 구간 줄 아래에 클러스터마다 칸 하나 (누르면 대사 입력)
  ctx.fillStyle='#1c1c22';
  ctx.fillRect(L.txl.x,L.txl.y,L.txl.w,L.txl.h);
@@ -9678,6 +9739,57 @@ function txClose(save,align){
   clSel=i;clusNames();draw();
   if(align&&v)clusAlign(false);}
  else draw();}
+// ---- 입꼬리 (-1 내려감 ~ +1 올라감): 블렌더의 키를 그대로 보고 고침 ----
+let bdDrag=false,bdT=0;
+function bendVal(){return Math.max(-1,Math.min(1,
+ parseFloat(document.getElementById('bds').value)||0));}
+function bendShow(v){document.getElementById('bdv').textContent=
+ (v>0?'+':'')+v.toFixed(2);}
+function bendKey(){if(!D)return;
+ post('/bendset',{v:bendVal(),f:Math.round(frame),key:1});}
+function bendDel(){if(!D)return;
+ post('/benddel',{f:Math.round(frame)});}
+function bendInit(){
+ const el=document.getElementById('bds');
+ el.addEventListener('input',()=>{bdDrag=true;const v=bendVal();
+  bendShow(v);const now=performance.now();
+  if(now-bdT>40){bdT=now;post('/bend',{v:v});}});
+ el.addEventListener('change',()=>{const v=bendVal();bendShow(v);
+  post('/bendset',{v:v,f:Math.round(frame),key:autoKey?1:0});
+  setTimeout(()=>{bdDrag=false;},300);el.blur();});
+ el.addEventListener('dblclick',()=>{el.value=0;bendShow(0);
+  post('/bendset',{v:0,f:Math.round(frame),key:autoKey?1:0});});
+ el.addEventListener('keydown',e=>e.stopPropagation());}
+function bendAt(f){  // 키 사이를 곧게 이은 값
+ const k=D.bkeys||[];if(!k.length)return null;
+ if(f<=k[0][0])return k[0][1];
+ for(let i=1;i<k.length;i++){if(f<=k[i][0]){const a=k[i-1],b=k[i];
+  if(b[0]<=a[0])return b[1];
+  return a[1]+(b[1]-a[1])*(f-a[0])/(b[0]-a[0]);}}
+ return k[k.length-1][1];}
+function drawBend(L){  // 파형 아래쪽에 입꼬리 곡선과 키(마름모)
+ const k=D.bkeys||[];if(!D.half||!k.length)return;
+ const y0=L.wave.y+L.wave.h-14,amp=10;
+ ctx.save();
+ ctx.beginPath();ctx.rect(L.wave.x,L.wave.y,L.wave.w,L.wave.h);ctx.clip();
+ ctx.strokeStyle='rgba(95,208,224,0.25)';ctx.setLineDash([2,4]);
+ ctx.beginPath();ctx.moveTo(L.wave.x,y0);
+ ctx.lineTo(L.wave.x+L.wave.w,y0);ctx.stroke();ctx.setLineDash([]);
+ ctx.strokeStyle='rgba(95,208,224,0.9)';ctx.lineWidth=1.5;ctx.beginPath();
+ const f0=Math.floor(v0),f1=Math.ceil(v1);
+ let first=true;
+ const pts=[[f0,bendAt(f0)]].concat(k.filter(q=>q[0]>f0&&q[0]<f1))
+  .concat([[f1,bendAt(f1)]]);
+ pts.forEach(q=>{const x=f2x(q[0],L.wave),y=y0-q[1]*amp;
+  if(first){ctx.moveTo(x,y);first=false;}else ctx.lineTo(x,y);});
+ ctx.stroke();ctx.lineWidth=1;
+ const fr=Math.round(frame);
+ k.forEach(q=>{const x=f2x(q[0],L.wave),y=y0-q[1]*amp;
+  if(x<L.wave.x-6||x>L.wave.x+L.wave.w+6)return;
+  ctx.fillStyle=(Math.abs(q[0]-fr)<0.5)?'#fff':'#5fd0e0';
+  ctx.beginPath();ctx.moveTo(x,y-5);ctx.lineTo(x+4,y);
+  ctx.lineTo(x,y+5);ctx.lineTo(x-4,y);ctx.closePath();ctx.fill();});
+ ctx.restore();}
 function clusText(v){  // 고른 클러스터의 대사
  if(!D||clSel===null||!D.clus[clSel])return;
  D.clus[clSel].tx=(v||'').trim();
@@ -10119,6 +10231,15 @@ async function poll(){try{const r=await fetch('/state');
  const st=await r.json();
  bl={f:st.frame,t:performance.now(),playing:!!st.playing,
   vals:st.vals||null};
+ try{  // 입꼬리: 지금 프레임의 값과 키
+  if(D&&D.half&&st.bend!==null&&st.bend!==undefined){
+   if(!bdDrag){const el=document.getElementById('bds');
+    if(document.activeElement!==el&&Math.abs(
+     parseFloat(el.value)-st.bend)>0.004){el.value=st.bend;
+     bendShow(st.bend);}}
+   const kj=JSON.stringify(st.bkeys||[]);
+   if(kj!==(D._bkj||'')){D._bkj=kj;D.bkeys=st.bkeys||[];draw();}}
+ }catch(e){}
  try{trUpd();}catch(e){}
  // 1) 블렌더 프레임이 '변했을 때만' 따라감 (되돌림 원천 차단)
  try{
@@ -10197,6 +10318,8 @@ document.getElementById('sf').addEventListener('change',e=>{
    if(e.key==='Enter')e.target.blur();});});
  clusNames();
  if(D.haspad)pad.style.display='block';
+ if(D.half){document.getElementById('bdrow').style.display='flex';
+  bendInit();}
  D.seqr=(D.seqr||[]).map(r=>Array.isArray(r)?{fs:r[0],fe:r[1],n:r[2]}:r);
  if(D.sprite){document.getElementById('lvbar').style.display='flex';seqFill();
   COLORS['_U']='#8fa3bf';COLORS['_E']='#ffd94d';COLORS['_A']='#ff5a4d';}
@@ -10305,6 +10428,16 @@ def _lipsync_html():
                   _tr(_tr("대사를 적어 둔 모든 클러스터를 한 번에 맞춥니다")))
     h = h.replace("{CL_NOTX}", _tr(_tr("먼저 클러스터에 대사를 적어 주세요")))
     h = h.replace("{TX_PH}", _tr(_tr("대사 입력")))
+    h = h.replace("{BD_L}", _tr(_tr("입꼬리")))
+    h = h.replace("{BD_TIP}",
+                  _tr(_tr("입꼬리: 왼쪽 = 내려감, 오른쪽 = 올라감. 끄는 동안 "
+                          "얼굴에 바로 보이고, 놓으면 재생 헤드 프레임에 "
+                          "적습니다 (오토 키가 켜져 있으면 키로). "
+                          "더블클릭 = 0")))
+    h = h.replace("{BD_KEY}",
+                  _tr(_tr("재생 헤드 프레임에 지금 입꼬리 값으로 키 넣기")))
+    h = h.replace("{BD_DEL}",
+                  _tr(_tr("재생 헤드 프레임의 입꼬리 키 지우기")))
     h = h.replace("{TX_NONE}",
                   _tr(_tr("대사 줄: [클러스터 생성]으로 말소리 덩어리를 잡으면 "
                           "덩어리마다 대사를 적을 칸이 생깁니다")))
