@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.0.403
+
+- Lipsync editor: the 2D AEIOU pad now also appears for sprite (vowel slider)
+  lipsync, laid out like the viewport mouth pad (upper half: E / A / O on
+  top, I / U at the bottom corners, closed mouth at bottom centre; follows a
+  customised pad map).
+  - Shows the selected segment's position, the baked position at the
+    playhead, per-vowel values and the onion skin.
+  - Dragging sets the segment's mouth shape (blends between two vowels),
+    with a live preview on the face; such segments are baked as set
+    (`mouth.lip_bake`, `lip_pad`, `lip_pad_weights`).
+  - The page's pad maths is a port of `pad_weights` / `pad_pos` (checked
+    against Python on random points).
+- tests/check.py: editor pad layout and bake of a hand-set shape.
+
 ## v1.0.402
 
 - Fixed: with "separate expression keys" on, rebuilding the face baked wrong

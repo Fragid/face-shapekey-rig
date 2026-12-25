@@ -3590,6 +3590,19 @@ class FSKR_OT_lipsync_edit(bpy.types.Operator):
         fps = scene.render.fps / scene.render.fps_base
         _lipsync_sync_off()  # 이전 세션의 재생 동기 상태 정리
         pad_pb9, vmap9 = _lipsync_padinfo(s, s.rig)
+        # 모음 슬라이더(스프라이트) 방식: 뷰포트 입 패드와 같은 배치의 패드
+        half9, ring9, mfull9, msnap9 = False, [], 1.0, 0.0
+        if pad_pb9 is None and not getattr(s, "lipsync_sprite", False):
+            try:
+                from . import mouth as _MO9
+                it9m, vm9m, ring9 = _MO9.lip_pad(s)
+                if it9m is not None and vm9m:
+                    half9 = True
+                    vmap9 = vm9m
+                    mfull9 = max(0.05, float(it9m.lip_th_open))
+                    msnap9 = float(getattr(it9m, "msnap", 0.0))
+            except Exception as e9m:
+                print("FSKR lipsync pad:", e9m)
         pmm9 = {}
         if pad_pb9 is not None:
             gm9 = float(pad_pb9.get("fskr_pmul", 1.0))
@@ -3611,15 +3624,16 @@ class FSKR_OT_lipsync_edit(bpy.types.Operator):
                 "clus": clus9, "cgap": int(s.lipsync_mk_gap),
                 "favs": favs9, "blend": int(s.lipsync_blend),
                 "pmul": pmm9,
-                "haspad": (pad_pb9 is not None
+                "haspad": ((pad_pb9 is not None or half9)
                            and not getattr(s, "lipsync_sprite", False)),
+                "half": half9, "ring": ring9, "mfull": mfull9,
                 "sprite": bool(getattr(s, "lipsync_sprite", False)),
                 "seqn": atlas_seq_names(s),
                 "seqr": json.loads(getattr(s, "lipsync_seqr", "[]") or "[]"),
                 "lvn": {"_U": _tr("닫힘"), "_E": _tr("반"),
                         "_A": _tr("열림")},
                 "snap": (float(pad_pb9.get("fskr_snap", 0.0))
-                         if pad_pb9 is not None else 0.0),
+                         if pad_pb9 is not None else msnap9),
                 "vmap": {k9: [round(v9[0], 4), round(v9[1], 4)]
                          for k9, v9 in vmap9.items()},
                 "segs": [{"fs": int(it.fs), "fe": int(it.fe),

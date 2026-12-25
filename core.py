@@ -8190,6 +8190,20 @@ def _lipsrv_tick():
                     _start_playback()
             elif path == "/pad":
                 pad9, _v9 = _lipsync_padinfo(s, s.rig)
+                if pad9 is None:
+                    # 모음 슬라이더 방식: 끄는 동안 얼굴에 바로 미리 보기
+                    try:
+                        from . import mouth as _MO9
+                        it9p = _MO9.lip_item(s)
+                        if it9p is not None and s.rig is not None:
+                            ws9p = _MO9.lip_pad_weights(
+                                it9p, float(pl.get("x", 0.0)),
+                                float(pl.get("y", 0.0)))
+                            ws9p[_MO9.OPEN] = max(list(ws9p.values())
+                                                  or [0.0])
+                            _MO9.live_set(s.rig, it9p, ws9p)
+                    except Exception as e9p:
+                        print("FSKR lipsync pad live:", e9p)
                 if pad9 is not None:
                     try:
                         if not _LIPSRV.get("pad_mute"):
@@ -8207,6 +8221,14 @@ def _lipsrv_tick():
                         pass
             elif path == "/padend":
                 pad9, _v9 = _lipsync_padinfo(s, s.rig)
+                if pad9 is None:
+                    try:
+                        from . import mouth as _MO9
+                        it9p = _MO9.lip_item(s)
+                        if it9p is not None:
+                            _MO9.live_off(it9p)
+                    except Exception:
+                        pass
                 if pad9 is not None:
                     try:
                         pad9.location[0] = 0.0
@@ -8589,6 +8611,17 @@ def _lipsrv_tick():
                         vals9[vw9v] = round(float(kb9v.value), 4)
     except Exception:
         pass
+    if not vals9:
+        try:    # 모음 슬라이더 방식: 지금 프레임의 모음 값
+            from . import mouth as _MO9
+            it9v = _MO9.lip_item(s)
+            if it9v is not None and s.rig is not None:
+                pv9v = PV(s.rig)
+                for k9v in _MO9.VOWELS:
+                    vals9["_" + k9v] = round(max(0.0, min(1.0, float(
+                        pv9v.get(_MO9.prop(it9v, k9v), 0.0)))), 4)
+        except Exception:
+            pass
     hj9, hx9 = _lipsync_hist_json()
     st_d = {"frame": bpy.context.scene.frame_current,
             "playing": playing, "rev": _LIPSRV["rev"],
@@ -9163,10 +9196,63 @@ function onionTgl(){onion.on=!onion.on;onionSave();onionBtn();draw();}
   onion.a=Math.max(0.05,Math.min(1,parseFloat(
    document.getElementById('on_a').value)||0.5));
   onionSave();draw();});});
-function p2c(x,y){return [120+x*104,80-y*64];}
+// 패드 좌표: 드라이버 방식 = 가운데가 원점, 모음 슬라이더 방식(D.half) = 뷰포트
+// 입 패드처럼 위쪽 반만 (원점이 아래 가운데)
+function p2c(x,y){if(D&&D.half)return [120+x*104,140-y*120];
+ return [120+x*104,80-y*64];}
 function c2p(e){const r=pad.getBoundingClientRect();
+ if(D&&D.half){
+  let x=((e.clientX-r.left)-120)/104,y=(140-(e.clientY-r.top))/120;
+  return [Math.max(-1,Math.min(1,x)),Math.max(0,Math.min(1,y))];}
  let x=((e.clientX-r.left)-120)/104,y=(80-(e.clientY-r.top))/64;
  return [Math.max(-1,Math.min(1,x)),Math.max(-1,Math.min(1,y))];}
+function padDeg(u,v){const m=Math.max(Math.abs(u),Math.abs(v))||1;
+ const x=u/m,y=v/m;let q;
+ if(x>=1-1e-9)q=y;else if(y>=1-1e-9)q=2-x;
+ else if(x<=-1+1e-9)q=4-y;else q=6+x;
+ return ((q*45)%360+360)%360;}
+function padSq(deg){const q=((deg/45)%8+8)%8;
+ if(q<=1)return [1,q];if(q<=3)return [2-q,1];
+ if(q<=5)return [-1,4-q];if(q<=7)return [q-6,-1];return [1,q-8];}
+function padWHalf(x,y){  // 뷰포트 입 패드와 같은 계산
+ const ring=D.ring||[],out={};ring.forEach(r=>{out[r[1]]=0;});
+ y=Math.max(0,y);
+ const r=Math.min(1,Math.max(Math.abs(x),Math.abs(y)));
+ if(r<1e-5||!ring.length)return out;
+ if(ring.length===1){out[ring[0][1]]=r;return out;}
+ const th=padDeg(x,y);let ia=-1;
+ for(let i=0;i<ring.length;i++)if(ring[i][0]<=th+1e-9)ia=i;
+ if(ia<0)ia=ring.length-1;
+ const ib=(ia+1)%ring.length;
+ const span=(((ring[ib][0]-ring[ia][0])%360)+360)%360||360;
+ const t=((((th-ring[ia][0])%360)+360)%360)/span;
+ out[ring[ia][1]]+=r*(1-t);out[ring[ib][1]]+=r*t;return out;}
+function padPosHalf(w){  // {모음: 값} → 패드 위치
+ const ring=D.ring||[];if(!ring.length)return [0,0];
+ const ws=ring.map(r=>Math.max(0,w[r[1]]||0));
+ let i=0;for(let j=1;j<ws.length;j++)if(ws[j]>ws[i])i=j;
+ const a=ws[i];if(a<1e-5)return [0,0];
+ const n=ring.length,ip=(i-1+n)%n,inx=(i+1)%n;
+ let b=0,j=i,sign=1;
+ if(n>1){if(ws[inx]>=ws[ip]&&inx!==i){b=ws[inx];j=inx;sign=1;}
+  else if(ip!==i){b=ws[ip];j=ip;sign=-1;}}
+ let r=Math.min(1,a+b),th;
+ if(b<1e-5)th=ring[i][0];
+ else{const span=((((ring[j][0]-ring[i][0])*sign)%360)+360)%360||360;
+  th=ring[i][0]+sign*span*(b/(a+b));}
+ if((((th%360)+360)%360)>180+1e-6){th=ring[i][0];r=Math.min(1,a);}
+ const q=padSq(th);return [q[0]*r,Math.max(0,q[1]*r)];}
+function halfWAt(f){  // 굽기와 같은 규칙으로 그 프레임의 모음 값 (다듬기 전)
+ const o={};(D.ring||[]).forEach(r=>{o[r[1]]=0;});
+ const full=D.mfull||1;
+ for(const sg of D.segs){if(f<sg.fs||f>sg.fe)continue;
+  if(sg.px!==undefined&&sg.px!==null&&sg.px<900){
+   const w=padWHalf(sg.px,sg.py);
+   for(const k in w)o[k]=Math.max(o[k],Math.min(1,w[k]));}
+  else if(o[sg.v]!==undefined){const i=f-D.start;
+   const op=(i>=0&&i<D.opens.length)?D.opens[i]:full;
+   o[sg.v]=Math.max(o[sg.v],Math.max(0.35,Math.min(1,op/full)));}}
+ return o;}
 function nearestV(x,y){let bv='_A',bd=1e9;
  for(const k in (D.vmap||{})){const v=D.vmap[k];
   const d=(v[0]-x)*(v[0]-x)+(v[1]-y)*(v[1]-y);
@@ -9179,7 +9265,8 @@ function padSlots(){const sl={};
    :(sy<0?(sx>0?'DR':(sx<0?'DL':'D')):(sx>0?'R':'L'));
   sl[nm]=k;}
  return sl;}
-function padWeights(x,y){const sl=padSlots();
+function padWeights(x,y){if(D&&D.half)return padWHalf(x,y);
+ const sl=padSlots();
  const ex=n=>sl[n]?1:0;
  const u=Math.max(-1,Math.min(1,x)),v=Math.max(-1,Math.min(1,y));
  const ar=Math.max(0,u),al=Math.max(0,-u);
@@ -9218,6 +9305,10 @@ function updVowels(p){
   if(D.vmap[k][0]<0)hl+=row;else hr+=row;}
  l9.innerHTML=hl;r9.innerHTML=hr;}
 function bakedPos(fr){
+ if(D&&D.half){  // 모음 슬라이더 방식: 구워질 값(앞뒤 한 프레임 다듬기)에서 역산
+  const a=halfWAt(fr-1),b=halfWAt(fr),c=halfWAt(fr+1),w={};
+  for(const k in b)w[k]=0.25*a[k]+0.5*b[k]+0.25*c[k];
+  return padPosHalf(w);}
  // 현재 프레임의 패드 위치: 굽기 폴리라인 재현
  const bl=(D.blend===undefined?2:D.blend);
  const blz=Math.max(bl,0.5);
@@ -9265,13 +9356,25 @@ function segLabel(sg){if(D&&D.sprite)return '';
  return sg.v.slice(1);}
 function drawPad(){if(!D||!D.haspad)return;
  px9.clearRect(0,0,240,160);
- px9.strokeStyle='#3a3a42';px9.strokeRect(8,8,224,144);
+ px9.strokeStyle='#3a3a42';
+ px9.font='bold 12px sans-serif';
+ if(D.half){  // 뷰포트 입 패드와 같은 모양: 위쪽 반, 원점은 아래 가운데
+  px9.strokeRect(16,20,208,120);
+  px9.beginPath();px9.moveTo(120,20);px9.lineTo(120,140);px9.stroke();
+  px9.fillStyle='#666';px9.beginPath();px9.arc(120,140,2.5,0,6.3);px9.fill();
+  for(const k in (D.vmap||{})){const v9=D.vmap[k],c=p2c(v9[0],v9[1]);
+   px9.fillStyle=COLORS[k]||'#888';
+   px9.textAlign=v9[0]<-0.5?'right':(v9[0]>0.5?'left':'center');
+   px9.fillText(k.slice(1),c[0]+(v9[0]<-0.5?-5:(v9[0]>0.5?5:0)),
+    v9[1]>0.5?c[1]-6:c[1]+15);}
+  px9.textAlign='left';}
+ else{
+ px9.strokeRect(8,8,224,144);
  px9.beginPath();px9.moveTo(120,8);px9.lineTo(120,152);
  px9.moveTo(8,80);px9.lineTo(232,80);px9.stroke();
- px9.font='bold 12px sans-serif';
  for(const k in (D.vmap||{})){const c=p2c(D.vmap[k][0],D.vmap[k][1]);
   px9.fillStyle=COLORS[k]||'#888';
-  px9.fillText(k.slice(1),c[0]-4,c[1]+4);}
+  px9.fillText(k.slice(1),c[0]-4,c[1]+4);}}
  if(onion.on&&D.segs.length){const fr9=Math.round(frame);
   for(let k=onion.n;k>=1;k--){
    const al=onion.a*(1-(k-1)/onion.n);
@@ -9517,7 +9620,8 @@ function snapPos(x,y){const r=D.snap||0;if(r<=0)return [x,y];
  let bx=x,by=y,bd=r;const cand=[];
  for(const gx of [-1,0,1])for(const gy of [-1,0,1])cand.push([gx,gy]);
  for(const k in (D.vmap||{}))cand.push(D.vmap[k]);
- for(const c of cand){const d=Math.hypot(x-c[0],y-c[1]);
+ for(const c of cand){if(D.half&&c[1]<0)continue;
+  const d=Math.hypot(x-c[0],y-c[1]);
   if(d<bd){bd=d;bx=c[0];by=c[1];}}
  return [bx,by];}
 function clusNames(){  // 선택 상태에 맞춰 이름칸 갱신

@@ -857,6 +857,42 @@ def run():
                   % (n9, "".join(v9[1] for v9 in sq9(got9)),
                      "".join(v9[1] for v9 in sq9(want9)),
                      before9 == after9, n0))
+        # ---- 편집기 패드 (모음 슬라이더 방식): 뷰포트 입 패드와 같은 배치 · 계산 ----
+        try:
+            it9p, vm9p, ring9p = MO.lip_pad(s)
+            if it9p is None or not len(s.lipsync_segs):
+                print("  (editor pad check skipped: no vowel-slider lipsync)")
+            else:
+                pm9p = MO.pad_map(it9p)
+                okp = len(vm9p) >= 2
+                for k9p, (x9p, y9p) in vm9p.items():
+                    w9p = MO.pad_weights(pm9p, x9p, y9p)
+                    okp = okp and y9p >= 0.0 and \
+                        abs(w9p.get(k9p[1:], 0.0) - 1.0) < 1e-4 and \
+                        sum(w9p.values()) < 1.0 + 1e-4
+                # 손으로 정한 위치(두 모음의 한가운데)가 그대로 구워지는지
+                ks9p = [r9[1] for r9 in ring9p][:2]
+                xa9, ya9 = vm9p[ks9p[0]]
+                xb9, yb9 = vm9p[ks9p[1]]
+                g9p = max(s.lipsync_segs, key=lambda g: g.fe - g.fs)
+                g9p.px, g9p.py = (xa9 + xb9) / 2.0, (ya9 + yb9) / 2.0
+                op9p = json.loads(s.lipsync_open or "[]")
+                AT.atlas_lip_bake(s, rig, int(s.lipsync_start), len(op9p),
+                                  op9p)
+                sc9p = bpy.context.scene
+                f0p = sc9p.frame_current
+                sc9p.frame_set((g9p.fs + g9p.fe) // 2)
+                va9 = float(MO.PV(rig).get(MO.prop(it9p, ks9p[0][1:]), 0.0))
+                vb9 = float(MO.PV(rig).get(MO.prop(it9p, ks9p[1][1:]), 0.0))
+                sc9p.frame_set(f0p)
+                check("lipsync editor pad: viewport layout, hand-set shape "
+                      "is baked", okp and abs(va9 - 0.5) < 0.06
+                      and abs(vb9 - 0.5) < 0.06,
+                      "layout ok %s, %s=%.2f %s=%.2f (want 0.5 each)"
+                      % (okp, ks9p[0], va9, ks9p[1], vb9))
+        except Exception as e9p:
+            check("lipsync editor pad: viewport layout, hand-set shape "
+                  "is baked", False, str(e9p))
         try:
             s.lipsync_segs.clear()
             s.lipsync_open = "[]"

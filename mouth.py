@@ -2040,12 +2040,58 @@ def _simplify(vals, eps=0.02):
     return keep
 
 
+def lip_item(s):
+    """립싱크를 굽는 모음 슬라이더 방식의 입 (없으면 None)."""
+    for it in s.atlases:
+        try:
+            if it.lip_on and AT.is_morph(it):
+                return it
+        except Exception:
+            continue
+    return None
+
+
+def lip_pad(s):
+    """립싱크 편집기의 패드용: (입, {모음 키('_A' …): 패드 위치(-1~1)},
+    [[둘레 각도, 모음 키], …]). 위치는 뷰포트 입 패드와 같다
+    (위쪽 반만: 왼쪽 아래 → 왼쪽 위 → 위 → 오른쪽 위 → 오른쪽 아래)."""
+    it = lip_item(s)
+    if it is None:
+        return None, {}, []
+    pm = pad_map(it)
+    vm, ring = {}, []
+    for ang, sl in _pad_ring(pm):
+        k = pm[sl]
+        if k not in VOWELS:
+            continue
+        x, y = _pad_sq(ang)
+        vm["_" + k] = (float(x), max(0.0, float(y)))
+        ring.append([float(ang), "_" + k])
+    return it, vm, ring
+
+
+def lip_pad_weights(it, x, y):
+    """편집기 패드 위치 → {모음: 값} (뷰포트 패드와 같은 계산)."""
+    ws = pad_weights(pad_map(it), float(x), float(y))
+    return {k: max(0.0, min(1.0, float(w))) for k, w in ws.items()
+            if k in VOWELS}
+
+
 def lip_bake(s, rig, it, start, n, opens, prev=None):
     """립싱크 구간(모음)과 음량으로 모음 슬라이더 키를 굽는다."""
     ensure_props(rig, it)
     full = max(0.05, float(it.lip_th_open))
     arr = {k: [0.0] * n for k in VOWELS}
     for sg in s.lipsync_segs:
+        if float(sg.px) < 900.0 and float(sg.py) < 900.0:
+            # 편집기 패드에서 손으로 정한 입 모양: 그 위치의 값을 그대로
+            ws = lip_pad_weights(it, sg.px, sg.py)
+            for f in range(max(0, int(sg.fs) - start),
+                           min(n - 1, int(sg.fe) - start) + 1):
+                for k9, w9 in ws.items():
+                    if w9 > arr[k9][f]:
+                        arr[k9][f] = w9
+            continue
         k = str(sg.vowel)[-1:]
         if k not in arr:
             continue                       # '_N' = 입 다묾
