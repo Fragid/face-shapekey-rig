@@ -6531,8 +6531,8 @@ _VOWEL_PROTO = {'_A': (850.0, 1300.0), '_I': (300.0, 2500.0),
                 '_O': (500.0, 900.0)}
 
 
-def _lipsync_analyze(data, sr, fps, gain, sil, smooth):
-    """프레임별 A/I/U/E/O 가중치 계산 (포먼트 기반)."""
+def _lipsync_analyze_v1(data, sr, fps, gain, sil, smooth):
+    """(예전 방식: 가장 센 봉우리 두 개 · 고정 기준. 새 방식이 실패할 때만 씀.)"""
     import numpy as np
     from math import log, exp
     win = max(256, int(sr * 0.040))
@@ -6587,6 +6587,16 @@ def _lipsync_analyze(data, sr, fps, gain, sil, smooth):
         frames.append({k: (ema[k] if ema[k] > 0.005 else 0.0)
                        for k in keys})
     return frames
+
+
+def _lipsync_analyze(data, sr, fps, gain, sil, smooth):
+    """프레임별 A/I/U/E/O 가중치 [{키: 값}] (합 = 입 벌림 정도)."""
+    try:
+        from .lipsync_an import analyze
+        return analyze(data, sr, fps, gain, sil, smooth)
+    except Exception as e:
+        print("FSKR lipsync analyze (새 방식 실패 → 예전 방식):", e)
+        return _lipsync_analyze_v1(data, sr, fps, gain, sil, smooth)
 
 
 def _lipsync_trim(s, a, b):

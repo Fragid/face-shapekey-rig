@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.398
+
+- Auto lipsync: new vowel analysis (`lipsync_an.py`, numpy only).
+  - F2 from pre-emphasised LPC, F1 from plain LPC (low F1 is biased less).
+  - Per-clip vocal-tract scale (pitch as a weak prior, formant fit decides),
+    then a cautious per-vowel adaptation of the reference formants.
+  - Unvoiced frames carry no vowel information; forward-backward smoothing
+    over each voiced run removes one-frame flicker.
+  - Old analysis kept as `_lipsync_analyze_v1`, used only if the new one fails.
+- tests/lipsync_bench.py: synthetic voices with known vowels (old 76 %,
+  new 96 % of frames; synthetic is easier than real speech).
+- tests/check.py: check that the new analysis beats the old one.
+
 ## v1.0.397
 
 - Fixed: mouth frozen in the viewport although lipsync / keys change the

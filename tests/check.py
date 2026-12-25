@@ -749,6 +749,22 @@ def run():
     except Exception as e9:
         check("mouth live values never left on", False, str(e9))
 
+    # ---- 자동 립싱크 모음 분석: 정답을 아는 합성 목소리로 ----
+    try:
+        import importlib.util as _iu
+        _sp9 = _iu.spec_from_file_location("fskr_lip_bench", os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "lipsync_bench.py"))
+        LB = _iu.module_from_spec(_sp9)
+        _sp9.loader.exec_module(LB)
+        o9, n9, fl9 = LB.run([("KR", 1.0, 130), ("JP", 1.2, 240),
+                              ("KR", 1.3, 320)], seeds=(5,), ntok=10)
+        check("lipsync vowels: new analysis beats old on known voices",
+              n9 >= 0.85 and n9 >= o9,
+              "old %.0f%%, new %.0f%%, flickers %d" % (100 * o9, 100 * n9, fl9))
+    except Exception as e9:
+        check("lipsync vowels: new analysis beats old on known voices", False,
+              str(e9))
+
     # ---- 감정표현 Plane 이 숨겨져 있으면: 경고가 뜨고, 칸을 켜면 다시 보임 ----
     from face_shapekey_rig import emote as EM
     est9 = EM.host(s)
