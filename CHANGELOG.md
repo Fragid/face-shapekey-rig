@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.405
+
+- Lipsync editor: mouth-corner edits (slider release, double-click, key and
+  delete buttons) are now part of the editor's undo / redo history
+  (Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z); the keys in Blender are restored too.
+- tests: mouth-corner undo / redo (55 checks).
+
 ## v1.0.404
 
 - Lipsync editor: dragging the AEIOU pad now redraws the 3D viewport right

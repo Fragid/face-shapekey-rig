@@ -8264,6 +8264,14 @@ def _lipsrv_tick():
                     need_ref = True
                 except Exception as e9b:
                     print("FSKR lipsync bend:", e9b)
+            elif path == "/bendkeys":
+                try:
+                    from . import mouth as _MO9
+                    _MO9.lip_bend_restore(s, pl.get("keys") or [],
+                                          pl.get("v"))
+                    need_ref = True
+                except Exception as e9b:
+                    print("FSKR lipsync bend:", e9b)
             elif path == "/benddel":
                 try:
                     from . import mouth as _MO9
@@ -9143,10 +9151,20 @@ function cutSel(){if(!D)return;
  D.segs.sort((p,q)=>p.fs-q.fs);
  draw();pushSegs();}
 function snap(){return {s:JSON.parse(JSON.stringify(D.segs)),
- c:JSON.parse(JSON.stringify(D.clus||[]))};}
+ c:JSON.parse(JSON.stringify(D.clus||[])),
+ b:JSON.parse(JSON.stringify(D.bkeys||[])),
+ bv:(D.bval===undefined?0:D.bval)};}
+function bendSig(k,v){return JSON.stringify(k||[])+((k&&k.length)?'':'|'+v);}
 function restore(sn){if(!sn)return;
  if(Array.isArray(sn)){D.segs=sn;return;}  // 옛 형식
  D.segs=sn.s;D.clus=sn.c||[];
+ if(D.half&&sn.b!==undefined&&
+  bendSig(sn.b,sn.bv)!==bendSig(D.bkeys,D.bval)){  // 입꼬리 키도 되돌림
+  D.bkeys=sn.b;D.bval=sn.bv;D._bkj=JSON.stringify(sn.b);
+  bdHold=performance.now();
+  const bn=bendAt(Math.round(frame));const vv=(bn===null)?sn.bv:bn;
+  const el=document.getElementById('bds');el.value=vv;bendShow(vv);
+  post('/bendkeys',{keys:sn.b,v:sn.bv});}
  if(clSel!==null&&clSel>=D.clus.length)clSel=null;}
 function pushHist(){hist.push(snap());
  if(hist.length>50)hist.shift();redoS=[];}
@@ -9740,14 +9758,25 @@ function txClose(save,align){
   if(align&&v)clusAlign(false);}
  else draw();}
 // ---- 입꼬리 (-1 내려감 ~ +1 올라감): 블렌더의 키를 그대로 보고 고침 ----
-let bdDrag=false,bdT=0;
+let bdDrag=false,bdT=0,bdHold=0;
+function bendLocal(v,key,del){  // 서버 답을 기다리지 않고 화면의 키도 고침
+ const f=Math.round(frame);
+ let k=(D.bkeys||[]).filter(q=>Math.abs(q[0]-f)>=0.5);
+ if(key&&!del)k.push([f,v]);
+ k.sort((p,q)=>p[0]-q[0]);
+ D.bkeys=k;D._bkj=JSON.stringify(k);
+ if(!del)D.bval=v;
+ bdHold=performance.now();draw();}
 function bendVal(){return Math.max(-1,Math.min(1,
  parseFloat(document.getElementById('bds').value)||0));}
 function bendShow(v){document.getElementById('bdv').textContent=
  (v>0?'+':'')+v.toFixed(2);}
-function bendKey(){if(!D)return;
+function bendKey(){if(!D)return;pushHist();
+ bendLocal(bendVal(),true,false);
  post('/bendset',{v:bendVal(),f:Math.round(frame),key:1});}
 function bendDel(){if(!D)return;
+ if(!(D.bkeys||[]).some(q=>Math.abs(q[0]-Math.round(frame))<0.5))return;
+ pushHist();bendLocal(0,false,true);
  post('/benddel',{f:Math.round(frame)});}
 function bendInit(){
  const el=document.getElementById('bds');
@@ -9755,11 +9784,14 @@ function bendInit(){
   bendShow(v);const now=performance.now();
   if(now-bdT>40){bdT=now;post('/bend',{v:v});}});
  el.addEventListener('change',()=>{const v=bendVal();bendShow(v);
+  pushHist();bendLocal(v,autoKey,false);
   post('/bendset',{v:v,f:Math.round(frame),key:autoKey?1:0});
   setTimeout(()=>{bdDrag=false;},300);el.blur();});
  el.addEventListener('dblclick',()=>{el.value=0;bendShow(0);
+  pushHist();bendLocal(0,autoKey,false);
   post('/bendset',{v:0,f:Math.round(frame),key:autoKey?1:0});});
- el.addEventListener('keydown',e=>e.stopPropagation());}
+ el.addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey))
+  e.stopPropagation();});}
 function bendAt(f){  // 키 사이를 곧게 이은 값
  const k=D.bkeys||[];if(!k.length)return null;
  if(f<=k[0][0])return k[0][1];
@@ -10233,12 +10265,14 @@ async function poll(){try{const r=await fetch('/state');
   vals:st.vals||null};
  try{  // 입꼬리: 지금 프레임의 값과 키
   if(D&&D.half&&st.bend!==null&&st.bend!==undefined){
-   if(!bdDrag){const el=document.getElementById('bds');
+   const held=performance.now()-bdHold<1200;  // 방금 고친 건 덮지 않음
+   if(!held)D.bval=st.bend;
+   if(!bdDrag&&!held){const el=document.getElementById('bds');
     if(document.activeElement!==el&&Math.abs(
      parseFloat(el.value)-st.bend)>0.004){el.value=st.bend;
      bendShow(st.bend);}}
    const kj=JSON.stringify(st.bkeys||[]);
-   if(kj!==(D._bkj||'')){D._bkj=kj;D.bkeys=st.bkeys||[];draw();}}
+   if(!held&&kj!==(D._bkj||'')){D._bkj=kj;D.bkeys=st.bkeys||[];draw();}}
  }catch(e){}
  try{trUpd();}catch(e){}
  // 1) 블렌더 프레임이 '변했을 때만' 따라감 (되돌림 원천 차단)

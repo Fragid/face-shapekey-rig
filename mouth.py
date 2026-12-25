@@ -2142,6 +2142,35 @@ def lip_bend_del(s, frame):
     return n
 
 
+def lip_bend_restore(s, keys, v=None):
+    """입꼬리 키를 통째로 바꿈 (편집기의 실행 취소 / 다시 실행)."""
+    it, p, fc = _lip_bend_fc(s)
+    rig = s.rig
+    if it is None or rig is None:
+        return False
+    if fc is not None:
+        pts = fc.keyframe_points
+        for i in range(len(pts) - 1, -1, -1):
+            pts.remove(pts[i], fast=True)
+        fc.update()
+    if v is not None and not keys:
+        PV(rig)[p] = max(-1.0, min(1.0, float(v)))
+    sc = bpy.context.scene
+    for f, val in (keys or []):
+        PV(rig)[p] = max(-1.0, min(1.0, float(val)))
+        key_lin(rig, p, int(round(float(f))))
+    if keys:
+        _it, _p, fc = _lip_bend_fc(s)
+        if fc is not None:
+            try:
+                PV(rig)[p] = float(fc.evaluate(sc.frame_current))
+            except Exception:
+                pass
+    live_off(it)
+    VT(rig)
+    return True
+
+
 def lip_bake(s, rig, it, start, n, opens, prev=None):
     """립싱크 구간(모음)과 음량으로 모음 슬라이더 키를 굽는다."""
     ensure_props(rig, it)

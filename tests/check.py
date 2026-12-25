@@ -911,6 +911,16 @@ def run():
                 ks9 = [q for q in MO.lip_bend_keys(s) if q[0] in (700.0, 720.0)]
                 sc9b.frame_set(710)
                 mid9 = MO.lip_bend_now(s)
+                # 실행 취소 / 다시 실행: 키를 통째로 되돌림
+                MO.lip_bend_restore(s, k0 + [[700.0, 0.6]], 0.0)
+                u1 = [q for q in MO.lip_bend_keys(s) if q[0] >= 700.0]
+                MO.lip_bend_restore(s, k0 + [[700.0, 0.6], [720.0, -0.4]], 0.0)
+                u2 = [q for q in MO.lip_bend_keys(s) if q[0] >= 700.0]
+                check("lipsync editor mouth corners: undo / redo restores "
+                      "the keys",
+                      u1 == [[700.0, 0.6]]
+                      and u2 == [[700.0, 0.6], [720.0, -0.4]],
+                      "%s / %s" % (u1, u2))
                 nd9 = MO.lip_bend_del(s, 700) + MO.lip_bend_del(s, 720)
                 sc9b.frame_set(fb0)
                 check("lipsync editor mouth corners: keys at the frame, "
