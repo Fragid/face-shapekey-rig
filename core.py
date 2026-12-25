@@ -265,7 +265,7 @@ def _vals_fc_remove(ad, fc):
         act.fcurves.remove(fc)
         return
     except Exception:
-        _quiet()
+        pass        # (새 액션 구조에는 fcurves 가 없음: 아래에서 처리 — 정상 경로)
     for layer in act.layers:
         for strip in layer.strips:
             for cb in strip.channelbags:

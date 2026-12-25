@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.419
+
+- Internal: one place in core (`_vals_fc_remove`, legacy-action attempt before
+  the layered-action path) is silent again. It is the normal path on Blender
+  5 and printed a line every session. Once-per-place logging is now in all
+  files (683 places).
+
 ## v1.0.418
 
 - Internal (no behaviour, UI or file-format change): once-per-place error
