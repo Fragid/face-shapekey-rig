@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.412
+
+- Internal (no behaviour, UI or file-format change): once-per-place error
+  logging applied to mouth_plate, eye_vp, ime and layer_vp (58 places; 11
+  clean-up-only places left as is).
+
 ## v1.0.411
 
 - Internal (no behaviour, UI or file-format change): once-per-place error

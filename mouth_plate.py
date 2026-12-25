@@ -21,6 +21,7 @@ from mathutils import Matrix, Vector
 from . import atlas as AT
 from .core import PV, VT, VID
 from .core import _EN, _JA, _ZH, _redraw_ui, _tr
+from .quiet import note as _quiet
 
 OB_PREFIX = "FSKR_MouthPlate_"
 BN_PREFIX = "FSKR_MP_"
@@ -203,7 +204,7 @@ def ensure_props(rig, it):
                                            soft_max=hi, default=0.0,
                                            description="%s: %s" % (it.name, d))
         except Exception:
-            pass
+            _quiet()
 
 
 def build(context, s, it):
@@ -267,7 +268,7 @@ def build(context, s, it):
     try:
         pbs9.bone.hide = True
     except Exception:
-        pass
+        _quiet()
     pbs = rig.pose.bones
     pc, pa, pm = pbs[bone(it, "_cam")], pbs[bone(it, "_auto")], pbs[bone(it)]
     ps = pbs[bone(it, "_s")]
@@ -281,7 +282,7 @@ def build(context, s, it):
         from .core import _set_color
         _set_color(pm, True, (1.0, 0.72, 0.25))
     except Exception:
-        pass
+        _quiet()
     for hid in (pc, pa, ps):
         try:
             hid.bone.hide = True
@@ -289,7 +290,7 @@ def build(context, s, it):
             try:
                 hid.hide = True
             except Exception:
-                pass
+                _quiet()
     if keep:
         pm.location, pm.rotation_euler, pm.scale = \
             keep["loc"], keep["rot"], keep["scl"]
@@ -337,7 +338,7 @@ def build(context, s, it):
     try:
         ob.visible_shadow = False
     except Exception:
-        pass
+        _quiet()
     # 끄는 동안 값을 받는 속성(캔버스와 같은 이름)을 판에도 둠
     pre = "fskr_ml_%s_" % it.uid
     for k in cv.keys():
@@ -352,13 +353,13 @@ def build(context, s, it):
     try:
         MO.group_fresh(s, it)
     except Exception:
-        pass
+        _quiet()
     try:
         context.view_layer.objects.active = prev_act or rig
         if prev_mode == 'POSE' and context.view_layer.objects.active is rig:
             bpy.ops.object.mode_set(mode='POSE')
     except Exception:
-        pass
+        _quiet()
     return err or ""
 
 
@@ -405,7 +406,7 @@ def remove(context, s, it):
                     context.view_layer.objects.active is rig:
                 bpy.ops.object.mode_set(mode='POSE')
         except Exception:
-            pass
+            _quiet()
     if st is not None:
         EY.eye_build(s, st)
         mat = bpy.data.materials.get(EY._MAT_PREFIX + st.uid
@@ -423,7 +424,7 @@ def _drv(rig, path, idx, expr, vars_):
     try:
         rig.driver_remove(path, idx)
     except Exception:
-        pass
+        _quiet()
     fc = rig.driver_add(path, idx)
     d = fc.driver
     d.type = 'SCRIPTED'
@@ -544,7 +545,7 @@ def refresh(s, it):
     try:
         rig.driver_remove(sb + "location", 2)
     except Exception:
-        pass
+        _quiet()
     P, N = side_pose(it, True), side_pose(it, False)
     W = [("s", 'bone', bone(it, "_s"), 'LOC_X'),
          ("y", 'bone', bone(it, "_s"), 'LOC_Y')]
@@ -566,7 +567,7 @@ def refresh(s, it):
     try:
         VT(rig)
     except Exception:
-        pass
+        _quiet()
 
 
 def edit_side(rig, it):
@@ -673,7 +674,7 @@ class FSKR_OT_mouth_side_mode(bpy.types.Operator):
             if AT._autokey_on(it):
                 AT._key(rig, prop_auto(it))
         except Exception:
-            pass
+            _quiet()
         VT(rig)
         _redraw_ui(context)
         return {'FINISHED'}

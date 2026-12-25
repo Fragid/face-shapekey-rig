@@ -22,6 +22,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .core import _EN, _JA, _ZH, _redraw_ui, _tr
+from .quiet import note as _quiet
 
 _EN.update({
     "한중일 입력 창": "CJK input window",
@@ -241,7 +242,7 @@ def _profile_dir():
     try:
         os.makedirs(d, exist_ok=True)
     except Exception:
-        pass
+        _quiet()
     return d
 
 
@@ -257,7 +258,7 @@ def _screen_center(w, h):
         try:
             dpi = u.GetDpiForSystem() or 96
         except Exception:
-            pass
+            _quiet()
         sc = dpi / 96.0
         # Blender는 DPI 인식 프로세스라 실제 픽셀 → 브라우저 단위(DIP)로
         sw, sh = sw / sc, sh / sc
@@ -378,7 +379,7 @@ def _label_for(ptr, attr):
         if attr != "name" and hasattr(ptr, "name"):
             owner = str(ptr.name)
     except Exception:
-        pass
+        _quiet()
     nm = _tr(nm)
     return ("%s — %s" % (owner, nm)) if owner and owner != nm else nm
 
@@ -462,16 +463,16 @@ def _poll():
         try:
             bpy.app.timers.register(_reap, first_interval=0.8)
         except Exception:
-            pass
+            _quiet()
     if changed:
         try:
             bpy.ops.ed.undo_push(message=_tr("한중일 입력"))
         except Exception:
-            pass
+            _quiet()
         try:
             _redraw_ui(bpy.context)
         except Exception:
-            pass
+            _quiet()
     return 0.2 if waiting or items else None
 
 
@@ -504,7 +505,7 @@ def _btn_target(context):
                 return owner.path_resolve(head) if head else owner, attr
             return owner, path
         except Exception:
-            pass
+            _quiet()
     return None, None
 
 
@@ -596,7 +597,7 @@ def ime_register():
         try:
             bpy.types.WM_MT_button_context.append(_menu)
         except Exception:
-            pass
+            _quiet()
     try:
         kc = bpy.context.window_manager.keyconfigs.addon
         if kc:
@@ -626,7 +627,7 @@ def ime_unregister():
             srv.shutdown()
             srv.server_close()
         except Exception:
-            pass
+            _quiet()
     _S["srv"] = None
     kill_prev()
     _S["queue"].clear()

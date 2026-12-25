@@ -34,6 +34,7 @@ from .core import (
     _to_object_mode,
     _tr,
 )
+from .quiet import note as _quiet
 
 _EN.update({
     "뷰포트 컨트롤러": "Viewport controllers",
@@ -147,12 +148,12 @@ def _geom(L):
         if img is not None and img.size[0] == 0:
             img.pixels[0]
     except Exception:
-        pass
+        _quiet()
     try:
         if img is not None and img.size[0] > 0 and img.size[1] > 0:
             aspect = (img.size[0] / cols) / (img.size[1] / rows)
     except Exception:
-        pass
+        _quiet()
     ch = _PAD_MAX / max(cols * aspect, rows)
     cw = ch * aspect
     return cols, rows, cw, ch
@@ -172,7 +173,7 @@ def _vcol_update(self, context):
             if b is not None:
                 _set_color(b, True, col)
     except Exception:
-        pass
+        _quiet()
 
 
 def set_vcol(pb, col, group=()):
@@ -190,7 +191,7 @@ def _cur_col(pb, default):
         if c.palette == 'CUSTOM':
             return tuple(c.custom.normal)
     except Exception:
-        pass
+        _quiet()
     return default
 
 
@@ -273,7 +274,7 @@ def _tag(rig, st):
         if ob is not None:
             ob.update_tag()
     except Exception:
-        pass
+        _quiet()
 
 
 def _absorb(scene, rig, st, L, m, prop):
@@ -400,7 +401,7 @@ def _sync_safe(scene, from_frame):
         if bpy.app.is_job_running('RENDER'):
             return
     except Exception:
-        pass
+        _quiet()
     _BUSY[0] = True
     try:
         _sync(scene, from_frame)
@@ -422,11 +423,11 @@ def _on_depsgraph(scene, depsgraph=None):
     try:
         _arrange_redirect(scene)
     except Exception:
-        pass
+        _quiet()
     try:
         fit_gaze_labels(scene)
     except Exception:
-        pass
+        _quiet()
 
 
 _GFIT = {}
@@ -496,7 +497,7 @@ def _arrange_redirect(scene):
         try:
             VT(rig)
         except Exception:
-            pass
+            _quiet()
 
 
 @bpy.app.handlers.persistent
@@ -569,7 +570,7 @@ def build_all(context, s, st, relayout=False):
         from .atlas_vp import navy_fix
         navy_fix(rig)
     except Exception:
-        pass
+        _quiet()
     first = not built(s, st)
     prev = context.view_layer.objects.active
     prev_mode = context.mode
@@ -588,13 +589,13 @@ def build_all(context, s, st, relayout=False):
         try:
             bpy.ops.object.mode_set(mode='POSE')
         except Exception:
-            pass
+            _quiet()
     elif prev is not None:
         context.view_layer.objects.active = prev
         try:
             bpy.ops.object.mode_set(mode='OBJECT')
         except Exception:
-            pass
+            _quiet()
 
 
 def remove_all(context, s, st):
@@ -662,7 +663,7 @@ def controllers(s, st):
             out.append(("blink", _tr("눈 깜빡임"), pbs.get(b9 + "_frame"),
                         pbs.get(EV.hname(st, ""))))
     except Exception:
-        pass
+        _quiet()
     b = PV._base(st)
     if b + "_frame" in pbs:
         out.append(("preset", _tr("표정"), pbs.get(b + "_frame"),
@@ -693,7 +694,7 @@ def _bounds(pb):
         if m.get("xr") is not None:     # 말하기 슬라이더 이름 오른쪽 끝
             x1 = max(x1, o.x + float(m["xr"]) * sc)
     except Exception:
-        pass
+        _quiet()
     return x0, x1, z0, z1
 
 
@@ -734,7 +735,7 @@ def _norm_tops(ctl):
                 m = json.loads(fb.get("fskr_spr", "") or "{}")
                 fb["fskr_spr_top"] = float(m["ch"]) / 2 + 0.04
         except Exception:
-            pass
+            _quiet()
 
 
 def layout(context, s, st, _chain=True):
@@ -778,7 +779,7 @@ def layout(context, s, st, _chain=True):
         try:
             z_top = max(z_top, max((Rinv @ c).z for c in _frame_corners(pb)))
         except Exception:
-            pass
+            _quiet()
     # 앞 캔버스들의 컨트롤러 열 오른쪽으로 (겹치지 않게)
     idx = next((i for i, e in enumerate(s.eyes) if e == st), 0)
     for e in list(s.eyes)[:idx]:
@@ -786,7 +787,7 @@ def layout(context, s, st, _chain=True):
             for c in _panel_ctl(e):
                 x_left = max(x_left, _bounds(c[2])[1] + _GAP * 2)
         except Exception:
-            pass
+            _quiet()
     z = z_top + _GAP
     for c in gaze:      # 맨 아래 시선
         x0, x1, z0, z1 = _bounds(c[2])
@@ -845,7 +846,7 @@ def _ctx_kw():
             kw["region"] = next((r for r in area.regions
                                  if r.type == 'WINDOW'), None)
     except Exception:
-        pass
+        _quiet()
     return kw
 
 
@@ -881,13 +882,13 @@ def _auto_tick():
                 try:
                     bpy.ops.object.mode_set(mode='POSE')
                 except Exception:
-                    pass
+                    _quiet()
             elif prev is not None:
                 c2.view_layer.objects.active = prev
                 try:
                     bpy.ops.object.mode_set(mode='OBJECT')
                 except Exception:
-                    pass
+                    _quiet()
     except Exception as e:
         print("FSKR layer vp rebuild:", e)
     _redraw_ui(bpy.context)
@@ -933,7 +934,7 @@ def schedule(uid):
         if not bpy.app.timers.is_registered(_auto_tick):
             bpy.app.timers.register(_auto_tick, first_interval=0.05)
     except Exception:
-        pass
+        _quiet()
 
 
 def _apply_one(context, s, st, L):
@@ -1104,7 +1105,7 @@ class FSKR_OT_disable_copy(bpy.types.Operator):
         try:
             bpy.ops.wm.save_userpref()
         except Exception:
-            pass
+            _quiet()
         self.report({'INFO'}, _tr("다른 사본을 껐습니다: ") + self.module)
         _redraw_ui(context)
         return {'FINISHED'}
@@ -1173,7 +1174,7 @@ def diag_lines(scene=None):
                         ver = ln.split("=")[1].strip().strip('"')
                         break
         except Exception:
-            pass
+            _quiet()
         add("addon / blender", "%s / %s" % (ver, bpy.app.version_string))
         add("file", bpy.data.filepath or "(unsaved)")
         add("mode / frame", "%s / %d" % (bpy.context.mode,
@@ -1393,7 +1394,7 @@ class FSKR_OT_vals_split(bpy.types.Operator):
             try:
                 EY.helpers_tidy(s)
             except Exception:
-                pass
+                _quiet()
             self.report({'INFO'},
                         _tr("표정 값 %d개 · 드라이버 %d개 · 키 채널 %d개를 "
                             "옮겼습니다") % (r.get("props", 0),
@@ -1404,7 +1405,7 @@ class FSKR_OT_vals_split(bpy.types.Operator):
             AV._LAST.clear()
             CO.vals_select_sync(rig)
         except Exception:
-            pass
+            _quiet()
         context.view_layer.update()
         for a in context.screen.areas:
             a.tag_redraw()

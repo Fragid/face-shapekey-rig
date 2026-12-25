@@ -23,6 +23,7 @@ from .core import PV, VT
 from .core import (TGL, _EN, _JA, _ZH, _action_fcurves, _ensure_root,
                    _next_position, _redraw_ui, _to_object_mode, _tr,
                    app_handler_add)
+from .quiet import note as _quiet
 
 H = 0.26            # 깜빡임 칸의 높이 (위 = 눈 감기 레일, 아래 = 회전 레일)
 DX = 0.075          # 슬라이더 사이 간격
@@ -155,7 +156,7 @@ def emo_geo(s, wm=0.0):
         if img is not None and img.size[0] and img.size[1]:
             asp = (img.size[0] / cols) / (img.size[1] / rows)
     except Exception:
-        pass
+        _quiet()
     xg0 = XR0 + GAPX                    # 격자 왼쪽 변
     # 격자 (칸 비율은 시트 그대로). 패널은 입 패널보다 넓어져도 됨
     cw = GRID_WMAX / cols
@@ -403,7 +404,7 @@ def build(context, s, st):
     try:
         rig.data.use_mirror_x = False       # 본 자리가 거울로 옮겨지지 않게
     except Exception:
-        pass
+        _quiet()
     bpy.ops.object.mode_set(mode='EDIT')
     eb = rig.data.edit_bones
 
@@ -438,7 +439,7 @@ def build(context, s, st):
     try:
         rig.data.use_mirror_x = mir0
     except Exception:
-        pass
+        _quiet()
 
     coll = _widget_coll(context)
     pbs = rig.pose.bones
@@ -596,7 +597,7 @@ def build(context, s, st):
         from .core import _fskr_apply_locks
         _fskr_apply_locks(rig, arr)
     except Exception:
-        pass
+        _quiet()
     context.view_layer.update()
 
     fmw = rig.matrix_world @ fb.matrix
@@ -638,7 +639,7 @@ def build(context, s, st):
                     try:
                         ob.color = tuple(EM.SLOT_COLORS[k]) + (1.0,)
                     except Exception:
-                        pass
+                        _quiet()
         ob = _label(context, rig, _lbl(st) + "_gh", "", 0.0095, fname,
                     at((g["xg0"] + Wg / 2.0, -Hg - 0.03, 0.0)),
                     src=[("누르면 켜짐 · 다시 누르면 꺼짐 · Shift+클릭 = 하나 더",
@@ -726,7 +727,7 @@ def build(context, s, st):
         try:
             bpy.ops.object.mode_set(mode='POSE')
         except Exception:
-            pass
+            _quiet()
     elif prev is not None:
         context.view_layer.objects.active = prev
     _redraw_ui(context)
@@ -803,7 +804,7 @@ def _sync_one(scene, s, rig, st, from_frame):
                     try:
                         PV(rig).keyframe_insert('["%s"]' % p)
                     except Exception:
-                        pass
+                        _quiet()
                 VT(rig)
                 cur = raw
         last[sd] = (cur, raw)
@@ -951,7 +952,7 @@ def _sync_safe(scene, from_frame):
         if bpy.app.is_job_running('RENDER'):
             return
     except Exception:
-        pass
+        _quiet()
     _BUSY[0] = True
     try:
         _sync(scene, from_frame)
@@ -986,7 +987,7 @@ def _on_load(*_a):
         from . import brow as BR
         BR._LAST.clear()
     except Exception:
-        pass
+        _quiet()
 
 
 # ------------------------------------------------------------------
@@ -1084,11 +1085,11 @@ def cell_click(context, s, st, cell, dup=False):
             if not bpy.app.timers.is_registered(_msg_clear):
                 bpy.app.timers.register(_msg_clear, first_interval=2.5)
         except Exception:
-            pass
+            _quiet()
     try:
         _sync(context.scene, True)
     except Exception:
-        pass
+        _quiet()
     VT(rig)
     return act
 
@@ -1137,7 +1138,7 @@ class FSKR_GT_emote_grid(bpy.types.Gizmo):
                 try:
                     bpy.ops.ed.undo_push(message="Emote")
                 except Exception:
-                    pass
+                    _quiet()
                 _redraw_ui(context)
         except Exception as e:
             print("FSKR emote grid click:", e)
