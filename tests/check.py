@@ -546,6 +546,22 @@ def run():
     hold.animation_data.action = face_a
     CO._FOLLOW.clear()
     C.view_layer.update()
+    # 파일을 열 때 도는 손보기: 분리돼 있어도 눈을 다시 만들지 않아야 함
+    # (크롭 값을 리그에서 찾으면 매번 '없다'고 보고 통째로 다시 만든다)
+    built9 = []
+    eb9 = EY.eye_build
+
+    def _spy9(s9, st9, *a9, **k9):
+        built9.append(st9.uid)
+        return eb9(s9, st9, *a9, **k9)
+    EY.eye_build = _spy9
+    try:
+        EY._over_upgrade()
+    finally:
+        EY.eye_build = eb9
+    check("split: opening the file does not rebuild the eyes", not built9,
+          "rebuilt %s" % built9)
+    C.view_layer.update()
     d1 = driven(C, sc)
     check("merge operator runs",
           bpy.ops.fskr.vals_split(merge=True) == {'FINISHED'})

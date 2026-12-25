@@ -4100,7 +4100,7 @@ def _over_upgrade():
                 rig9 = s.rig
                 if rig9 is not None and st.built and any(
                         _p_crop(*_anim_source(s, st, L), "t")
-                        not in rig9.keys() for L in st.layers):
+                        not in PV(rig9).keys() for L in st.layers):
                     try:
                         eye_build(s, st)
                     except Exception as e:

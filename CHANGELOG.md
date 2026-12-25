@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.409
+
+- Fix: with "Split expression keys" on, every file load rebuilt the eye
+  materials from scratch (slow open, possible white flash). The old-file
+  check looked for the crop values on the rig, but they live on the holder
+  when split. Files that are not split behave as before.
+- tests: opening a split file does not rebuild the eyes (57 checks).
+
 ## v1.0.408
 
 - Internal cleanup only (no behaviour, UI or file-format change): removed 17
