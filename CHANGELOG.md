@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.402
+
+- Fixed: with "separate expression keys" on, rebuilding the face baked wrong
+  lash geometry into the blink bend / tail-tuck shader (lash dropped too far
+  or looked rotated when closing). `eye.layer_local_aff` read the part's
+  size / position from the rig instead of the value holder, so size fell back
+  to 1.0. The default lash pivot was off for the same reason.
+- `eye.arch_sig` + `bend_upgrade`: a file whose baked lash geometry no longer
+  matches is rebuilt once on load.
+- tests/check.py: layer placement and lash shape must read the same values
+  before and after the split.
+
 ## v1.0.401
 
 - Lipsync editor: a dedicated **line row** under the vowel segment row. Each

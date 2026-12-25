@@ -898,7 +898,7 @@ def layer_local_aff(s, st, L):
     ast, aL = _anim_source(s, st, L)
     if rig is not None:
         _ensure_anim_props(rig, ast, aL)
-        g = rig.get
+        g = PV(rig).get     # (표정 키 분리면 값은 리그가 아니라 보관함에 있음)
     else:
         def g(k, d=0.0):
             return d
@@ -4703,6 +4703,10 @@ def eye_build(s, st):
                 del st["parts_dirty"]
         except Exception:
             pass
+        try:
+            st["arch_sig"] = arch_sig(s, st)    # 구워 넣은 속눈썹 모양
+        except Exception:
+            pass
     finally:
         WM.release()    # 다 만든 뒤 한 번만: 화면이 그려지기 전에 셰이더 준비
     return err
@@ -5055,14 +5059,41 @@ def blink_hide_ok(st):
         or m.node_tree.nodes.get("BLK_hid_L") is not None for m in ms)
 
 
+def arch_sig(s, st):
+    """휘기 · 꼬리가 셰이더에 구워 넣는 속눈썹 모양(가운데 · 폭 · 높이 · 두께)의
+    요약. 만들 때의 값과 지금 값이 다르면 다시 만들어야 한다."""
+    out = []
+    for L in st.layers:
+        if not getattr(L, "blink_move", False) or \
+                not (L.blink_bend > 0.0 or L.blink_tail > 0.0):
+            continue
+        try:
+            ar = blink_arch(s, st, L)
+            out.append(L.lid + ":" + ";".join(
+                k + ",".join("%.3f" % float(x) for x in v)
+                for k, v in sorted(ar.items())))
+        except Exception:
+            out.append(L.lid + ":?")
+    return "|".join(out)
+
+
 def bend_upgrade(s, st):
     """휘기 · 꼬리 값을 쓰는 파츠가 예전 방식(값 노드)이면 한 번 다시 만들고,
-    값을 오브젝트에 맞춰 적음."""
+    값을 오브젝트에 맞춰 적음. 구워 넣은 속눈썹 모양이 지금과 다르면(1.0.401까지:
+    표정 키 분리 상태에서 다시 만들면 크기를 잘못 읽었음)도 다시 만든다."""
     try:
         use = [L for L in st.layers if getattr(L, "blink_move", False)
                and (L.blink_bend > 0.0 or L.blink_tail > 0.0)]
-        if use and st.built and not all(bend_ready(st, L) for L in use):
-            eye_build(s, st)
+        if use and st.built:
+            sig = arch_sig(s, st)
+            old = st.get("arch_sig", None)
+            split = s.rig is not None and PV(s.rig) is not s.rig
+            if not all(bend_ready(st, L) for L in use) \
+                    or (old is None and split) \
+                    or (old is not None and old != sig):
+                eye_build(s, st)
+            elif old is None:
+                st["arch_sig"] = sig
         bend_sync(st)
     except Exception as e:
         print("FSKR blink bend upgrade:", e)

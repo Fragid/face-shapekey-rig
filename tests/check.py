@@ -429,7 +429,27 @@ def run():
     rig_props = None
 
     # ---- 5. 표정 키 분리 ----
+    # (분리 전) 레이어 배치 · 속눈썹 모양: 분리 뒤에도 같아야 함
+    aff0 = {}
+    sig0 = {}
+    for st9 in s.eyes:
+        for L9 in st9.layers:
+            if L9.kind != 'MOUTH':
+                aff0[(st9.uid, L9.lid)] = tuple(
+                    round(x9, 5) for x9 in EY.layer_world_aff(s, st9, L9))
+        sig0[st9.uid] = EY.arch_sig(s, st9)
     check("split operator runs", bpy.ops.fskr.vals_split() == {'FINISHED'})
+    bad9 = [k9 for k9 in aff0
+            if tuple(round(x9, 5) for x9 in EY.layer_world_aff(
+                s, [e9 for e9 in s.eyes if e9.uid == k9[0]][0],
+                [L9 for e9 in s.eyes if e9.uid == k9[0]
+                 for L9 in e9.layers if L9.lid == k9[1]][0])) != aff0[k9]]
+    sg9 = [u9 for u9 in sig0
+           if EY.arch_sig(s, [e9 for e9 in s.eyes if e9.uid == u9][0])
+           != sig0[u9]]
+    check("split: layer placement / lash shape read the same values",
+          not bad9 and not sg9, "%d layers differ, %d stacks differ: %s"
+          % (len(bad9), len(sg9), bad9[:3]))
     C.view_layer.update()
     hold = CO.PV(rig)
     check("split: holder exists", hold != rig)
