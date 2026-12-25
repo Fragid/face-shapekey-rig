@@ -8,6 +8,7 @@ import threading
 from gpu_extras.batch import batch_for_shader
 from math import radians, cos, sin
 from mathutils import Vector, Matrix
+from .quiet import note as _quiet
 
 
 def hide_labels_render():
@@ -19,7 +20,7 @@ def hide_labels_render():
                 ob.hide_render = True
                 n += 1
             except Exception:
-                pass
+                _quiet()
     return n
 
 
@@ -46,7 +47,7 @@ def PV(r):
         if h is not None:
             return h
     except Exception:
-        pass
+        _quiet()
     return r
 
 
@@ -68,7 +69,7 @@ def mirror_path(r, prop):
         if m not in r.keys():
             r[m] = h.get(prop, 0.0)
     except Exception:
-        pass
+        _quiet()
     return '["%s"]' % m
 
 
@@ -163,7 +164,7 @@ def VID(idv, path):
                 _VID_DIRTY[0] = True
             return h
     except Exception:
-        pass
+        _quiet()
     return idv
 
 
@@ -174,11 +175,11 @@ def VT(r):
         if h is not None:
             h.update_tag()
     except Exception:
-        pass
+        _quiet()
     try:
         r.update_tag()
     except Exception:
-        pass
+        _quiet()
 
 
 def _vals_ids():
@@ -190,7 +191,7 @@ def _vals_ids():
         try:
             out += list(getattr(D, coll))
         except Exception:
-            pass
+            _quiet()
     for coll in ("materials", "worlds", "scenes", "lights"):
         try:
             for x in getattr(D, coll):
@@ -198,7 +199,7 @@ def _vals_ids():
                 if nt is not None:
                     out.append(nt)
         except Exception:
-            pass
+            _quiet()
     return out
 
 
@@ -254,7 +255,7 @@ def _vals_copy_props(src, dst):
                 if a in ("min", "max", "soft_min", "soft_max", "default",
                          "description", "step", "precision", "subtype")})
         except Exception:
-            pass
+            _quiet()
     return done
 
 
@@ -264,7 +265,7 @@ def _vals_fc_remove(ad, fc):
         act.fcurves.remove(fc)
         return
     except Exception:
-        pass
+        _quiet()
     for layer in act.layers:
         for strip in layer.strips:
             for cb in strip.channelbags:
@@ -329,9 +330,9 @@ def fc_move(ad, fc, dst, dst_path, index=None, group=None):
                     try:
                         setattr(nm, pr.identifier, getattr(m, pr.identifier))
                     except Exception:
-                        pass
+                        _quiet()
             except Exception:
-                pass
+                _quiet()
         nf.update()
         _vals_fc_remove(ad, fc)
         return True
@@ -400,7 +401,7 @@ def vals_follow(r):
             try:
                 h.update_tag()
             except Exception:
-                pass
+                _quiet()
         return True
     except Exception as e:
         print("FSKR vals follow:", e)
@@ -455,14 +456,14 @@ def vals_split(rig):
                 del rig[k]
                 gone += 1
             except Exception:
-                pass
+                _quiet()
     rig[VALS_KEY] = hold
     tidy = rig_action_tidy(rig)
     try:
         hold.update_tag()
         rig.update_tag()
     except Exception:
-        pass
+        _quiet()
     return {"props": len(copied), "drivers": nd, "fcurves": nk,
             "removed": gone, "action_off": tidy}
 
@@ -487,7 +488,7 @@ def vals_merge(rig):
     try:
         rig.update_tag()
     except Exception:
-        pass
+        _quiet()
     return {"props": len(copied), "drivers": nd, "fcurves": nk}
 
 
@@ -502,7 +503,7 @@ def vals_select_sync(rig):
         if bool(hold.select_get()) != want:
             hold.select_set(want)
     except Exception:
-        pass
+        _quiet()
 
 
 def kfi(owner, *args, **kw):
@@ -528,7 +529,7 @@ def kfi(owner, *args, **kw):
                 try:
                     setattr(ed, a, True)
                 except Exception:
-                    pass
+                    _quiet()
 from bpy_extras import view3d_utils
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 from http.server import (BaseHTTPRequestHandler,
@@ -2438,7 +2439,7 @@ def _lang_get():
         if ad and ad.preferences:
             return str(ad.preferences.lang)
     except Exception:
-        pass
+        _quiet()
     return 'KO'
 
 
@@ -2475,7 +2476,7 @@ def tr_name(name):
                 if base in (k, _EN.get(k), _JA.get(k), _ZH.get(k)):
                     return _tr(k) + sfx
     except Exception:
-        pass
+        _quiet()
     return name
 
 
@@ -2522,11 +2523,11 @@ def _retranslate():
         try:
             bpy.utils.register_class(cls)
         except Exception:
-            pass
+            _quiet()
     try:
         bpy.types.Scene.fskr = bpy.props.PointerProperty(type=FSKR_Settings)
     except Exception:
-        pass
+        _quiet()
     for fn in list(globals().get("_LANG_HOOKS", ())):
         try:
             fn()
@@ -2801,7 +2802,7 @@ def _fskr_apply_locks(rig, arrange):
                           and not _vp_resizable(rig, n9))
             pb.lock_scale = (lks, lks, lks)
     except Exception:
-        pass
+        _quiet()
 
 
 def _pins_in_pose_cb(self, context):
@@ -2810,7 +2811,7 @@ def _pins_in_pose_cb(self, context):
             from . import puppet as _PP
             _PP.join_request()
     except Exception:
-        pass
+        _quiet()
 
 
 def _arrange_update(self, context):
@@ -3021,14 +3022,14 @@ def _pb_items(self, context):
             items.append(("SEQ:" + st9.name, st9.name + tag9,
                           _tr("시퀀서 사운드 스트립")))
     except Exception:
-        pass
+        _quiet()
     try:
         for ob9 in bpy.data.objects:
             if ob9.type == 'SPEAKER':
                 items.append(("SPK:" + ob9.name, ob9.name,
                               _tr("스피커 오브젝트")))
     except Exception:
-        pass
+        _quiet()
     return _stable_items("pbaud", items)
 
 
@@ -3065,7 +3066,7 @@ def _pb_pull(s, scene):
             s.playback_vol = float(getattr(sp9, "volume", 1.0))
             s.playback_mute = bool(getattr(sp9, "muted", False))
     except Exception:
-        pass
+        _quiet()
     finally:
         s["_pb_sync"] = 0
 
@@ -3088,7 +3089,7 @@ def _pb_push(s, scene):
             sp9.volume = float(s.playback_vol)
             sp9.muted = bool(s.playback_mute)
     except Exception:
-        pass
+        _quiet()
 
 
 def _pb_speakers():
@@ -3116,7 +3117,7 @@ def _pb_solo_restore(s, scene):
                 if ob9 is not None and ob9.type == 'SPEAKER':
                     ob9.data.muted = False
         except Exception:
-            pass
+            _quiet()
     s["_pb_solo"] = "[]"
 
 
@@ -3135,7 +3136,7 @@ def _pb_solo_apply(s, scene):
         else:
             tgt9.data.muted = bool(s.playback_mute)
     except Exception:
-        pass
+        _quiet()
     muted9 = []
     for st9 in _pb_strips(scene):
         if kind9 == "SEQ" and st9 == tgt9:
@@ -3151,7 +3152,7 @@ def _pb_solo_apply(s, scene):
                 ob9.data.muted = True
                 muted9.append("SPK:" + ob9.name)
         except Exception:
-            pass
+            _quiet()
     s["_pb_solo"] = json.dumps(muted9)
 
 
@@ -3190,7 +3191,7 @@ def _childof_set_inverse(c9, ob9, pb9, before9):
         try:
             c9.inverse_matrix = Matrix.Identity(4)
         except Exception:
-            pass
+            _quiet()
         return False
 
 
@@ -3330,7 +3331,7 @@ def _rig_update(self, context):
         act = context.view_layer.objects.active
         _SWITCH["last"] = act.name if act is not None else ""
     except Exception:
-        pass
+        _quiet()
     if prev is None or prev is rig:
         # 다른 캐릭터에서 넘어오는 게 아니면(같은 리그를 다시 고름, 처음
         # 고름) 리그에 남은 예전 스냅샷으로 되살리지 않는다. 지금 패널
@@ -3340,13 +3341,13 @@ def _rig_update(self, context):
         try:
             _char_snapshot(context.scene, rig)
         except Exception:
-            pass
+            _quiet()
         _invalidate_ui_cache()
         return
     try:
         _char_snapshot(context.scene, prev)
     except Exception:
-        pass
+        _quiet()
     _char_switch_to(context.scene, rig)
 
 
@@ -3876,7 +3877,7 @@ def _add_driver(kb, rig, bone, expr, chain=False):
     try:
         kb.driver_remove("value")
     except Exception:
-        pass
+        _quiet()
     fc = kb.driver_add("value")
     drv = fc.driver
     drv.type = 'SCRIPTED'
@@ -3941,7 +3942,7 @@ def _ctl_mesh_get(pb):
             if isinstance(ob, bpy.types.Object) and ob.type == 'MESH':
                 return ob
         except Exception:
-            pass
+            _quiet()
     nm = str(pb.get("fskr_mesh", ""))
     if not nm:
         return None
@@ -3989,7 +3990,7 @@ def _pg_snap(pg):
                     val = list(val)
                 out[pid] = val
         except Exception:
-            pass
+            _quiet()
     return out
 
 
@@ -4014,7 +4015,7 @@ def _pg_restore(pg, data, skip=()):
                 setattr(pg, pid,
                         tuple(val) if isinstance(val, list) else val)
         except Exception:
-            pass
+            _quiet()
 
 
 def _char_snapshot(scene, rig=None):
@@ -4063,7 +4064,7 @@ def _fskr_char_save_pre(*args):
             if getattr(sc.fskr, "rig", None) is not None:
                 _char_snapshot(sc)
     except Exception:
-        pass
+        _quiet()
 
 
 def _char_switch_to(scene, rig):
@@ -4087,12 +4088,12 @@ def _char_switch_do(scene, s, rig):
         if s.rig is not None and s.rig is not rig:
             _char_snapshot(scene)  # 떠나는 캐릭터 보존
     except Exception:
-        pass
+        _quiet()
     raw = ""
     try:
         raw = str(PV(rig).get("fskr_char", ""))
     except Exception:
-        pass
+        _quiet()
     s.rig = rig
     if raw:
         try:
@@ -4111,7 +4112,7 @@ def _char_switch_do(scene, s, rig):
                 if ho is not None and ho.type == 'ARMATURE':
                     s.mocap_head_rig = ho
         except Exception:
-            pass
+            _quiet()
     else:
         # 스냅샷 없음: 이 리그가 모는 셰이프 키 메시로 추정
         for ob9 in bpy.data.objects:
@@ -4124,7 +4125,7 @@ def _char_switch_do(scene, s, rig):
     try:
         _SWITCH["rig"] = rig.name
     except Exception:
-        pass
+        _quiet()
     _invalidate_ui_cache()
 
 
@@ -4169,7 +4170,7 @@ def _fskr_char_autoswitch(scene, depsgraph=None):
             return
         _char_switch_to(scene, act)
     except Exception:
-        pass
+        _quiet()
 
 
 def _remove_drivers_for_bone(mesh, bone, rig=None):
@@ -4241,13 +4242,13 @@ def _clear_bone_drivers(rig, handle, trig, target):
                                 and t9.bone_target == handle):
                             mine9 = True
             except Exception:
-                pass
+                _quiet()
             if not mine9:
                 continue
             try:
                 trig.driver_remove(dp9, ix9)
             except Exception:
-                pass
+                _quiet()
             # 남은 값 초기화 (회전↔위치 전환 잔상 방지)
             try:
                 pb9 = trig.pose.bones.get(target)
@@ -4257,7 +4258,7 @@ def _clear_bone_drivers(rig, handle, trig, target):
                     else:
                         pb9.rotation_euler[ix9] = 0.0
             except Exception:
-                pass
+                _quiet()
 
 
 def _add_bone_axis_driver(rig, handle, trig, target, idx, expr,
@@ -4270,14 +4271,14 @@ def _add_bone_axis_driver(rig, handle, trig, target, idx, expr,
                     'QUATERNION', 'AXIS_ANGLE'):
                 pb9.rotation_mode = 'XYZ'
         except Exception:
-            pass
+            _quiet()
         path = 'pose.bones["%s"].rotation_euler' % target
     else:
         path = 'pose.bones["%s"].location' % target
     try:
         trig.driver_remove(path, idx)
     except Exception:
-        pass
+        _quiet()
     fc = trig.driver_add(path, idx)
     drv = fc.driver
     drv.type = 'SCRIPTED'
@@ -4372,7 +4373,7 @@ def _sync_key_names(rig):
                         else:
                             pb["fskr_mesh_ptr"] = owner
                     except Exception:
-                        pass
+                        _quiet()
                     n += 1
     _invalidate_ui_cache()
     return n
@@ -4439,7 +4440,7 @@ def _to_object_mode(context, rig):
     try:
         bpy.ops.object.mode_set(mode='OBJECT')
     except RuntimeError:
-        pass
+        _quiet()
 
 
 def _text_toggle_driver(scene, rig, ob):
@@ -4449,7 +4450,7 @@ def _text_toggle_driver(scene, rig, ob):
     try:
         ob.driver_remove("hide_viewport")
     except Exception:
-        pass
+        _quiet()
     fc = ob.driver_add("hide_viewport")
     d = fc.driver
     d.type = 'SCRIPTED'
@@ -4846,7 +4847,7 @@ def _apply_ctl(context, s, rig, name, cfg):
         try:
             rig.driver_remove(p)
         except Exception:
-            pass
+            _quiet()
     bpy.ops.object.mode_set(mode='EDIT')
     eb = rig.data.edit_bones
     if thr > 0.0:
@@ -4895,7 +4896,7 @@ def _apply_ctl(context, s, rig, name, cfg):
         try:
             rig.driver_remove(path)
         except Exception:
-            pass
+            _quiet()
         for fc2 in rig.driver_add(path):
             d2 = fc2.driver
             d2.type = 'SCRIPTED'
@@ -4916,7 +4917,7 @@ def _apply_ctl(context, s, rig, name, cfg):
         try:
             rig.data.driver_remove('bones["%s"].hide' % n2)
         except Exception:
-            pass
+            _quiet()
 
     if thr > 0.0:
         if tgl:
@@ -4990,7 +4991,7 @@ def _apply_ctl(context, s, rig, name, cfg):
     try:
         pb.fskr_col = color  # 값이 같으면 콜백이 안 오므로 아래에서 직접 적용
     except Exception:
-        pass
+        _quiet()
     # 콜백에 의존하지 않고 핸들/틀/헬퍼 본에 즉시 반영
     _set_color(pb, use_color, color)
     for _suf9 in ("_frame", "_snap", "_thr"):
@@ -5031,7 +5032,7 @@ def _apply_ctl(context, s, rig, name, cfg):
         elif "fskr_mesh_ptr" in pb:
             del pb["fskr_mesh_ptr"]
     except Exception:
-        pass
+        _quiet()
     pb["fskr_chain"] = json.dumps(chain_list, ensure_ascii=False)
     # 본 패드 메타데이터
     pb["fskr_bmode"] = str(cfg.get("bmode", "LOC"))
@@ -5098,12 +5099,12 @@ def _apply_ctl(context, s, rig, name, cfg):
                         if i4 not in axes4:
                             pb4.location[i4] = 0.0
                 except Exception:
-                    pass
+                    _quiet()
             try:
                 if pb4.rotation_mode in ('QUATERNION', 'AXIS_ANGLE'):
                     pb4.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
             except Exception:
-                pass
+                _quiet()
         for trig3, tb3, idx3, ex3, bm3 in bone_drv:
             _add_bone_axis_driver(rig, name, trig3, tb3, idx3, ex3,
                                   bm3)
@@ -5118,7 +5119,7 @@ def _apply_ctl(context, s, rig, name, cfg):
             if _b8:
                 _set_color(_b8, use_color, color)
     except Exception:
-        pass
+        _quiet()
 
     context.view_layer.update()
     _invalidate_ui_cache()
@@ -5253,7 +5254,7 @@ def _mirror_plan(s, rig, bone):
             cfg["use_color"] = True
             cfg["color"] = tuple(pb.color.custom.normal)[:3]
     except Exception:
-        pass
+        _quiet()
 
     def find_key(nm):
         """정확히 없으면 공백/대소문자 차이를 무시하고 찾기."""
@@ -5607,7 +5608,7 @@ def _draw_all_arrows(s):
                     pb.custom_shape_scale_xyz[0] < 1e-6:
                 continue      # 숨긴 컨트롤러 (토글로 접음 등)
         except Exception:
-            pass
+            _quiet()
         arrows, size = _edge_arrows(pb)
         tris = []
         for ap, d, perp in arrows.values():
@@ -5639,7 +5640,7 @@ def _draw_arrows():
         try:
             _draw_all_arrows(s)
         except Exception:
-            pass
+            _quiet()
     ab = ctx.active_pose_bone
     if ab is None:
         return
@@ -5782,7 +5783,7 @@ def _draw_help_text():
                     getattr(rg, "alignment", '') == 'BOTTOM' and rg.height > 1:
                 y += rg.height
     except Exception:
-        pass
+        _quiet()
     lh = int(19 * scale)
     blf.color(font_id, 1.0, 0.85, 0.3, 1.0)
     try:
@@ -5790,14 +5791,14 @@ def _draw_help_text():
         blf.shadow(font_id, 3, 0.0, 0.0, 0.0, 0.8)
         blf.shadow_offset(font_id, 1, -1)
     except Exception:
-        pass
+        _quiet()
     for i, ln in enumerate(reversed(lines)):
         blf.position(font_id, x, y + i * lh, 0)
         blf.draw(font_id, ln)
     try:
         blf.disable(font_id, blf.SHADOW)
     except Exception:
-        pass
+        _quiet()
 
 
 _MOCAP = {"sock": None, "ip": "", "vals": {}, "err": "", "hs": 0,
@@ -5860,7 +5861,7 @@ def _mocap_parse(txt):
                         _MOCAP["head"] = parts[:3]
                         _MOCAP["ok"] = True
                 except ValueError:
-                    pass
+                    _quiet()
             elif nm3 in ("rightEye", "leftEye"):
                 # 눈알 회전 (피치, 요) — 시선 본에 사용
                 try:
@@ -5869,7 +5870,7 @@ def _mocap_parse(txt):
                         key3 = "eyeR" if nm3 == "rightEye" else "eyeL"
                         _MOCAP[key3] = parts[:3]
                 except ValueError:
-                    pass
+                    _quiet()
             continue
         if tok.startswith("="):
             continue
@@ -5883,7 +5884,7 @@ def _mocap_parse(txt):
             vals[_ak_norm(canon)] = float(sv) / 100.0
             _MOCAP["ok"] = True
         except ValueError:
-            pass
+            _quiet()
 
 
 def _mocap_virtual(vals):
@@ -6046,7 +6047,7 @@ def _draw_mocap_preview():
                 ui_w = r2.width
                 break
     except Exception:
-        pass
+        _quiet()
     bx = max(10.0, region.width - ui_w - W - 20.0)
     by = 20.0
 
@@ -6144,7 +6145,7 @@ def _draw_mocap_preview():
             blf.position(0, px9, py9, 0)
             blf.draw(0, "CAL")
     except Exception:
-        pass
+        _quiet()
 
 
 def _preset_blend_start(rig, targets, dur):
@@ -6170,7 +6171,7 @@ def _preset_blend_start(rig, targets, dur):
         try:
             bpy.app.timers.register(_blend_tick, first_interval=0.02)
         except Exception:
-            pass
+            _quiet()
 
 
 def _blend_step(rec_playing=False):
@@ -6224,7 +6225,7 @@ def _start_playback():
                     bpy.ops.screen.animation_play()
                 return True
     except Exception:
-        pass
+        _quiet()
     try:
         bpy.ops.screen.animation_play()
         return True
@@ -6250,7 +6251,7 @@ def _cd_tick():
             sc9 = bpy.context.scene
             sc9.frame_current = sc9.frame_start
         except Exception:
-            pass
+            _quiet()
         _start_playback()
         return None
     return 0.05
@@ -6283,7 +6284,7 @@ def _draw_countdown():
         blf.color(0, 1.0, 0.35, 0.25, 0.95)
         blf.draw(0, txt)
     except Exception:
-        pass
+        _quiet()
 
 
 def _stop_playback():
@@ -6297,7 +6298,7 @@ def _stop_playback():
                     bpy.ops.screen.animation_cancel(restore_frame=False)
                 return True
     except Exception:
-        pass
+        _quiet()
     try:
         bpy.ops.screen.animation_cancel(restore_frame=False)
         return True
@@ -6320,7 +6321,7 @@ def _mocap_tick():
                 break
             _mocap_parse(data.decode("utf-8", "ignore"))
     except Exception:
-        pass
+        _quiet()
     st["hs"] = st.get("hs", 0) + 1
     if st["hs"] >= 60:  # 약 2초마다 핸드셰이크 재전송
         st["hs"] = 0
@@ -6345,11 +6346,11 @@ def _mocap_tick():
                     try:
                         sc9.frame_current = sc9.frame_end
                     except Exception:
-                        pass
+                        _quiet()
                     try:
                         s.mocap_record = False  # 녹화 자동 종료
                     except Exception:
-                        pass
+                        _quiet()
                     _MOCAP["lastf"] = 0
                     rp = False
                 else:
@@ -6364,7 +6365,7 @@ def _mocap_tick():
                         if area.type == 'VIEW_3D':
                             area.tag_redraw()
     except Exception:
-        pass
+        _quiet()
     return 0.033
 
 
@@ -6446,7 +6447,7 @@ def _action_fcurves(ad):
                     for cb2 in strip.channelbags:
                         out.extend(cb2.fcurves)
     except Exception:
-        pass
+        _quiet()
     return out
 
 
@@ -6494,14 +6495,14 @@ def _read_audio_mono(path):
         try:
             return _read_wav_mono(path)
         except Exception:
-            pass  # 비표준 WAV → aud로 재시도
+            _quiet()  # 비표준 WAV → aud로 재시도
     import aud
     import numpy as np
     snd = aud.Sound(path)
     try:
         snd = snd.rechannel(1)
     except Exception:
-        pass
+        _quiet()
     snd = snd.cache()
     arr = np.asarray(snd.data(), dtype=np.float32)
     if arr.ndim > 1:
@@ -6511,7 +6512,7 @@ def _read_audio_mono(path):
         sp = snd.specs
         sr = int(sp[0] if float(sp[0]) > 1000 else sp[1])
     except Exception:
-        pass
+        _quiet()
     return arr, sr
 
 
@@ -6652,7 +6653,7 @@ def _lipsync_trim(s, a, b):
             try:
                 it.vowel = vw9
             except TypeError:
-                pass
+                _quiet()
             it.px = px9t
             it.py = py9t
     # 오디오 자르기 → 임시 WAV
@@ -6697,13 +6698,13 @@ def _lipsync_trim(s, a, b):
                         coll9.remove(st9)
                     coll9.new_sound("FSKR_lipsync", np9, ch9, start)
             except Exception:
-                pass
+                _quiet()
         except Exception:
-            pass
+            _quiet()
     try:
         bpy.ops.fskr.lipsync_apply(refresh=False)
     except Exception:
-        pass
+        _quiet()
     # init 갱신 (창 새로고침 대비)
     _lipsync_hist_push(s, "cut")
     try:
@@ -6718,7 +6719,7 @@ def _lipsync_trim(s, a, b):
         with _LIPSRV["lock"]:
             _LIPSRV["init"] = json.dumps(init9)
     except Exception:
-        pass
+        _quiet()
 
 
 def _lipsync_move(s, a, b, d):
@@ -6775,7 +6776,7 @@ def _lipsync_move(s, a, b, d):
         try:
             it.vowel = vw9
         except TypeError:
-            pass
+            _quiet()
         it.px = px9t
         it.py = py9t
     # 오디오 재배치 → 임시 WAV
@@ -6824,13 +6825,13 @@ def _lipsync_move(s, a, b, d):
                         coll9.remove(st9)
                     coll9.new_sound("FSKR_lipsync", np9, ch9, start)
             except Exception:
-                pass
+                _quiet()
         except Exception:
-            pass
+            _quiet()
     try:
         bpy.ops.fskr.lipsync_apply(refresh=False)
     except Exception:
-        pass
+        _quiet()
     _lipsync_hist_push(s, "move")
     try:
         init9 = json.loads(_LIPSRV.get("init") or "{}")
@@ -6844,7 +6845,7 @@ def _lipsync_move(s, a, b, d):
         with _LIPSRV["lock"]:
             _LIPSRV["init"] = json.dumps(init9)
     except Exception:
-        pass
+        _quiet()
 
 
 def _lipsync_state_snap(s, op9):
@@ -6866,7 +6867,7 @@ def _lipsync_hist_pre(s):
             ah9.append(_lipsync_state_snap(s, "orig"))
             _LIPSRV["ahidx"] = 0
     except Exception:
-        pass
+        _quiet()
 
 
 def _lipsync_hist_push(s, op9):
@@ -6880,7 +6881,7 @@ def _lipsync_hist_push(s, op9):
             ah9.pop(0)
         _LIPSRV["ahidx"] = len(ah9) - 1
     except Exception:
-        pass
+        _quiet()
 
 
 def _lipsync_hist_json():
@@ -6931,7 +6932,7 @@ def _lipsync_silence(s, a, b):
             try:
                 it.vowel = vw9
             except TypeError:
-                pass
+                _quiet()
             it.px = px9t
             it.py = py9t
     # 오디오 무음화
@@ -6977,13 +6978,13 @@ def _lipsync_silence(s, a, b):
                         coll9.remove(st9)
                     coll9.new_sound("FSKR_lipsync", np9, ch9, start)
             except Exception:
-                pass
+                _quiet()
         except Exception:
-            pass
+            _quiet()
     try:
         bpy.ops.fskr.lipsync_apply(refresh=False)
     except Exception:
-        pass
+        _quiet()
     _lipsync_hist_push(s, "sil")
     try:
         init9 = json.loads(_LIPSRV.get("init") or "{}")
@@ -6997,7 +6998,7 @@ def _lipsync_silence(s, a, b):
         with _LIPSRV["lock"]:
             _LIPSRV["init"] = json.dumps(init9)
     except Exception:
-        pass
+        _quiet()
 
 
 def _lipsync_volume(s, a, b, g, rc=True):
@@ -7060,7 +7061,7 @@ def _lipsync_volume(s, a, b, g, rc=True):
                     coll9.remove(st9)
                 coll9.new_sound("FSKR_lipsync", np9, ch9, start)
         except Exception:
-            pass
+            _quiet()
         # 범위 재분석 → 개방도/세그먼트 갱신
         frames9 = _lipsync_analyze(data9, sr9, fps, 1.0, 0.06, 0.35)
         n2 = min(n, len(frames9))
@@ -7169,7 +7170,7 @@ def _lipsync_volume(s, a, b, g, rc=True):
                 try:
                     it.vowel = vw9
                 except TypeError:
-                    pass
+                    _quiet()
                 it.px = px9t
                 it.py = py9t
     except Exception as e9v:
@@ -7178,7 +7179,7 @@ def _lipsync_volume(s, a, b, g, rc=True):
         try:
             bpy.ops.fskr.lipsync_apply(refresh=False)
         except Exception:
-            pass
+            _quiet()
     _lipsync_hist_push(s, "rec" if (rc and abs(g - 1.0) < 1e-9)
                        else "vol")
     try:
@@ -7193,7 +7194,7 @@ def _lipsync_volume(s, a, b, g, rc=True):
         with _LIPSRV["lock"]:
             _LIPSRV["init"] = json.dumps(init9)
     except Exception:
-        pass
+        _quiet()
 
 
 def _lipsync_restore(s, snap):
@@ -7209,7 +7210,7 @@ def _lipsync_restore(s, snap):
         try:
             it.vowel = str(vw9)
         except TypeError:
-            pass
+            _quiet()
         it.px = float(px9t)
         it.py = float(py9t)
     ap = str(snap.get("audio", ""))
@@ -7240,11 +7241,11 @@ def _lipsync_restore(s, snap):
                 coll9.new_sound("FSKR_lipsync", apf, ch9,
                                 int(s.lipsync_start))
         except Exception:
-            pass
+            _quiet()
     try:
         bpy.ops.fskr.lipsync_apply(refresh=False)
     except Exception:
-        pass
+        _quiet()
     try:
         opens9 = json.loads(s.lipsync_open or "[]")
     except Exception:
@@ -7261,7 +7262,7 @@ def _lipsync_restore(s, snap):
         with _LIPSRV["lock"]:
             _LIPSRV["init"] = json.dumps(init9)
     except Exception:
-        pass
+        _quiet()
 
 
 def _lipsync_pad_sig(s):
@@ -7385,7 +7386,7 @@ def _lipsync_segs_from_curves(s):
         try:
             it.vowel = bv9
         except TypeError:
-            pass
+            _quiet()
         prev_end = b9
     return True
 
@@ -7451,7 +7452,7 @@ def _lipsync_audio_info(s):
             fps9 = sc9.render.fps / sc9.render.fps_base
             dur9 = len(opens9) / fps9
         except Exception:
-            pass
+            _quiet()
     inf9["dur"] = ("%.1fs" % dur9) if dur9 else "?"
     inf9["wave"] = ""
     _AUD_INFO["key"] = key9
@@ -7526,12 +7527,12 @@ def _lipsync_build_segs(s, frames, start):
             sc9f = bpy.context.scene
             s.lipsync_fps = sc9f.render.fps / sc9f.render.fps_base
         except Exception:
-            pass
+            _quiet()
         return
     try:
         s.lipsync_sprite = False
     except Exception:
-        pass
+        _quiet()
     opens = []
     _pb9, vmap9 = _lipsync_padinfo(s, s.rig)
     use_pad = bool(vmap9)
@@ -7627,7 +7628,7 @@ def _lipsync_build_segs(s, frames, start):
         sc9f = bpy.context.scene
         s.lipsync_fps = sc9f.render.fps / sc9f.render.fps_base
     except Exception:
-        pass
+        _quiet()
 
 
 class FSKR_UL_lipsegs(bpy.types.UIList):
@@ -7661,18 +7662,18 @@ def _lipsync_sync_off():
     try:
         _stop_playback()
     except Exception:
-        pass
+        _quiet()
     try:
         bpy.context.scene.use_audio = bool(_LIPSRV.get("aud_prev", True))
     except Exception:
-        pass
+        _quiet()
     try:
         pm9 = _LIPSRV.get("sync_prev_mode")
         if pm9:
             bpy.context.scene.sync_mode = pm9
         _LIPSRV["sync_prev_mode"] = None
     except Exception:
-        pass
+        _quiet()
 
 
 def _lipsrv_stop():
@@ -7688,7 +7689,7 @@ def _lipsrv_stop():
                     if fc9.data_path == dp9:
                         fc9.mute = False
         except Exception:
-            pass
+            _quiet()
         _LIPSRV["pad_mute"] = False
     srv = _LIPSRV.get("srv")
     if srv is not None:
@@ -7699,7 +7700,7 @@ def _lipsrv_stop():
         try:
             srv.server_close()
         except Exception:
-            pass
+            _quiet()
     _LIPSRV["srv"] = None
     _LIPSRV["thread"] = None
 
@@ -7757,7 +7758,7 @@ def _lipsync_align_clusters(s, items):
         if _at9.atlas_sprite_lip(s):
             return 0, [_tr("입 벌림 단계 방식에서는 대사 맞추기를 쓸 수 없습니다")]
     except Exception:
-        pass
+        _quiet()
     path = bpy.path.abspath(str(getattr(s, "lipsync_audio", "")) or "")
     if not path or not os.path.exists(path):
         return 0, [_tr("오디오 파일을 찾을 수 없습니다")]
@@ -7813,7 +7814,7 @@ def _lipsync_align_clusters(s, items):
             try:
                 s.lipsync_fps = keep["fps"]
             except Exception:
-                pass
+                _quiet()
         out = []
         for fs9, fe9, v9, px9, py9 in segs:     # 이 범위 밖의 것만 남김
             if fe9 < a or fs9 > b:
@@ -7837,7 +7838,7 @@ def _lipsync_align_clusters(s, items):
         try:
             it.vowel = v9
         except TypeError:
-            pass
+            _quiet()
         it.px, it.py = px9, py9
     return done, bad
 
@@ -7910,7 +7911,7 @@ def _lipsync_markers_build(s, scene):
             scene.timeline_markers.new(nb9, frame=b9)
             n9 += 2
         except Exception:
-            pass
+            _quiet()
     return n9
 
 
@@ -7935,7 +7936,7 @@ def _lipsync_audio_dur(s):
             if sr9:
                 return float(nf9) / float(sr9)
         except Exception:
-            pass
+            _quiet()
     # 시퀀서 사운드 스트립에서 회수
     try:
         for snd9 in bpy.data.sounds:
@@ -7943,7 +7944,7 @@ def _lipsync_audio_dur(s):
                 import aud as _aud
                 return float(_aud.Sound(apf).length)
     except Exception:
-        pass
+        _quiet()
     return None
 
 
@@ -8025,7 +8026,7 @@ def _lipsync_resample(s, scene):
         if cl9:
             _lipsync_markers_build(s, scene)
     except Exception:
-        pass
+        _quiet()
     return True
 
 
@@ -8102,7 +8103,7 @@ def _lipsrv_tick():
                                 pl9f = True
                                 break
                     except Exception:
-                        pass
+                        _quiet()
                     if not pl9f:
                         _lipsync_sync_off()
                         sync9f = False
@@ -8118,7 +8119,7 @@ def _lipsrv_tick():
                         try:
                             bpy.context.scene.frame_set(f9w)
                         except Exception:
-                            pass
+                            _quiet()
                 else:
                     try:
                         bpy.context.scene.frame_set(f9w)
@@ -8140,7 +8141,7 @@ def _lipsrv_tick():
                 try:
                     sc9w.frame_set(int(pl.get("f", sc9w.frame_current)))
                 except Exception:
-                    pass
+                    _quiet()
                 if not _LIPSRV.get("sync"):
                     _LIPSRV["sync"] = True
                     _LIPSRV["aud_prev"] = bool(sc9w.use_audio)
@@ -8149,7 +8150,7 @@ def _lipsrv_tick():
                         _LIPSRV["sync_prev_mode"] = str(sc9w.sync_mode)
                         sc9w.sync_mode = 'FRAME_DROP'
                     except Exception:
-                        pass
+                        _quiet()
                 pl9w = False
                 try:
                     for w9w in bpy.context.window_manager.windows:
@@ -8158,7 +8159,7 @@ def _lipsrv_tick():
                             pl9w = True
                             break
                 except Exception:
-                    pass
+                    _quiet()
                 if not pl9w:
                     _start_playback()
             elif path == "/pad":
@@ -8192,7 +8193,7 @@ def _lipsrv_tick():
                         pad9.location[0] = float(pl.get("x", 0.0)) * PAD
                         pad9.location[1] = float(pl.get("y", 0.0)) * PAD
                     except Exception:
-                        pass
+                        _quiet()
             elif path == "/padend":
                 pad9, _v9 = _lipsync_padinfo(s, s.rig)
                 if pad9 is None:
@@ -8202,7 +8203,7 @@ def _lipsrv_tick():
                         if it9p is not None:
                             _MO9.live_off(it9p)
                     except Exception:
-                        pass
+                        _quiet()
                 if pad9 is not None:
                     try:
                         pad9.location[0] = 0.0
@@ -8212,7 +8213,7 @@ def _lipsrv_tick():
                             if fc9.data_path == dp9:
                                 fc9.mute = False
                     except Exception:
-                        pass
+                        _quiet()
                 _LIPSRV["pad_mute"] = False
                 need_ref = True
             elif path == "/bend":
@@ -8240,7 +8241,7 @@ def _lipsrv_tick():
                 try:
                     s.lipsync_lips = bool(pl.get("on"))
                 except Exception:
-                    pass
+                    _quiet()
             elif path == "/bendkeys":
                 try:
                     from . import mouth as _MO9
@@ -8263,7 +8264,7 @@ def _lipsrv_tick():
                     _LIPSRV["rev"] += 1
                     need_ref = True
                 except Exception:
-                    pass
+                    _quiet()
             elif path == "/silence":
                 try:
                     _lipsync_silence(s, int(pl.get("a", 0)),
@@ -8271,7 +8272,7 @@ def _lipsrv_tick():
                     _LIPSRV["rev"] += 1
                     need_ref = True
                 except Exception:
-                    pass
+                    _quiet()
             elif path == "/volume":
                 try:
                     _lipsync_volume(s, int(pl.get("a", 0)),
@@ -8281,7 +8282,7 @@ def _lipsrv_tick():
                     _LIPSRV["rev"] += 1
                     need_ref = True
                 except Exception:
-                    pass
+                    _quiet()
             elif path == "/aundo":
                 try:
                     ah9 = _LIPSRV.get("ahist") or []
@@ -8292,7 +8293,7 @@ def _lipsrv_tick():
                         _LIPSRV["rev"] += 1
                         need_ref = True
                 except Exception:
-                    pass
+                    _quiet()
             elif path == "/goto":
                 try:
                     i9g = int(pl.get("i", -1))
@@ -8303,7 +8304,7 @@ def _lipsrv_tick():
                         _LIPSRV["rev"] += 1
                         need_ref = True
                 except Exception:
-                    pass
+                    _quiet()
             elif path == "/hdel":
                 try:
                     i9d = int(pl.get("i", -1))
@@ -8322,7 +8323,7 @@ def _lipsrv_tick():
                                 import os as _os9
                                 _os9.remove(bpy.path.abspath(apd9))
                         except Exception:
-                            pass
+                            _quiet()
                         ah9.pop(i9d)
                         if i9d < idx9:
                             _LIPSRV["ahidx"] = idx9 - 1
@@ -8334,10 +8335,10 @@ def _lipsrv_tick():
                             with _LIPSRV["lock"]:
                                 _LIPSRV["init"] = json.dumps(init9d)
                         except Exception:
-                            pass
+                            _quiet()
                         _LIPSRV["rev"] += 1
                 except Exception:
-                    pass
+                    _quiet()
             elif path == "/movea":
                 try:
                     _lipsync_move(s, int(pl.get("a", 0)),
@@ -8346,7 +8347,7 @@ def _lipsrv_tick():
                     _LIPSRV["rev"] += 1
                     need_ref = True
                 except Exception:
-                    pass
+                    _quiet()
             elif path == "/ontop":
                 _LIPSRV["ontop"] = bool(pl.get("on", 1))
                 _LIPSRV["top_wait"] = 0.0  # 백오프 무시
@@ -8355,7 +8356,7 @@ def _lipsrv_tick():
                 try:
                     _lipsync_topmost_try(_LIPSRV["ontop"])
                 except Exception:
-                    pass
+                    _quiet()
             elif path == "/clus":
                 try:
                     cl9 = _clus_list(pl.get("clus"))
@@ -8365,7 +8366,7 @@ def _lipsrv_tick():
                     if pl.get("mark"):
                         _lipsync_markers_build(s, bpy.context.scene)
                 except Exception:
-                    pass
+                    _quiet()
             elif path == "/align":
                 # 클러스터에 적은 대사로 그 범위의 모음 구간을 다시 만듦
                 try:
@@ -8396,12 +8397,12 @@ def _lipsrv_tick():
                     s.lipsync_blend = max(0, min(12,
                                                  int(pl.get("b", 2))))
                 except Exception:
-                    pass
+                    _quiet()
             elif path == "/favs":
                 try:
                     s.lipsync_favs = json.dumps(pl.get("favs") or [])
                 except Exception:
-                    pass
+                    _quiet()
             elif path == "/wpause":
                 _lipsync_sync_off()
                 try:
@@ -8409,7 +8410,7 @@ def _lipsrv_tick():
                         int(pl.get("f",
                                    bpy.context.scene.frame_current)))
                 except Exception:
-                    pass
+                    _quiet()
             elif path in ("/segs", "/apply"):
                 if pl.get("clus") is not None:
                     try:
@@ -8420,7 +8421,7 @@ def _lipsrv_tick():
                         if path == "/apply":
                             _lipsync_markers_build(s, bpy.context.scene)
                     except Exception:
-                        pass
+                        _quiet()
                 segs = pl.get("segs") or []
                 s.lipsync_segs.clear()
                 for e in segs:
@@ -8431,16 +8432,16 @@ def _lipsrv_tick():
                         it.px = float(e.get("px", 999.0))
                         it.py = float(e.get("py", 999.0))
                     except (TypeError, ValueError):
-                        pass
+                        _quiet()
                     try:
                         it.vowel = str(e.get("v", "_A"))
                     except TypeError:
-                        pass
+                        _quiet()
                 if path == "/apply":
                     try:
                         bpy.ops.fskr.lipsync_apply(refresh=False)
                     except Exception:
-                        pass
+                        _quiet()
                     _LIPSRV["rev"] += 1
                     need_ref = True
             elif path == "/seqr":
@@ -8453,12 +8454,12 @@ def _lipsrv_tick():
                     with _LIPSRV["lock"]:
                         _LIPSRV["init"] = json.dumps(init9q)
                 except Exception:
-                    pass
+                    _quiet()
                 if not pl.get("noapply"):
                     try:
                         bpy.ops.fskr.lipsync_apply(refresh=False)
                     except Exception:
-                        pass
+                        _quiet()
                     _LIPSRV["rev"] += 1
                     need_ref = True
             elif path == "/start":
@@ -8496,11 +8497,11 @@ def _lipsrv_tick():
                             if st9.name.startswith("FSKR_lipsync"):
                                 st9.frame_start = nf
                     except Exception:
-                        pass
+                        _quiet()
                     try:
                         bpy.ops.fskr.lipsync_apply(refresh=False)
                     except Exception:
-                        pass
+                        _quiet()
                     _LIPSRV["rev"] += 1
                     need_ref = True
                     try:
@@ -8515,7 +8516,7 @@ def _lipsrv_tick():
                         with _LIPSRV["lock"]:
                             _LIPSRV["init"] = json.dumps(init9t)
                     except Exception:
-                        pass
+                        _quiet()
             elif path == "/close":
                 _lipsync_sync_off()
                 stop = True
@@ -8539,7 +8540,7 @@ def _lipsrv_tick():
                 try:
                     bpy.ops.fskr.lipsync_apply(refresh=False)
                 except Exception:
-                    pass
+                    _quiet()
                 new9r = sc9r.render.fps / sc9r.render.fps_base
                 init9r = json.loads(_LIPSRV.get("init") or "{}")
                 init9r["fps"] = new9r
@@ -8560,15 +8561,15 @@ def _lipsrv_tick():
                     print("[FSKR] fps %.4g -> %.4g: lipsync re-timed"
                           % (old9r, new9r))
                 except Exception:
-                    pass
+                    _quiet()
         except Exception:
-            pass
+            _quiet()
     if now9t - _LIPSRV.get("top_t", 0.0) > 0.25:
         _LIPSRV["top_t"] = _t9t.time()
         try:
             _lipsync_topmost_try(_LIPSRV.get("ontop", True))
         except Exception:
-            pass
+            _quiet()
     if need_draw and not need_ref:
         try:    # 끄는 중인 미리 보기: 뷰포트만 다시 그림
             for win9 in bpy.context.window_manager.windows:
@@ -8583,7 +8584,7 @@ def _lipsrv_tick():
             bpy.context.scene.frame_set(
                 bpy.context.scene.frame_current)
         except Exception:
-            pass
+            _quiet()
         try:
             for win9 in bpy.context.window_manager.windows:
                 for ar9 in win9.screen.areas:
@@ -8617,7 +8618,7 @@ def _lipsrv_tick():
                     _LIPSRV["rev"] += 1
             _LIPSRV["padsig"] = sig9
         except Exception:
-            pass
+            _quiet()
     vals9 = {}
     try:
         pad9v, vmap9v = _lipsync_padinfo(s, s.rig)
@@ -8633,7 +8634,7 @@ def _lipsrv_tick():
                     if kb9v is not None:
                         vals9[vw9v] = round(float(kb9v.value), 4)
     except Exception:
-        pass
+        _quiet()
     if not vals9:
         try:    # 모음 슬라이더 방식: 지금 프레임의 모음 값
             from . import mouth as _MO9
@@ -8644,7 +8645,7 @@ def _lipsrv_tick():
                     vals9["_" + k9v] = round(max(0.0, min(1.0, float(
                         pv9v.get(_MO9.prop(it9v, k9v), 0.0)))), 4)
         except Exception:
-            pass
+            _quiet()
     bend9, bkeys9 = None, []
     try:
         from . import mouth as _MO9
@@ -8652,7 +8653,7 @@ def _lipsrv_tick():
         if bend9 is not None:
             bkeys9 = _MO9.lip_bend_keys(s)
     except Exception:
-        pass
+        _quiet()
     hj9, hx9 = _lipsync_hist_json()
     st_d = {"frame": bpy.context.scene.frame_current,
             "playing": playing, "rev": _LIPSRV["rev"],
@@ -8717,7 +8718,7 @@ class _LipsyncHTTPHandler(BaseHTTPRequestHandler):
                         self.wfile.write(chunk)
                         return
                     except Exception:
-                        pass
+                        _quiet()
                 self.send_response(200)
                 self.send_header("Content-Type", mime)
                 self.send_header("Accept-Ranges", "bytes")
@@ -10564,14 +10565,14 @@ def _lipsync_topmost_try(on=True):
             if bool(ex9 & 0x8) == bool(on):
                 return  # 이미 원하는 상태 (반복 적용 방지)
         except Exception:
-            pass
+            _quiet()
         try:
             # TOPMOST(-1)/NOTOPMOST(-2), NOMOVE|NOSIZE|NOACTIVATE
             u32.SetWindowPos(ctypes.c_void_p(h9),
                              ctypes.c_void_p(-1 if on else -2),
                              0, 0, 0, 0, 0x2 | 0x1 | 0x10)
         except Exception:
-            pass
+            _quiet()
 
     # 캐시된 창 핸들이 살아있으면 열거 없이 즉시 처리
     hc9 = _LIPSRV.get("hwnd")
@@ -10581,7 +10582,7 @@ def _lipsync_topmost_try(on=True):
                 _apply(hc9)
                 return True
         except Exception:
-            pass
+            _quiet()
         _LIPSRV["hwnd"] = None
     # 열거 백오프: 못 찾으면 2초간 재열거 안 함
     if _t9.time() < _LIPSRV.get("top_wait", 0.0):
@@ -10600,7 +10601,7 @@ def _lipsync_topmost_try(on=True):
                 if any(t9 in buf.value for t9 in titles):
                     found.append(hwnd)
         except Exception:
-            pass
+            _quiet()
         return True
 
     try:
@@ -10663,7 +10664,7 @@ def _open_editor_window(url):
                               "--no-first-run"])
             return True
         except Exception:
-            pass
+            _quiet()
     import webbrowser
     webbrowser.open(url)
     return False
@@ -10775,7 +10776,7 @@ def other_copies():
             if "face_shapekey_rig" in k and k != me:
                 out.append(k)
     except Exception:
-        pass
+        _quiet()
     return out
 
 
@@ -10796,7 +10797,7 @@ def _fskr_ns_install():
         bpy.app.driver_namespace["fskr_ssnap"] = _sld_snap
         bpy.app.driver_namespace["fskr_z"] = _zero_snap
     except Exception:
-        pass
+        _quiet()
 
 
 def _fskr_refresh_drivers():
@@ -10808,7 +10809,7 @@ def _fskr_refresh_drivers():
             if s9 is not None and s9.rig is not None:
                 _fskr_apply_locks(s9.rig, bool(s9.arrange))
     except Exception:
-        pass
+        _quiet()
     try:        # 값이 바뀔 때마다 셰이더가 다시 컴파일되던 것 (Blender 5 상수 접기)
         from . import eye as _EY8
         _EY8.defold_all()
@@ -10837,7 +10838,7 @@ def _fskr_refresh_drivers():
         sc9 = bpy.context.scene
         sc9.frame_set(sc9.frame_current)
     except Exception:
-        pass
+        _quiet()
     return None
 
 

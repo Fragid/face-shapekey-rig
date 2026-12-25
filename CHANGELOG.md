@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.418
+
+- Internal (no behaviour, UI or file-format change): once-per-place error
+  logging applied to core (178 places; 17 clean-up-only places
+  left as is).
+
 ## v1.0.417
 
 - Internal (no behaviour, UI or file-format change): once-per-place error
