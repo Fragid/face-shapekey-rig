@@ -43,6 +43,7 @@ from .atlas import (
     _prop_talk,
     _row_source,
 )
+from .quiet import note as _quiet
 
 
 _EN.update({
@@ -272,12 +273,12 @@ def _geom(it):
         if img is not None and img.size[0] == 0:
             img.pixels[0]  # 아직 안 읽힌 이미지는 한 번 읽어서 크기 확보
     except Exception:
-        pass
+        _quiet()
     try:
         if img is not None and img.size[0] > 0 and img.size[1] > 0:
             aspect = (img.size[0] / cols) / (img.size[1] / rows)
     except Exception:
-        pass
+        _quiet()
     # cw / ch = aspect, max(cols*cw, rows*ch) = _PAD_MAX
     ch = _PAD_MAX / max(cols * aspect, rows)
     cw = ch * aspect
@@ -424,7 +425,7 @@ def _cover_mat():
             out = nt.nodes.new("ShaderNodeOutputMaterial")
             nt.links.new(em.outputs[0], out.inputs["Surface"])
         except Exception:
-            pass
+            _quiet()
     return m
 
 
@@ -489,7 +490,7 @@ def _hide_bone(rig, name):
         try:
             pb.hide = True
         except Exception:
-            pass
+            _quiet()
 
 
 def _talk_widget(coll, name, step, n=_TALK_N):
@@ -536,7 +537,7 @@ def _drv(owner, path, exprs, vars_, n=None):
     try:
         owner.driver_remove(path)
     except Exception:
-        pass
+        _quiet()
     res = owner.driver_add(path)
     fcs = res if isinstance(res, list) else [res]
     for fc in fcs:
@@ -747,7 +748,7 @@ def _lbl_upgrade(ob):
             parts = [[parts[0][0][:-3], 2], [" · ", False]] + parts[1:]
             ob["fskr_lbl"] = json.dumps(parts, ensure_ascii=False)
     except Exception:
-        pass
+        _quiet()
 
 
 def _lbl_font(cu):
@@ -772,7 +773,7 @@ def fonts_refresh():
             if ob.data.font != f0:
                 n += 1
         except Exception:
-            pass
+            _quiet()
     return n
 
 
@@ -801,7 +802,7 @@ def relabel_all():
                 ob.data.body = body
             _lbl_font(ob.data)
         except Exception:
-            pass
+            _quiet()
     fonts_refresh()
     try:        # 입 패널의 글은 만들 때의 언어로 적혀 있다: 낡았으면 다시 만듦
         for sc in bpy.data.scenes:
@@ -817,7 +818,7 @@ def relabel_all():
         from . import mouth_gz as GZ
         GZ._NOTE_FONT["id"] = None
     except Exception:
-        pass
+        _quiet()
 
 
 def _label(context, rig, name, body, size, bone, pos_w, src=None):
@@ -1111,7 +1112,7 @@ def vp_build(context, s, it):
             from .mouth import group_fresh
             group_fresh(s, it)
         except Exception:
-            pass
+            _quiet()
     cols_keep = (_GRID_COLOR, _SEL_COLOR)
     if _morph(it):
         cols_keep = (_PAD_COLOR, _SEL_COLOR)   # 어두운 배경에서도 보이는 밝은 색
@@ -1367,7 +1368,7 @@ def vp_build(context, s, it):
         from .core import _fskr_apply_locks
         _fskr_apply_locks(rig, arr)
     except Exception:
-        pass
+        _quiet()
     context.view_layer.update()
 
     # 월드 좌표 계산 (틀 본 포즈 기준)
@@ -1447,7 +1448,7 @@ def vp_build(context, s, it):
                             setattr(cob, a9, False if a9 == "visible_shadow"
                                     else True)
                         except Exception:
-                            pass
+                            _quiet()
                     context.scene.collection.objects.link(cob)
                     cob.parent = rig
                     cob.parent_type = 'BONE'
@@ -1544,7 +1545,7 @@ def vp_build(context, s, it):
     try:
         bpy.ops.object.mode_set(mode='POSE')
     except Exception:
-        pass
+        _quiet()
     _redraw_ui(context)
     return ""
 
@@ -1603,7 +1604,7 @@ def _remove_fcurves(ad, fcs):
             act.fcurves.remove(fc)
             done = True
         except Exception:
-            pass
+            _quiet()
         if done:
             continue
         try:
@@ -1732,7 +1733,7 @@ def _tag(rig, it):
         if ob is not None:
             ob.update_tag()
     except Exception:
-        pass
+        _quiet()
 
 
 def _sync_one(scene, s, rig, it, from_frame=False):
@@ -2111,7 +2112,7 @@ def _sync_grid(rig, it, m, d, b, last, from_frame):
                 from .mouth import group_fresh
                 group_fresh(bpy.context.scene.fskr, it)
             except Exception:
-                pass
+                _quiet()
             PV(rig)[prop] = int(idx)
             if _autokey_on(it):
                 _key(rig, prop)
@@ -2280,13 +2281,13 @@ def _auto_tick():
                 try:
                     bpy.ops.object.mode_set(mode='OBJECT')
                 except Exception:
-                    pass
+                    _quiet()
                 c2.view_layer.objects.active = prev
             elif prev is rig and prev_mode == 'OBJECT':
                 try:
                     bpy.ops.object.mode_set(mode='OBJECT')
                 except Exception:
-                    pass
+                    _quiet()
     except Exception as e:
         print("FSKR vp auto rebuild:", e)
     return None
@@ -2299,7 +2300,7 @@ def vp_schedule(uid):
         if not bpy.app.timers.is_registered(_auto_tick):
             bpy.app.timers.register(_auto_tick, first_interval=0.05)
     except Exception:
-        pass
+        _quiet()
 
 
 def _sync_all(scene, from_frame):
@@ -2309,7 +2310,7 @@ def _sync_all(scene, from_frame):
         if bpy.app.is_job_running('RENDER'):
             return
     except Exception:
-        pass
+        _quiet()
     try:
         s = scene.fskr
         rig = s.rig
@@ -2329,7 +2330,7 @@ def _sync_all(scene, from_frame):
                             _AUTO["tried"][it.uid] = sg
                             vp_schedule(it.uid)
                 except Exception:
-                    pass
+                    _quiet()
                 try:
                     _sync_one(scene, s, rig, it, from_frame)
                 except Exception as e:
@@ -2361,7 +2362,7 @@ def _playing():
             if w.screen is not None and w.screen.is_animation_playing:
                 return True
     except Exception:
-        pass
+        _quiet()
     return False
 
 
@@ -2373,7 +2374,7 @@ def _scrub_sync(scene):
         CO.mirror_fix(scene.fskr.rig)
         CO.mirror_sync(scene.fskr.rig)
     except Exception:
-        pass
+        _quiet()
     _sync_all(scene, True)
     for mod in ("preset_vp", "eye_vp", "layer_vp"):
         try:
@@ -2415,7 +2416,7 @@ def scrub_mark(scene):
         if bpy.app.is_job_running('RENDER'):
             return False
     except Exception:
-        pass
+        _quiet()
     import time
     _SCRUB["t"] = time.time()
     _SCRUB["pending"] = True
@@ -2446,12 +2447,12 @@ def _on_depsgraph(scene, depsgraph=None):
                     from . import eye as _EY9
                     _EY9.gaze_sync(scene.fskr, rig9, True)
                 except Exception:
-                    pass
+                    _quiet()
             CO.rig_action_tidy(rig9)
             CO.mirror_fix(rig9)
             CO.mirror_sync(rig9)
     except Exception:
-        pass
+        _quiet()
 
 
 def live_guard(scene=None):
@@ -2506,7 +2507,7 @@ def navy_fix(rig=None):
                     _set_color(pb, True, _GRID_COLOR)
                 n += 1
             except Exception:
-                pass
+                _quiet()
     return n
 
 
@@ -2529,14 +2530,14 @@ def _on_load(*_args):
     try:
         bpy.app.timers.register(_navy_tick, first_interval=0.5)
     except Exception:
-        pass
+        _quiet()
     _LIVE.clear()
     try:      # 끄는 도중에 저장된 파일: 임시 값이 켜진 채 남지 않게
         from .mouth import live_off
         for it in bpy.context.scene.fskr.atlases:
             live_off(it)
     except Exception:
-        pass
+        _quiet()
 
 
 # ------------------------------------------------------------------
@@ -2569,7 +2570,7 @@ class FSKR_OT_atlas_vp_build(bpy.types.Operator):
             from .layer_vp import auto_layout
             auto_layout(context)      # 자동 정렬이 켜져 있으면 다른 컨트롤러와 맞춤
         except Exception:
-            pass
+            _quiet()
         _redraw_ui(context)
         self.report({'INFO'}, _tr("뷰포트 컨트롤러: ") + it.name)
         return {'FINISHED'}
@@ -2615,7 +2616,7 @@ def vp_draw(layout, rig, it):
                 from .operators import arrange_button
                 arrange_button(layout, s, "FP_spr_")
         except Exception:
-            pass
+            _quiet()
         if stale:
             layout.label(text=_tr("칸 수/이미지가 바뀌었습니다. "
                                   "컨트롤러를 갱신하세요"), icon='INFO')
@@ -2638,7 +2639,7 @@ def vp_register():
     try:      # 애드온을 갈아 끼운 직후에도 열려 있는 파일의 남색을 걷어 냄
         bpy.app.timers.register(_navy_tick, first_interval=1.0)
     except Exception:
-        pass
+        _quiet()
 
 
 def vp_unregister():
@@ -2665,7 +2666,7 @@ def _nov_update(self, context):
     try:
         _labels_apply()
     except Exception:
-        pass
+        _quiet()
     try:
         for win in context.window_manager.windows:
             for area in win.screen.areas:
@@ -2732,7 +2733,7 @@ def _bone_color(pb, selected):
                 int(c.palette[5:]) - 1]
             return tuple(cs.select if selected else cs.normal)
     except Exception:
-        pass
+        _quiet()
     return (0.95, 0.6, 0.2) if selected else (0.08, 0.08, 0.08)
 
 
@@ -2825,7 +2826,7 @@ def _labels_apply():
         try:
             bpy.context.view_layer.update()
         except Exception:
-            pass
+            _quiet()
         scene.fskr.labels_ovl_hide = not want
         scene.update_tag()
         for win in bpy.context.window_manager.windows:
@@ -2849,7 +2850,7 @@ def _nov_draw():
     try:
         _labels_check()
     except Exception:
-        pass
+        _quiet()
     ctx = bpy.context
     try:
         sd = ctx.space_data
@@ -2954,7 +2955,7 @@ def _nov_draw():
         try:
             gpu.state.blend_set('NONE')
         except Exception:
-            pass
+            _quiet()
 
 
 def nov_register():

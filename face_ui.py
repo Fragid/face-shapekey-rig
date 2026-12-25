@@ -24,6 +24,7 @@ from .core import (
 )
 from . import atlas as AT
 from . import eye as EY
+from .quiet import note as _quiet
 
 
 _EN.update({"보간": "Interpolation",
@@ -278,7 +279,7 @@ def _sheet_tick():
                     print("FSKR emote auto:", e)
         _redraw_ui(bpy.context)
     except Exception:
-        pass
+        _quiet()
     _SH_PENDING.clear()
     return None
 
@@ -289,7 +290,7 @@ def _sheet_request(st, sh):
         if not bpy.app.timers.is_registered(_sheet_tick):
             bpy.app.timers.register(_sheet_tick, first_interval=0.05)
     except Exception:
-        pass
+        _quiet()
 
 
 def sheet_parts(st, sh):
@@ -343,7 +344,7 @@ def ray_canvas_uv(context, ob, org, vec):
         try:
             me.calc_loop_triangles()
         except Exception:
-            pass
+            _quiet()
         best = None
         for tri in me.loop_triangles:
             a, b, c = (me.vertices[i].co for i in tri.vertices)
@@ -408,7 +409,7 @@ class FSKR_OT_marker_place(bpy.types.Operator):
             context.workspace.status_text_set(None)
             context.window.cursor_modal_restore()
         except Exception:
-            pass
+            _quiet()
 
     def modal(self, context, event):
         if event.type in {'RIGHTMOUSE', 'ESC'} and event.value == 'PRESS':
@@ -518,7 +519,7 @@ class FSKR_OT_marker_add(bpy.types.Operator):
         try:
             self.choice = nxt
         except TypeError:
-            pass
+            _quiet()
         self._ui = True
         return context.window_manager.invoke_props_dialog(self, width=420)
 
@@ -862,7 +863,7 @@ def fix_edge_bleed(img):
     try:
         img.pack()
     except Exception:
-        pass
+        _quiet()
     img["fskr_bleed_fixed"] = 1
     return int(hole.sum())
 
@@ -952,11 +953,11 @@ class FSKR_OT_sheet_add(bpy.types.Operator):
             try:
                 img.filepath = bpy.path.relpath(path)
             except Exception:
-                pass
+                _quiet()
         try:
             img.alpha_mode = 'STRAIGHT'
         except Exception:
-            pass
+            _quiet()
         used = {x.uid for x in st.sheets}
         i = 1
         while "S%d" % i in used:
@@ -1031,7 +1032,7 @@ def _sheet_refresh(context, s, st, sh, lays, ats):
         try:
             AT._build(s, a)
         except Exception:
-            pass
+            _quiet()
     _redraw_ui(context)
 
 
@@ -1132,7 +1133,7 @@ class FSKR_OT_sheet_replace(bpy.types.Operator):
                     img.unpack(method='REMOVE')
                 img.reload()
             except Exception:
-                pass
+                _quiet()
         try:
             fix_edge_bleed(img)
         except Exception as e:
@@ -1141,11 +1142,11 @@ class FSKR_OT_sheet_replace(bpy.types.Operator):
             try:
                 img.filepath = bpy.path.relpath(path)
             except Exception:
-                pass
+                _quiet()
         try:
             img.alpha_mode = 'STRAIGHT'
         except Exception:
-            pass
+            _quiet()
         sh.image = img.name
         sh.cols, sh.rows = self.cols, self.rows
         for L in lays:
@@ -1278,14 +1279,14 @@ class FSKR_OT_part_add(bpy.types.Operator):
             try:
                 self.sheet = st.sheets[st.sheet_index].uid
             except TypeError:
-                pass
+                _quiet()
         # 지금 고른 파츠의 태그를 기본으로
         if 0 <= st.layer_index < len(st.layers) and \
                 EY.find_tag(st, st.layers[st.layer_index].tag) is not None:
             try:
                 self.tag = st.layers[st.layer_index].tag
             except TypeError:
-                pass
+                _quiet()
         self.new_name = ""
         self.part_name = ""
         context.window_manager.fskr_dlg_part = ""
@@ -1541,7 +1542,7 @@ def layer_states_apply(s, st, states, key=False):
         if ob is not None:
             ob.update_tag()
     except Exception:
-        pass
+        _quiet()
 
 
 def _key_const(rig, prop, frame=None):
@@ -1553,7 +1554,7 @@ def _key_const(rig, prop, frame=None):
                 group="Expression")
         AT._make_constant(rig, '["%s"]' % prop)
     except Exception:
-        pass
+        _quiet()
 
 
 def preset_apply(s, st, pr, groups, key, frame=None):
@@ -1618,7 +1619,7 @@ def preset_apply(s, st, pr, groups, key, frame=None):
         if ob is not None:
             ob.update_tag()
     except Exception:
-        pass
+        _quiet()
 
 
 def _fskr_paths(s):
@@ -1674,7 +1675,7 @@ def preset_edit_begin(context, s, st):
             from .preset_vp import note
             note(s, st, st.preset_index, False)   # 표정 번호·손잡이도 맞춤
         except Exception:
-            pass
+            _quiet()
 
 
 def preset_edit_end(context, s, st):
@@ -1698,12 +1699,12 @@ def preset_edit_end(context, s, st):
         context.scene.tool_settings.use_keyframe_insert_auto = bool(
             st.get("pe_ak", 0))
     except Exception:
-        pass
+        _quiet()
     st.preset_edit = False
     try:
         context.scene.frame_set(context.scene.frame_current)
     except Exception:
-        pass
+        _quiet()
 
 
 class FSKR_OT_preset_edit(bpy.types.Operator):
@@ -1772,7 +1773,7 @@ class FSKR_OT_preset_edit(bpy.types.Operator):
                     from .preset_vp import prop_name
                     cur = int(round(float(PV(s.rig).get(prop_name(st), -1))))
                 except Exception:
-                    pass
+                    _quiet()
                 if 0 <= cur < len(st.presets) and cur != idx:
                     self.report({'WARNING'}, (_tr(
                         "'%s' 저장됨. 이 프레임은 키프레임에 들어간 표정 "
@@ -2186,7 +2187,7 @@ def _draw_hair_shadow(lay, context, s):
             from . import puppet as PP9
             PP9.brow_link_request()
         except Exception:
-            pass
+            _quiet()
     c = EY.hsh_mat_value("Color")
     if c is not None:
         r = fb.row(align=True)
@@ -3860,7 +3861,7 @@ def _ak_tick():
     try:
         _ak_mouth(ctx, s, rig)
     except Exception:
-        pass
+        _quiet()
     if st is None or rig is None or not st.autokey or \
             EY.preset_editing(s) or \
             getattr(s, "ui_mode", 'DRIVER') != 'SPRITE' or \
@@ -3915,7 +3916,7 @@ def face_register():
             bpy.app.timers.register(_ak_tick, first_interval=1.0,
                                     persistent=True)
     except Exception:
-        pass
+        _quiet()
 
 
 def face_unregister():
@@ -3924,7 +3925,7 @@ def face_unregister():
         try:
             delattr(bpy.types.WindowManager, a)
         except Exception:
-            pass
+            _quiet()
     draw_remove("face_markers")
     _MK["h"] = None
     for lst in (bpy.app.handlers.undo_post, bpy.app.handlers.redo_post,
@@ -3979,7 +3980,7 @@ def _port_dump(pg, skip):
         try:
             d[k] = _port_plain(pg[k])
         except Exception:
-            pass
+            _quiet()
     return d
 
 
@@ -4032,7 +4033,7 @@ def _port_image_bytes(img, tmpdir):
         path = bpy.path.abspath(img.filepath_raw or img.filepath,
                                 library=img.library)
     except Exception:
-        pass
+        _quiet()
     ext = os.path.splitext(path)[1].lower() or ".png"
     if not img.is_dirty:
         if img.packed_file is not None:
@@ -4050,7 +4051,7 @@ def _port_image_bytes(img, tmpdir):
         try:
             img.file_format = old_fmt
         except Exception:
-            pass
+            _quiet()
     with open(tmp, "rb") as f:
         return f.read(), ".png"
 
@@ -4133,7 +4134,7 @@ def _port_clear_canvas(context, s, st):
         try:
             AT._thumbs_free(sh.uid)
         except Exception:
-            pass
+            _quiet()
 
 
 def canvas_import(context, s, st, filepath):
@@ -4160,7 +4161,7 @@ def canvas_import(context, s, st, filepath):
                                 same = im
                                 break
                         except Exception:
-                            pass
+                            _quiet()
                 if same is not None:
                     imap[nm] = same.name
                     continue
@@ -4173,11 +4174,11 @@ def canvas_import(context, s, st, filepath):
                     img.colorspace_settings.name = info.get(
                         "colorspace", img.colorspace_settings.name)
                 except Exception:
-                    pass
+                    _quiet()
                 try:
                     img.alpha_mode = info.get("alpha_mode", img.alpha_mode)
                 except Exception:
-                    pass
+                    _quiet()
                 img.pack()
                 img.filepath_raw = "//" + nm if os.path.splitext(nm)[1] \
                     else "//" + nm + os.path.splitext(fn)[1]
@@ -4283,7 +4284,7 @@ def canvas_import(context, s, st, filepath):
         try:
             AT._lut_refresh(it)
         except Exception:
-            pass
+            _quiet()
     try:
         EY._pad_build(context, s, st)
     except Exception as e:
@@ -4292,7 +4293,7 @@ def canvas_import(context, s, st, filepath):
         try:
             EY.fx_billboard_apply(st, context)
         except Exception:
-            pass
+            _quiet()
     return err, len(imap)
 
 
@@ -4370,7 +4371,7 @@ class FSKR_OT_canvas_import(bpy.types.Operator):
             try:
                 bpy.ops.object.mode_set(mode='OBJECT')
             except Exception:
-                pass
+                _quiet()
         try:
             err, n = canvas_import(context, s, st, self.filepath)
         except Exception as e:
@@ -4409,7 +4410,7 @@ class _UVMap:
         try:
             me.calc_loop_triangles()
         except Exception:
-            pass
+            _quiet()
         uvl = me.uv_layers.get(uv_name) if uv_name else None
         uvl = uvl or me.uv_layers.active
         mw = oe.matrix_world
@@ -4779,7 +4780,7 @@ class _PartTransformBase:
                         r.alignment == 'BOTTOM' and r.height > 1:
                     off = max(off, (r.y + r.height) - self.reg.y)
         except Exception:
-            pass
+            _quiet()
         return max(0, off)
 
     # ----- 맞추기 -----
@@ -5222,7 +5223,7 @@ class _PartTransformBase:
             self.area.header_text_set(None)
             self.area.tag_redraw()
         except Exception:
-            pass
+            _quiet()
 
 
 _XF_NAV = {'MIDDLEMOUSE', 'WHEELUPMOUSE', 'WHEELDOWNMOUSE', 'WHEELINMOUSE',
@@ -5464,7 +5465,7 @@ class FSKR_OT_pin_tool(_PartTransformBase, bpy.types.Operator):
         try:
             self.cur = self._get()   # 프레임을 옮기면 파츠 배치도 바뀜
         except Exception:
-            pass
+            _quiet()
         J = self._jac(context)
         if J is None:
             return
@@ -5946,7 +5947,7 @@ class FSKR_OT_face_fix_weights(bpy.types.Operator):
             try:
                 bpy.ops.object.mode_set(mode='OBJECT')
             except Exception:
-                pass
+                _quiet()
         n = fix_unweighted(tg, guess_head_bone(s))
         self.report({'INFO'}, _tr("웨이트 없는 점 %d개를 고쳤어요") % n)
         _redraw_ui(context)

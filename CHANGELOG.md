@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.414
+
+- Internal (no behaviour, UI or file-format change): once-per-place error
+  logging applied to atlas_vp, face_ui (77 places; 8 clean-up-only places
+  left as is).
+
 ## v1.0.413
 
 - Internal (no behaviour, UI or file-format change): once-per-place error
