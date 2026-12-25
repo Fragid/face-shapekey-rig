@@ -111,6 +111,7 @@ from .core import (
     _to_object_mode,
     _tr,
 )
+from .quiet import note as _quiet
 
 
 def _fit_scene_range(scene, a, b, op=None):
@@ -134,7 +135,7 @@ def _fit_scene_range(scene, a, b, op=None):
             op.report({'INFO'}, _tr("대사 길이에 맞춰 씬 끝 프레임을 %d로 "
                                     "늘렸습니다") % scene.frame_end)
     except Exception:
-        pass
+        _quiet()
 
 
 class FSKR_OT_add_slider(bpy.types.Operator):
@@ -448,7 +449,7 @@ class FSKR_OT_add_bonepad(bpy.types.Operator):
             try:
                 self.trig = s.rig.name
             except TypeError:
-                pass
+                _quiet()
         return context.window_manager.invoke_props_dialog(self, width=380)
 
     def draw(self, context):
@@ -637,7 +638,7 @@ class FSKR_OT_edit_ctl(bpy.types.Operator):
             try:
                 bpy.ops.fskr.batch_edit('INVOKE_DEFAULT')
             except RuntimeError:
-                pass
+                _quiet()
             return {'CANCELLED'}
         mo_p = _ctl_mesh_get(pb)
         mv = mo_p.name if mo_p is not None else str(pb.get("fskr_mesh", ""))
@@ -650,7 +651,7 @@ class FSKR_OT_edit_ctl(bpy.types.Operator):
             try:
                 self.trig = tn5
             except TypeError:
-                pass
+                _quiet()
         self.tb1 = str(pb.get("fskr_tb1", ""))
         self.tb2 = str(pb.get("fskr_tb2", ""))
         try:
@@ -703,7 +704,7 @@ class FSKR_OT_edit_ctl(bpy.types.Operator):
             try:
                 it.key = str(ent.get("key", NONE))
             except TypeError:
-                pass
+                _quiet()
             it.factor = float(ent.get("f", 1.0))
         return context.window_manager.invoke_props_dialog(self, width=560)
 
@@ -1411,21 +1412,21 @@ class FSKR_OT_import_layout(bpy.types.Operator, ImportHelper):
                     try:
                         setattr(it, attr, str(ent.get(attr, dv)))
                     except TypeError:
-                        pass
+                        _quiet()
                 cn9 = lbl_map.get(str(ent.get("ctl_label", "")))
                 if cn9:
                     try:
                         it.ctl = cn9
                     except TypeError:
-                        pass
+                        _quiet()
                 try:
                     it.mesh = str(ent.get("mesh", "__DEF__")) or "__DEF__"
                 except TypeError:
-                    pass
+                    _quiet()
                 try:
                     it.key = str(ent.get("key", NONE))
                 except TypeError:
-                    pass
+                    _quiet()
                 it.factor = float(ent.get("f", 1.0))
             s.mocap_head_bone = str(mc.get("head_bone",
                                            s.mocap_head_bone))
@@ -1442,7 +1443,7 @@ class FSKR_OT_import_layout(bpy.types.Operator, ImportHelper):
                     try:
                         setattr(s, attr9, str(v9))
                     except TypeError:
-                        pass
+                        _quiet()
             invs = mc.get("head_invs")
             if isinstance(invs, list) and len(invs) >= 3:
                 s.mocap_head_inv_p = bool(invs[0])
@@ -1530,7 +1531,7 @@ class FSKR_OT_preset_apply(bpy.types.Operator):
             atlas_apply(s, vals.get("__atlas__", {}),
                         key=context.scene.tool_settings.use_keyframe_insert_auto)
         except Exception:
-            pass
+            _quiet()
         context.view_layer.update()
         self.report({'INFO'}, _tr("'%s' 적용 (컨트롤러 %d개)") % (self.pname, n))
         return {'FINISHED'}
@@ -1665,12 +1666,12 @@ class FSKR_OT_bake_keys(bpy.types.Operator):
                 try:
                     kb.driver_remove("value")
                 except Exception:
-                    pass
+                    _quiet()
         for ob5, bn, bi in bchans:
             try:
                 ob5.driver_remove('pose.bones["%s"].location' % bn, bi)
             except Exception:
-                pass
+                _quiet()
         _invalidate_ui_cache()
         self.report({'INFO'},
                     _tr("셰이프 키 %d개 + 본 채널 %d개 x %d프레임 베이크 완료. "
@@ -1807,11 +1808,11 @@ class FSKR_OT_repair_layout(bpy.types.Operator):
                 if had9:
                     n += 1
             except Exception:
-                pass
+                _quiet()
         try:
             context.view_layer.update()
         except Exception:
-            pass
+            _quiet()
         self.report({'INFO'}, _tr("패널 정렬 복구 완료 (%d개)") % n)
         return {'FINISHED'}
 
@@ -1841,7 +1842,7 @@ class FSKR_OT_reload_panel(bpy.types.Operator):
             try:
                 vals9[name] = tuple(rig.pose.bones[name].location)
             except Exception:
-                pass
+                _quiet()
         n = 0
         for name in names:
             pb = rig.pose.bones[name]
@@ -1853,7 +1854,7 @@ class FSKR_OT_reload_panel(bpy.types.Operator):
             try:
                 rig.pose.bones[name].location = lv9
             except Exception:
-                pass
+                _quiet()
         # 텍스트 라벨도 토글에 연결
         for ob in bpy.data.objects:
             if ob.name.startswith("FPLBL"):
@@ -1905,14 +1906,14 @@ class FSKR_OT_attach_panel(bpy.types.Operator):
                     try:
                         self.trig = c9.target.name
                     except TypeError:
-                        pass
+                        _quiet()
         if not self.bone:
             hr9 = getattr(s, "mocap_head_rig", None)
             if hr9 is not None:
                 try:
                     self.trig = hr9.name
                 except TypeError:
-                    pass
+                    _quiet()
             self.bone = str(getattr(s, "mocap_head_bone", "") or "")
         return context.window_manager.invoke_props_dialog(self)
 
@@ -2293,7 +2294,7 @@ class FSKR_OT_keying_prefs_fix(bpy.types.Operator):
         try:
             bpy.ops.wm.save_userpref()
         except Exception:
-            pass
+            _quiet()
         self.report({'INFO'}, _tr("'Only Insert Available'을 껐습니다"))
         return {'FINISHED'}
 
@@ -2465,7 +2466,7 @@ class FSKR_OT_edge_move(bpy.types.Operator):
                 fb.select = True
                 rig.data.bones.active = rig.data.bones[fname]
             except Exception:
-                pass
+                _quiet()
         if not _vp_resizable(rig, fname):
             # 크기 고정 틀: 화살표를 잡으면 빨간색으로만 알려 주고 그대로
             self.inv = rig.matrix_world.inverted()
@@ -2698,7 +2699,7 @@ class FSKR_OT_select_ctl(bpy.types.Operator):
         try:
             bpy.ops.pose.select_all(action='DESELECT')
         except RuntimeError:
-            pass
+            _quiet()
         from .core import arrange_for
         target = self.bone + "_frame" if arrange_for(s, self.bone) \
             else self.bone
@@ -2714,7 +2715,7 @@ class FSKR_OT_select_ctl(bpy.types.Operator):
         try:
             rig.data.bones.active = db
         except Exception:
-            pass
+            _quiet()
         return {'FINISHED'}
 
 
@@ -2760,7 +2761,7 @@ class FSKR_OT_remove_ctl(bpy.types.Operator):
                 try:
                     rig.driver_remove(p)
                 except Exception:
-                    pass
+                    _quiet()
             lbl = bpy.data.objects.get("FPLBL_" + b)
             if lbl:
                 bpy.data.objects.remove(lbl)
@@ -2773,7 +2774,7 @@ class FSKR_OT_remove_ctl(bpy.types.Operator):
                 try:
                     rig.data.driver_remove('bones["%s"].hide' % n)
                 except Exception:
-                    pass
+                    _quiet()
                 if n in eb:
                     eb.remove(eb[n])
         bpy.ops.object.mode_set(mode='OBJECT')
@@ -2902,14 +2903,14 @@ class FSKR_OT_char_import(bpy.types.Operator):
             try:
                 self.trig = ao.name
             except TypeError:
-                pass
+                _quiet()
         else:  # 스냅샷 있는 아마추어를 기본값으로
             for ob in bpy.data.objects:
                 if ob.type == 'ARMATURE' and ob.get("fskr_char"):
                     try:
                         self.trig = ob.name
                     except TypeError:
-                        pass
+                        _quiet()
                     break
         return context.window_manager.invoke_props_dialog(self)
 
@@ -2995,7 +2996,7 @@ class FSKR_OT_char_import(bpy.types.Operator):
             try:
                 bpy.ops.fskr.reload_panel()
             except Exception:
-                pass
+                _quiet()
         _invalidate_ui_cache()
         self.report({'INFO'},
                     _tr("캐릭터 가져오기 완료 (라벨 %d개 재생성)") % made)
@@ -3113,7 +3114,7 @@ class FSKR_OT_mocap_start(bpy.types.Operator):
         try:
             bpy.app.timers.register(_mocap_tick, first_interval=0.05)
         except Exception:
-            pass
+            _quiet()
         self.report({'INFO'}, _tr("iFacialMocap 수신 시작 (포트 49983)"))
         return {'FINISHED'}
 
@@ -3168,7 +3169,7 @@ class FSKR_OT_mocap_rec_start(bpy.types.Operator):
                                 _tr("립싱크 키 구간과 겹칩니다. 녹화가 립싱크 "
                                 "키를 덮어쓸 수 있습니다"))
         except Exception:
-            pass
+            _quiet()
         context.scene.frame_current = context.scene.frame_start
         s.mocap_record = True
         cd = float(s.mocap_countdown)
@@ -3177,7 +3178,7 @@ class FSKR_OT_mocap_rec_start(bpy.types.Operator):
             try:
                 bpy.app.timers.register(_cd_tick, first_interval=0.05)
             except Exception:
-                pass
+                _quiet()
             self.report({'INFO'}, _tr("%d초 후 녹화 시작") % round(cd))
         else:
             _start_playback()
@@ -3269,7 +3270,7 @@ class FSKR_OT_mocap_automap(bpy.types.Operator):
                 try:
                     it.ctl = cn
                 except TypeError:
-                    pass
+                    _quiet()
                 n += 1
         _redraw_ui(context)
         self.report({'INFO'}, _tr("자동 매핑 %d개 (나머지는 +로 수동 추가)") % n)
@@ -3349,7 +3350,7 @@ class FSKR_OT_mocap_wizard(bpy.types.Operator):
             try:
                 it.role = role
             except TypeError:
-                pass
+                _quiet()
         return context.window_manager.invoke_props_dialog(self, width=360)
 
     def draw(self, context):
@@ -3579,7 +3580,7 @@ class FSKR_OT_lipsync_edit(bpy.types.Operator):
             try:
                 bpy.ops.fskr.lipsync_apply(refresh=False)
             except Exception:
-                pass
+                _quiet()
             try:
                 opens = json.loads(s.lipsync_open or "[]")
             except Exception:
@@ -3658,7 +3659,7 @@ class FSKR_OT_lipsync_edit(bpy.types.Operator):
             try:
                 bpy.app.timers.register(_lipsrv_tick, first_interval=0.1)
             except Exception:
-                pass
+                _quiet()
         # 오디오 파일 로드 (브라우저 재생용)
         import os as _os
         ap = str(getattr(s, "lipsync_audio", ""))
@@ -3675,7 +3676,7 @@ class FSKR_OT_lipsync_edit(bpy.types.Operator):
                         s.lipsync_audio = ap
                         break
             except Exception:
-                pass
+                _quiet()
         else:
             ap = bpy.path.abspath(ap)
         audio = b""
@@ -3704,7 +3705,7 @@ class FSKR_OT_lipsync_edit(bpy.types.Operator):
             bpy.app.timers.register(_lipsync_topmost_tick,
                                     first_interval=0.15)
         except Exception:
-            pass
+            _quiet()
         self.report({'INFO'}, _tr("브라우저에서 립싱크 편집기를 열었습니다"))
         return {'FINISHED'}
 
@@ -3763,7 +3764,7 @@ class FSKR_OT_playback_add(bpy.types.Operator, ImportHelper):
                 try:
                     ch9 = max(ch9, int(st9.channel))
                 except Exception:
-                    pass
+                    _quiet()
             nm9 = "FSKR_play"
             new9 = coll9.new_sound(nm9, self.filepath, ch9 + 1,
                                    int(self.frame_start))
@@ -3776,17 +3777,17 @@ class FSKR_OT_playback_add(bpy.types.Operator, ImportHelper):
                     try:
                         st9.mute = True
                     except Exception:
-                        pass
+                        _quiet()
         try:
             scene.use_audio = True
         except Exception:
-            pass
+            _quiet()
         try:
             s.playback_target = "SEQ:" + new9.name
             _pb_pull(s, scene)
             _pb_solo_apply(s, scene)
         except Exception:
-            pass
+            _quiet()
         _invalidate_ui_cache()
         self.report({'INFO'}, _tr("재생 오디오 추가: %s") % new9.name)
         return {'FINISHED'}
@@ -3822,7 +3823,7 @@ class FSKR_OT_playback_del(bpy.types.Operator):
         try:
             s.playback_target = NONE
         except Exception:
-            pass
+            _quiet()
         _invalidate_ui_cache()
         self.report({'INFO'}, _tr("재생 오디오 제거: %s") % nm9)
         return {'FINISHED'}
@@ -3846,7 +3847,7 @@ class FSKR_OT_lipsync_sound_del(bpy.types.Operator):
                 coll9.remove(st9)
                 n9 += 1
         except Exception:
-            pass
+            _quiet()
         self.report({'INFO'}, _tr("사운드 스트립 %d개 제거") % n9)
         return {'FINISHED'}
 
@@ -4048,7 +4049,7 @@ class FSKR_OT_lipsync_apply(bpy.types.Operator):
                                         and c9.array_index == idx):
                                     fc = c9
             except Exception:
-                pass
+                _quiet()
             pts = fc.keyframe_points
             # 타이밍이 있는 순간에만 키 (RDP 간소화)
             keep9 = _rdp_indices([(float(start + i9), vals[i9])
@@ -4067,29 +4068,29 @@ class FSKR_OT_lipsync_apply(bpy.types.Operator):
                                    group=str(pb.get("fskr_label",
                                                     pb.name)))
             except Exception:
-                pass
+                _quiet()
             batch_write(rig, 'pose.bones["%s"].location' % pb.name,
                         axis, vals)
         for kb, vals in key_arrays.items():
             try:
                 kfi(kb, "value", frame=start)
             except Exception:
-                pass
+                _quiet()
             batch_write(kb.id_data, kb.path_from_id() + ".value", 0, vals)
         try:
             atlas_lip_bake(s, rig, start, n, opens, prev9)
         except Exception:
-            pass
+            _quiet()
         s.lipsync_baked = json.dumps([start, n])
         try:
             VT(rig)
         except Exception:
-            pass
+            _quiet()
         if self.refresh:
             try:
                 context.scene.frame_set(context.scene.frame_current)
             except Exception:
-                pass
+                _quiet()
             try:
                 for win in context.window_manager.windows:
                     for area in win.screen.areas:
@@ -4193,17 +4194,17 @@ class FSKR_OT_lipsync(bpy.types.Operator, ImportHelper):
                 try:
                     scene.sync_mode = 'AUDIO_SYNC'
                 except Exception:
-                    pass
+                    _quiet()
                 try:
                     scene.use_audio = True
                 except Exception:
-                    pass
+                    _quiet()
                 try:
                     scene.use_audio_scrub = True  # 스크럽 시 소리
                 except Exception:
-                    pass
+                    _quiet()
             except Exception:
-                pass
+                _quiet()
         s.lipsync_audio = self.filepath
         _fit_scene_range(scene, int(self.frame_start),
                          int(self.frame_start) + len(frames) - 1, self)
@@ -4213,7 +4214,7 @@ class FSKR_OT_lipsync(bpy.types.Operator, ImportHelper):
         try:
             bpy.ops.fskr.lipsync_apply()
         except Exception:
-            pass
+            _quiet()
         if lip_note.get("script") == "ok":
             self.report({'INFO'},
                         _tr("립싱크 생성: 대본 %d음절을 소리에 맞췄습니다 "
@@ -4234,7 +4235,7 @@ class FSKR_OT_lipsync(bpy.types.Operator, ImportHelper):
         try:
             bpy.ops.fskr.lipsync_edit()  # 편집 창 자동 열기
         except Exception:
-            pass
+            _quiet()
         return {'FINISHED'}
 
 
@@ -4300,7 +4301,7 @@ class FSKR_OT_simplify_curves(bpy.types.Operator):
         try:
             context.scene.frame_set(context.scene.frame_current)
         except Exception:
-            pass
+            _quiet()
         try:
             for win in context.window_manager.windows:
                 for area in win.screen.areas:

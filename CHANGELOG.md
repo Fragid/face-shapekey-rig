@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.416
+
+- Internal (no behaviour, UI or file-format change): once-per-place error
+  logging applied to operators (56 places; 5 clean-up-only places
+  left as is).
+
 ## v1.0.415
 
 - Internal (no behaviour, UI or file-format change): once-per-place error
