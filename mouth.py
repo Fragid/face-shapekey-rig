@@ -978,21 +978,6 @@ def open_vals(rig, it, t):
     return {OPEN: round(max(0.0, min(1.0, float(t))), 4)}
 
 
-def _open_vals_old(rig, it, t):
-    ks = keys(it)[1:]
-    cur = {}
-    for k in ks:
-        try:
-            cur[k] = max(0.0, min(1.0, float(PV(rig)[prop(it, k)])))
-        except Exception:
-            cur[k] = 0.0
-    t = max(0.0, min(1.0, float(t)))
-    m = max(cur.values()) if cur else 0.0
-    if m < 1e-4:
-        return {k: (t if i == 0 else 0.0) for i, k in enumerate(ks)}
-    return {k: round(min(1.0, v * t / m), 4) for k, v in cur.items()}
-
-
 def ex_size_get(it, idx, k):
     """추가 입 크기 % (k: 0 가로, 1 세로). '같이'가 켜져 있으면 세로 = 가로."""
     tw = ex_tw(it, idx)

@@ -316,11 +316,6 @@ def _frame_widget(coll, uid, g):
     return _mesh_obj(coll, "WGT_FP_eyp_%s_v%d_%s" % (uid, VER, sig), v, e)
 
 
-def emo_y(hh):
-    """오른쪽 열(표시 · 크기 · 위치)의 높이: 레일 길이에 맞춰 고르게."""
-    return {"sz": -0.03, "ps": -max(0.125, 0.5 * hh + 0.02)}
-
-
 def remove(context, rig, st):
     if rig is None or st is None:
         return
@@ -855,11 +850,6 @@ def _sync_one(scene, s, rig, st, from_frame):
         print("FSKR emote vp sync:", e)
 
 
-def markers_bind(s):
-    """(1.0.308까지 쓰던 이름. 슬롯 방식에서는 할 일이 없음)"""
-    return
-
-
 def _sync_emote(s, rig, st, m, from_frame):
     """감정표현 슬롯: 크기 · 위치 손잡이 ↔ 값."""
     from . import emote as EM
@@ -1055,13 +1045,6 @@ def gz_elements(s, rig):
 # 감정표현 격자: 칸을 눌러 켜고 끄기 (기즈모)
 # ------------------------------------------------------------------
 
-def cell_at(g, x, y):
-    """틀 좌표 (x, y) → 칸 번호 (격자 밖이면 -1)."""
-    c = int((x - g["xg0"]) // g["cw"])
-    r = int((-y) // g["ch"])
-    if c < 0 or r < 0 or c >= g["cols"] or r >= g["rows"]:
-        return -1
-    return r * g["cols"] + c
 
 
 _MSG = {"t": 0.0}

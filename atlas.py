@@ -2426,12 +2426,6 @@ def _drv_vars(fc, rig, pairs, expr):
     d.expression = expr
 
 
-def _exprs(n_c, n_r):
-    ex_u = "min(max(floor(v+0.5),0),%d)/%d" % (n_c - 1, n_c)
-    ex_v = "-min(max(floor(v+0.5),0),%d)/%d" % (n_r - 1, n_r)
-    return ex_u, ex_v
-
-
 def _mats(ob):
     out = []
     for sl in getattr(ob, "material_slots", []):

@@ -2036,27 +2036,6 @@ _ZH.update({
 })
 
 
-def _lrot_zero(s, rig, el):
-    """속눈썹 회전을 0° 로. '양쪽' 손잡이면 왼쪽 · 오른쪽을 둘 다 0° 로
-    (끌 때처럼 평균만 0 으로 옮기면 좌우 차이가 남는다)."""
-    from . import blink as BK
-    from . import eye_vp as EV
-    st9 = BK.stack_of(s, el["uid"])
-    if st9 is None:
-        return False
-    drag_show(rig)
-    _ELIVE.pop(el["h"], None)
-    ok = True
-    for sd9 in (("L", "R") if not el.get("side") else (el["side"],)):
-        ok = BK.rot_commit(s, st9, sd9, 0.0, key=EV._autokey()) and ok
-    try:
-        EV._LAST.pop(st9.uid, None)
-        EV._sync(bpy.context.scene, True)
-    except Exception as e:
-        print("FSKR lash handle sync:", e)
-    return ok
-
-
 class FSKR_OT_handle_clear(bpy.types.Operator):
     bl_idname = "fskr.handle_clear"
     bl_label = "손잡이 처음으로"

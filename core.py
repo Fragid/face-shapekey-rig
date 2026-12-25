@@ -3843,11 +3843,6 @@ def _vp_frame_name(rig, n):
     return pb.name
 
 
-def _vp_handle_of(rig, fname):
-    """틀 이름 → 그 컨트롤러의 손잡이 본 (없으면 None)."""
-    return rig.pose.bones.get(fname[:-len("_frame")])
-
-
 _ARROW_BLOCK = {"name": None}   # 크기 고정 틀의 화살표를 잡는 중 (빨간색)
 
 
@@ -4175,22 +4170,6 @@ def _fskr_char_autoswitch(scene, depsgraph=None):
         _char_switch_to(scene, act)
     except Exception:
         pass
-
-
-def _driver_belongs_to(fc, rig):
-    """이 드라이버의 변수 타겟이 해당 리그를 가리키는가.
-
-    한 파일에 캐릭터(패널)가 여러 개 있을 때 다른 리그의
-    드라이버를 건드리지 않기 위한 공통 필터.
-    """
-    try:
-        for var in fc.driver.variables:
-            for t in var.targets:
-                if t.id == rig:
-                    return True
-    except Exception:
-        pass
-    return False
 
 
 def _remove_drivers_for_bone(mesh, bone, rig=None):
@@ -7726,44 +7705,6 @@ def _lipsrv_stop():
 
 
 _MK_PREFIX = "LS_"
-
-
-def _lipsync_clusters(s, gap=8, mn9=2):
-    """개방도 배열에서 말소리 덩어리 [(시작프레임, 끝프레임)] 추출.
-
-    gap 이하로 떨어진 소리는 하나로 합치고, mn9보다 짧은 덩어리는 버린다.
-    """
-    try:
-        opens = json.loads(s.lipsync_open or "[]")
-    except Exception:
-        opens = []
-    if not opens:
-        return []
-    start = int(s.lipsync_start)
-    gap = max(1, int(gap))
-    mn9 = max(1, int(mn9))
-    th9 = 0.02
-    runs = []
-    i9 = 0
-    n9 = len(opens)
-    while i9 < n9:
-        if opens[i9] <= th9:
-            i9 += 1
-            continue
-        a9 = i9
-        while i9 < n9 and opens[i9] > th9:
-            i9 += 1
-        runs.append((a9, i9 - 1))
-    if not runs:
-        return []
-    merged = [list(runs[0])]
-    for a9, b9 in runs[1:]:
-        if a9 - merged[-1][1] - 1 <= gap:
-            merged[-1][1] = b9
-        else:
-            merged.append([a9, b9])
-    return [(start + a9, start + b9) for a9, b9 in merged
-            if (b9 - a9 + 1) >= mn9]
 
 
 def _lipsync_markers_clear(scene):

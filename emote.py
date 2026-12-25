@@ -355,17 +355,6 @@ def _drop_layers(s, est, keep=None):
     return n
 
 
-def unregister_sheet(s, est, sh):
-    """이 시트로 등록한 감정표현을 전부 뺌."""
-    n = _drop_layers(s, est, keep=lambda L: L.get("sheet") != sh.uid)
-    if est.get("emo_sheet", "") == sh.uid:
-        for k in ("emo_cells", "emo_sheet", "emo_cols", "emo_rows",
-                  "emo_image"):
-            if k in est.keys():
-                del est[k]
-    return n
-
-
 # ---- 값 (슬롯 기준) ----
 
 def def_size(est):

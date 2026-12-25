@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.408
+
+- Internal cleanup only (no behaviour, UI or file-format change): removed 17
+  functions that nothing called (about 410 lines): layer_vp.lay_build,
+  atlas_vp._grid_widget, puppet._gn_stick, core._lipsync_clusters,
+  core._driver_belongs_to, core._vp_handle_of, eye.draw_pins,
+  eye._chain_offset, eye._cx_cells, mouth_gz._lrot_zero, mouth._open_vals_old,
+  emote.unregister_sheet, eye_vp.cell_at, eye_vp.markers_bind, eye_vp.emo_y,
+  atlas._exprs, face_ui._clip_text.
+
 ## v1.0.407
 
 - Lipsync editor: with a range selected on the waveform, dragging the AEIOU

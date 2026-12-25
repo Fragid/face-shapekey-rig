@@ -800,19 +800,6 @@ def _parent_set(self, n):
         print("FSKR parent:", e)
 
 
-def _chain_offset(s, st, L):
-    """조상들의 위치 X/Y 합 (시선 제외)."""
-    rig = s.rig
-    ox = oy = 0.0
-    if rig is None:
-        return ox, oy
-    for A in layer_ancestors(st, L):
-        ast, aL = _anim_source(s, st, A)
-        ox += float(PV(rig).get(_p_px(ast, aL), 0.0))
-        oy += float(PV(rig).get(_p_py(ast, aL), 0.0))
-    return ox, oy
-
-
 def _shift_prop(rig, prop, d):
     if abs(d) < 1e-9:
         return
@@ -2205,11 +2192,6 @@ def _cx_refresh(ait):
                     eye_build(s, st)
         except Exception as e:
             print("FSKR cell place rebuild:", e)
-
-
-def _cx_cells(ait):
-    cur = tuple(AT._cur_cell(ait))
-    return cur, AT._msel_others(ait, cur)
 
 
 def _mk_cx(key):
@@ -3695,38 +3677,6 @@ def pin_clear_keys(rig, st, L, n):
                 pass
         if p in PV(rig).keys():
             PV(rig)[p] = 0.0
-
-
-def draw_pins(layout, s, st, L):
-    """퍼펫 핀 (실험) 상자."""
-    rig = s.rig
-    if rig is None:
-        return
-    ast, aL = _anim_source(s, st, L)
-    b = layout.box().column(align=True)
-    r = b.row(align=True)
-    r.prop(aL, "pin_on", text=_tr("퍼펫 핀 (실험)"), icon='PINNED')
-    if aL is not L:
-        h = b.row()
-        h.active = False
-        h.label(text=_tr("따라가는 파츠") + ": " + ast.name + " / "
-                + aL.name, icon='LINKED')
-    r = b.row()
-    r.scale_y = 1.4
-    op = r.operator("fskr.pin_tool", icon='PINNED',
-                    text=_tr("퍼펫 핀 도구 (뷰포트)"))
-    op.uid, op.lid = ast.uid, aL.lid
-    if not aL.pin_on:
-        return
-    n = sum(1 for v in aL.pin_act if v)
-    r = b.row(align=True)
-    r.label(text=_tr("핀") + " %d / %d" % (n, PIN_MAX))
-    op = r.operator("fskr.pin_key", text="", icon='KEY_HLT')
-    op.uid, op.lid = ast.uid, aL.lid
-    op = r.operator("fskr.pin_reset", text="", icon='LOOP_BACK')
-    op.uid, op.lid, op.what = ast.uid, aL.lid, 'POSE'
-    op = r.operator("fskr.pin_reset", text="", icon='TRASH')
-    op.uid, op.lid, op.what = ast.uid, aL.lid, 'ALL'
 
 
 def _mirror_all(s, st):

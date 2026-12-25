@@ -309,24 +309,6 @@ def _mesh_obj(coll, name, verts, edges):
     return ob
 
 
-def _grid_widget(coll, name, cols, rows, cw, ch):
-    """원점 = 왼쪽 위 칸 중심. 오른쪽(+X)으로 열, 아래(-Y)로 행."""
-    x0, x1 = -cw / 2, cols * cw - cw / 2
-    y0, y1 = ch / 2, ch / 2 - rows * ch
-    v, e = [], []
-
-    def line(a, b):
-        v.extend([a, b])
-        e.append((len(v) - 2, len(v) - 1))
-    for i in range(cols + 1):
-        x = x0 + i * cw
-        line((x, y0, 0.0), (x, y1, 0.0))
-    for j in range(rows + 1):
-        y = y0 - j * ch
-        line((x0, y, 0.0), (x1, y, 0.0))
-    return _mesh_obj(coll, name, v, e)
-
-
 def _sel_widget(coll):
     """선택 칸 표시: 두 겹 사각형 (단위 크기, 칸 크기로 스케일)."""
     name = "WGT_FP_spr_sel3"

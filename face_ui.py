@@ -2071,9 +2071,6 @@ class FSKR_UL_face_presets(bpy.types.UIList):
 # 패널
 # ------------------------------------------------------------------
 
-def _clip_text(context):
-    t = (context.window_manager.clipboard or "").strip()
-    return t.splitlines()[0].strip()[:63] if t else ""
 
 
 def _paste(layout, owner, attr="name"):
