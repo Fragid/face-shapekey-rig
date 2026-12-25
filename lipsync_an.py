@@ -625,6 +625,7 @@ def analyze_script(data, sr, fps, gain, sil, smooth, text, info=None):
         fr_owner.append(j)
     alpha = 1.0 - min(0.95, max(0.0, smooth))
     ema = {k9: 0.0 for k9 in KEYS}
+    lips = []
     frames = []
     for i in range(n_out):
         wv = {k9: 0.0 for k9 in KEYS}
@@ -636,14 +637,19 @@ def analyze_script(data, sr, fps, gain, sil, smooth, text, info=None):
             first = i == 0 or fr_owner[i - 1] != j
             last = i == n_out - 1 or fr_owner[i + 1] != j
             n_fr = sum(1 for q in fr_owner[max(0, i - 6):i + 7] if q == j)
-            # 입술소리(ㅁ ㅂ ㅍ): 음절이 충분히 길면 그 끝을 한 프레임 닫음
-            if n_fr >= 3 and ((first and s["on"] and i > 0
-                               and fr_owner[i - 1] >= 0)
-                              or (last and s["off"])):
-                openv *= 0.2
+            # 입술소리(ㅁ ㅂ ㅃ ㅍ): 입술이 붙는 프레임을 적어 둠
+            # (첫소리 = 그 음절의 첫 프레임, 받침 = 마지막 프레임).
+            # 값을 줄이는 것만으로는 굽기의 다듬기에 묻혀서, 호출한 쪽이
+            # 그 프레임에 '입 다묾' 구간을 넣는다.
+            if ((first and s["on"] and n_fr >= 2 and i > 0
+                 and fr_owner[i - 1] >= 0)
+                    or (last and s["off"] and n_fr >= 3)):
+                lips.append(i)
             wv[s["v"]] = openv
         for k9 in KEYS:
             ema[k9] = ema[k9] * (1.0 - alpha) + wv[k9] * alpha
         frames.append({k9: (ema[k9] if ema[k9] > 0.005 else 0.0)
                        for k9 in KEYS})
+    if info is not None:
+        info["lips"] = lips
     return frames

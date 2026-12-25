@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.0.406
+
+- Lipsync: lip sounds (Korean ㅁ ㅂ ㅃ ㅍ as onset or final consonant, kana
+  m / b / p rows) now send the mouth to the pad's closed position.
+  - Aligning a cluster to its line inserts a one-frame closed-mouth segment
+    at each lip sound (not after a pause); option "Close on lip sounds" in
+    the cluster box.
+  - New **Close lips** button in the editor: one-frame closed segment at the
+    playhead, press again to remove.
+  - Bake: frames of closed segments (and pad segments parked on the closed
+    position) stay exactly 0 after edge smoothing; before, a one-frame
+    closure was smeared to about half open.
+  - Editor pad: closed segments show at the bottom-centre closed position.
+- tests: lip-sound closure (56 checks).
+
 ## v1.0.405
 
 - Lipsync editor: mouth-corner edits (slider release, double-click, key and

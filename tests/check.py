@@ -893,6 +893,56 @@ def run():
         except Exception as e9p:
             check("lipsync editor pad: viewport layout, hand-set shape "
                   "is baked", False, str(e9p))
+        # ---- 입술소리: 한 프레임짜리 입 다묾 구간, 구우면 그 프레임은 꼭 닫힘 ----
+        try:
+            from face_shapekey_rig import lipsync_an as LA9
+            from face_shapekey_rig import core as CO9
+            sy9 = LA9.script_syllables("아빠 밥")
+            flags9 = [(q["on"], q["off"]) for q in sy9]
+            cs9 = CO9._lipsync_lip_close(
+                [(10, 19, '_A', 999.0, 999.0), (20, 22, '_N', 999.0, 999.0),
+                 (23, 30, '_O', 999.0, 999.0)], [14, 21, 23, 40])
+            want9 = [(10, 13, '_A'), (14, 14, '_N'), (15, 19, '_A'),
+                     (20, 22, '_N'), (23, 23, '_N'), (24, 30, '_O')]
+            okl = (flags9 == [(False, False), (True, False), (True, True)]
+                   and [q[:3] for q in cs9] == want9)
+            det9 = "flags %s, carve %s" % (flags9, [q[:3] for q in cs9])
+            it9l = MO.lip_item(s)
+            if it9l is not None and len(s.lipsync_segs):
+                keep9 = [(int(g.fs), int(g.fe), str(g.vowel), float(g.px),
+                          float(g.py)) for g in s.lipsync_segs]
+                big9 = max((g for g in keep9 if g[2] != '_N'),
+                           key=lambda g: g[1] - g[0])
+                fm9 = (big9[0] + big9[1]) // 2
+                if big9[1] - big9[0] >= 4:
+                    new9 = CO9._lipsync_lip_close(keep9, [fm9])
+                    def put9(lst):
+                        s.lipsync_segs.clear()
+                        for fs9, fe9, v9, px9, py9 in lst:
+                            g9 = s.lipsync_segs.add()
+                            g9.fs, g9.fe, g9.vowel = fs9, fe9, v9
+                            g9.px, g9.py = px9, py9
+                    def tot9(f):
+                        bpy.context.scene.frame_set(f)
+                        return sum(float(CO9.PV(rig).get(MO.prop(it9l, k9), 0.0))
+                                   for k9 in MO.VOWELS)
+                    fb9 = bpy.context.scene.frame_current
+                    put9(new9)
+                    bpy.ops.fskr.lipsync_apply(refresh=False)
+                    v9s = [tot9(fm9 - 1), tot9(fm9), tot9(fm9 + 1)]
+                    put9(keep9)
+                    bpy.ops.fskr.lipsync_apply(refresh=False)
+                    v9o = tot9(fm9)
+                    bpy.context.scene.frame_set(fb9)
+                    okl = okl and v9s[1] < 0.01 and v9s[0] > 0.2 \
+                        and v9s[2] > 0.2 and v9o > 0.2
+                    det9 += ", baked %s, without %.2f" % (
+                        ["%.2f" % q for q in v9s], v9o)
+            check("lipsync: lip sounds get a one-frame closed mouth", okl,
+                  det9)
+        except Exception as e9l:
+            check("lipsync: lip sounds get a one-frame closed mouth", False,
+                  str(e9l))
         # ---- 편집기의 입꼬리 슬라이더: 그 프레임에 키, 미리 보기는 놓으면 꺼짐 ----
         try:
             it9b = MO.lip_item(s)

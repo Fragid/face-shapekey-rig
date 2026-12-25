@@ -2176,10 +2176,17 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
     ensure_props(rig, it)
     full = max(0.05, float(it.lip_th_open))
     arr = {k: [0.0] * n for k in VOWELS}
+    shut = set()     # 입 다묾 구간의 프레임: 다듬은 뒤에도 꼭 닫음
     for sg in s.lipsync_segs:
         if float(sg.px) < 900.0 and float(sg.py) < 900.0:
             # 편집기 패드에서 손으로 정한 입 모양: 그 위치의 값을 그대로
             ws = lip_pad_weights(it, sg.px, sg.py)
+            if max(list(ws.values()) or [0.0]) < 0.02:
+                # 닫힘 자리(패드 아래 가운데)에 둔 구간: 꼭 닫음
+                for f in range(max(0, int(sg.fs) - start),
+                               min(n - 1, int(sg.fe) - start) + 1):
+                    shut.add(f)
+                continue
             for f in range(max(0, int(sg.fs) - start),
                            min(n - 1, int(sg.fe) - start) + 1):
                 for k9, w9 in ws.items():
@@ -2187,8 +2194,11 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
                         arr[k9][f] = w9
             continue
         k = str(sg.vowel)[-1:]
-        if k not in arr:
-            continue                       # '_N' = 입 다묾
+        if k not in arr:                   # '_N' = 입 다묾
+            for f in range(max(0, int(sg.fs) - start),
+                           min(n - 1, int(sg.fe) - start) + 1):
+                shut.add(f)
+            continue
         for f in range(max(0, int(sg.fs) - start),
                        min(n - 1, int(sg.fe) - start) + 1):
             o = float(opens[f]) if f < len(opens) else full
@@ -2205,6 +2215,8 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
             a = v[i - 1] if i > 0 else v[i]
             b = v[i + 1] if i < n - 1 else v[i]
             sm[i] = 0.25 * a + 0.5 * v[i] + 0.25 * b
+        for i in shut:        # 입술소리 등: 양옆 값이 번져 들어오지 않게
+            sm[i] = 0.0
         path = '["%s"]' % prop(it, k)
         try:
             kfi(PV(rig), data_path=path, frame=start, group="Sprite Sheet")

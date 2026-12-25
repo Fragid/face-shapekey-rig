@@ -3627,6 +3627,7 @@ class FSKR_OT_lipsync_edit(bpy.types.Operator):
                 "haspad": ((pad_pb9 is not None or half9)
                            and not getattr(s, "lipsync_sprite", False)),
                 "half": half9, "ring": ring9, "mfull": mfull9,
+                "lips": bool(getattr(s, "lipsync_lips", True)),
                 "sprite": bool(getattr(s, "lipsync_sprite", False)),
                 "seqn": atlas_seq_names(s),
                 "seqr": json.loads(getattr(s, "lipsync_seqr", "[]") or "[]"),

@@ -3440,6 +3440,10 @@ class FSKR_Settings(bpy.types.PropertyGroup):
     lipsync_open: bpy.props.StringProperty(default="")  # 프레임별 개방도 JSON
     lipsync_start: bpy.props.IntProperty(default=1)
     lipsync_audio: bpy.props.StringProperty(default="")  # 원본 오디오 경로
+    lipsync_lips: bpy.props.BoolProperty(
+        name="입술소리에서 입 닫기", default=True,
+        description="대사로 맞출 때 ㅁ·ㅂ·ㅃ·ㅍ (첫소리와 받침) 자리에 한 프레임짜리 "
+                    "'입 다묾' 구간을 넣어 입술이 붙었다 떨어지게 합니다")
     lipsync_script: bpy.props.StringProperty(
         name="대본", default="",
         description="이 오디오의 대사. 넣으면 모음(아·이·우·에·오)은 글자에서 "
@@ -7844,7 +7848,8 @@ def _lipsync_align_clusters(s, items):
         fr = None
         if len(sl) > sr // 20:
             try:
-                fr = analyze_script(sl, sr, fps, 1.0, 0.06, 0.35, tx)
+                inf9 = {}
+                fr = analyze_script(sl, sr, fps, 1.0, 0.06, 0.35, tx, inf9)
             except Exception as e:
                 print("FSKR lipsync align:", e)
         if fr is None:
@@ -7857,6 +7862,9 @@ def _lipsync_align_clusters(s, items):
             _lipsync_build_segs(s, fr, a0)
             new = [(int(it.fs), int(it.fe), str(it.vowel), float(it.px),
                     float(it.py)) for it in s.lipsync_segs]
+            if getattr(s, "lipsync_lips", True):
+                new = _lipsync_lip_close(
+                    new, [a0 + int(i9) for i9 in (inf9.get("lips") or [])])
         finally:
             s.lipsync_open = keep["open"]
             s.lipsync_start = keep["start"]
@@ -7891,6 +7899,29 @@ def _lipsync_align_clusters(s, items):
             pass
         it.px, it.py = px9, py9
     return done, bad
+
+
+def _lipsync_lip_close(segs, frames):
+    """입술소리(ㅁ ㅂ ㅃ ㅍ) 프레임에 한 프레임짜리 '입 다묾' 구간을 끼움.
+
+    segs = [(fs, fe, vowel, px, py)]. 모음 구간 안에 있는 프레임만 (이미
+    닫혀 있는 곳에는 넣지 않음)."""
+    for f in sorted(set(int(f9) for f9 in frames)):
+        out, hit = [], False
+        for fs9, fe9, v9, px9, py9 in segs:
+            if fe9 < f or fs9 > f or v9 == '_N':
+                out.append((fs9, fe9, v9, px9, py9))
+                continue
+            hit = True
+            if fs9 < f:
+                out.append((fs9, f - 1, v9, px9, py9))
+            if fe9 > f:
+                out.append((f + 1, fe9, v9, px9, py9))
+        if hit:
+            out.append((f, f, '_N', 999.0, 999.0))
+            out.sort()
+            segs = out
+    return segs
 
 
 def _mk_names(ab9, i9):
@@ -8264,6 +8295,11 @@ def _lipsrv_tick():
                     need_ref = True
                 except Exception as e9b:
                     print("FSKR lipsync bend:", e9b)
+            elif path == "/lipsopt":
+                try:
+                    s.lipsync_lips = bool(pl.get("on"))
+                except Exception:
+                    pass
             elif path == "/bendkeys":
                 try:
                     from . import mouth as _MO9
@@ -8904,6 +8940,9 @@ canvas{display:block}
     onclick="addSeg()">+</button>
    <button class="v" style="background:#555;color:#eee"
     onclick="delSeg()">&minus;</button>
+   <button class="v" style="background:#555;color:#eee;font-size:13px;
+    width:auto;min-width:0;padding:0 10px;white-space:nowrap"
+    onclick="lipClose()" title="{LC_TIP}">{LC_L}</button>
    <span style="position:relative;display:inline-flex">
     <button class="v" style="background:#a04848;color:#fff;
      border-radius:4px 0 0 4px" onclick="cutSel()"
@@ -9010,6 +9049,10 @@ canvas{display:block}
     <button class="cb" id="clall" onclick="clusAlign(true)"
      title="{CL_ALL}">{CL_ALL_L}</button>
    </div>
+   <label id="lorow" title="{LO_TIP}" style="display:none;gap:5px;
+    align-items:center;justify-content:flex-end;font-size:12px;color:#ccc;
+    cursor:pointer"><input id="lochk" type="checkbox" checked
+    onchange="lipsOpt(this.checked)">{LO_L}</label>
   </div>
   <div style="display:flex;gap:8px">
    <button class="v" id="ontop" onclick="ontopTgl()"
@@ -9331,6 +9374,14 @@ function halfWAt(f){  // 굽기와 같은 규칙으로 그 프레임의 모음 �
    const op=(i>=0&&i<D.opens.length)?D.opens[i]:full;
    o[sg.v]=Math.max(o[sg.v],Math.max(0.35,Math.min(1,op/full)));}}
  return o;}
+function halfShut(f){  // 굽기에서 꼭 닫는 프레임 (입 다묾 · 닫힘 자리의 구간)
+ for(const sg of D.segs){if(f<sg.fs||f>sg.fe)continue;
+  if(sg.px!==undefined&&sg.px!==null&&sg.px<900){
+   const w=padWHalf(sg.px,sg.py);let m=0;
+   for(const k in w)m=Math.max(m,w[k]);
+   if(m<0.02)return true;}
+  else if(sg.v==='_N')return true;}
+ return false;}
 function nearestV(x,y){let bv='_A',bd=1e9;
  for(const k in (D.vmap||{})){const v=D.vmap[k];
   const d=(v[0]-x)*(v[0]-x)+(v[1]-y)*(v[1]-y);
@@ -9386,6 +9437,7 @@ function bakedPos(fr){
  if(D&&D.half){  // 모음 슬라이더 방식: 구워질 값(앞뒤 한 프레임 다듬기)에서 역산
   const a=halfWAt(fr-1),b=halfWAt(fr),c=halfWAt(fr+1),w={};
   for(const k in b)w[k]=0.25*a[k]+0.5*b[k]+0.25*c[k];
+  if(halfShut(fr))for(const k in w)w[k]=0;  // 입 다묾: 닫힘 자리에 딱
   return padPosHalf(w);}
  // 현재 프레임의 패드 위치: 굽기 폴리라인 재현
  const bl=(D.blend===undefined?2:D.blend);
@@ -9425,6 +9477,7 @@ function bakedPos(fr){
   Math.max(-1,Math.min(1,ev(ptsy,fr)))];}
 function segPos(sg){if(sg.px!==undefined&&sg.px!==null&&sg.px<900)
   return [sg.px,sg.py];
+ if(D.half&&sg.v==='_N')return [0,0];  // 입 다묾 = 패드 아래 가운데 (닫힘 그림)
  return (D.vmap&&D.vmap[sg.v])||null;}
 function segLabel(sg){if(D&&D.sprite)return '';
  if(sg.v==='_N')return '-';
@@ -9964,6 +10017,26 @@ function setLevel(v){if(!D)return;
  if(i<0){hist.pop();return;}
  sel=i;const sg=D.segs[i];sg.v=v;sg.px=999;sg.py=999;
  pushSegs();draw();}
+function lipClose(){  // 재생 헤드 프레임에 한 프레임짜리 입 다묾 (입술소리)
+ if(!D)return;
+ const end=D.start+D.opens.length-1;
+ const f=Math.max(D.start,Math.min(end,Math.round(frame)));
+ const cur=D.segs.find(sg=>sg.fs<=f&&f<=sg.fe);
+ pushHist();
+ if(cur&&cur.v==='_N'&&cur.fs===f&&cur.fe===f){  // 다시 누르면 없앰
+  const i=D.segs.indexOf(cur);D.segs.splice(i,1);
+  const p=D.segs[i-1];
+  if(p&&p.fe===f-1&&p.v!=='_N'){p.fe=f;
+   const q=D.segs[i];  // 갈라졌던 구간을 다시 하나로
+   if(q&&q.fs===f+1&&q.v===p.v&&q.px===p.px&&q.py===p.py){
+    p.fe=q.fe;D.segs.splice(i,1);}}
+  sel=Math.max(0,Math.min(i-1,D.segs.length-1));
+  draw();pushSegs();return;}
+ carve(f,f);D.segs.push({fs:f,fe:f,v:'_N',px:999,py:999});
+ D.segs.sort((p,q)=>p.fs-q.fs);
+ sel=D.segs.findIndex(s9=>s9.fs===f);
+ draw();pushSegs();}
+function lipsOpt(on){post('/lipsopt',{on:on?1:0});}
 function addSeg(){if(!D)return;
  pushHist();
  let a,b;
@@ -10352,6 +10425,8 @@ document.getElementById('sf').addEventListener('change',e=>{
    if(e.key==='Enter')e.target.blur();});});
  clusNames();
  if(D.haspad)pad.style.display='block';
+ if(D.half){document.getElementById('lorow').style.display='flex';
+  document.getElementById('lochk').checked=(D.lips!==false);}
  if(D.half){document.getElementById('bdrow').style.display='flex';
   bendInit();}
  D.seqr=(D.seqr||[]).map(r=>Array.isArray(r)?{fs:r[0],fe:r[1],n:r[2]}:r);
@@ -10462,6 +10537,16 @@ def _lipsync_html():
                   _tr(_tr("대사를 적어 둔 모든 클러스터를 한 번에 맞춥니다")))
     h = h.replace("{CL_NOTX}", _tr(_tr("먼저 클러스터에 대사를 적어 주세요")))
     h = h.replace("{TX_PH}", _tr(_tr("대사 입력")))
+    h = h.replace("{LC_L}", _tr(_tr("입술 닫기")))
+    h = h.replace("{LC_TIP}",
+                  _tr(_tr("재생 헤드 프레임에 한 프레임짜리 입 다묾 구간을 "
+                          "넣습니다 (ㅁ·ㅂ·ㅃ·ㅍ 자리). 그 프레임에서 다시 "
+                          "누르면 없앱니다")))
+    h = h.replace("{LO_L}", _tr(_tr("입술소리에서 입 닫기")))
+    h = h.replace("{LO_TIP}",
+                  _tr(_tr("대사로 맞출 때 ㅁ·ㅂ·ㅃ·ㅍ (첫소리와 받침) 자리에 "
+                          "한 프레임짜리 입 다묾 구간을 넣어 입술이 붙었다 "
+                          "떨어지게 합니다")))
     h = h.replace("{BD_L}", _tr(_tr("입꼬리")))
     h = h.replace("{BD_TIP}",
                   _tr(_tr("입꼬리: 왼쪽 = 내려감, 오른쪽 = 올라감. 끄는 동안 "

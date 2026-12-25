@@ -3,6 +3,20 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('입술 닫기', 'Close lips', '唇を閉じる', '闭唇'),
+    ('입술소리에서 입 닫기', 'Close on lip sounds', '唇音で口を閉じる', '唇音时闭嘴'),
+    ('재생 헤드 프레임에 한 프레임짜리 입 다묾 구간을 넣습니다 (ㅁ·ㅂ·ㅃ·ㅍ 자리). 그 프레임에서 다시 누르면 없앱니다',
+     'Inserts a one-frame closed-mouth segment at the playhead (for m / b / p sounds). Press again on that frame to remove it',
+     '再生ヘッドのフレームに1フレームの「口を閉じる」区間を入れます（マ行・バ行・パ行の位置）。同じフレームでもう一度押すと消えます',
+     '在播放头所在帧插入一帧的闭嘴区间（用于 m / b / p 音）。在该帧再按一次即可移除'),
+    ('대사로 맞출 때 ㅁ·ㅂ·ㅃ·ㅍ (첫소리와 받침) 자리에 한 프레임짜리 입 다묾 구간을 넣어 입술이 붙었다 떨어지게 합니다',
+     'When aligning to a line, inserts a one-frame closed-mouth segment at each m / b / p sound (syllable start and final consonant) so the lips meet and part',
+     'セリフに合わせるとき、マ行・バ行・パ行（子音とパッチム）の位置に1フレームの「口を閉じる」区間を入れて、唇が付いて離れるようにします',
+     '按台词对齐时，在每个 m / b / p 音（声母和韵尾）处插入一帧的闭嘴区间，使嘴唇先合上再张开'),
+    ("대사로 맞출 때 ㅁ·ㅂ·ㅃ·ㅍ (첫소리와 받침) 자리에 한 프레임짜리 '입 다묾' 구간을 넣어 입술이 붙었다 떨어지게 합니다",
+     'When aligning to a line, inserts a one-frame closed-mouth segment at each m / b / p sound (syllable start and final consonant) so the lips meet and part',
+     'セリフに合わせるとき、マ行・バ行・パ行（子音とパッチム）の位置に1フレームの「口を閉じる」区間を入れて、唇が付いて離れるようにします',
+     '按台词对齐时，在每个 m / b / p 音（声母和韵尾）处插入一帧的闭嘴区间，使嘴唇先合上再张开'),
     ('입꼬리: 왼쪽 = 내려감, 오른쪽 = 올라감. 끄는 동안 얼굴에 바로 보이고, 놓으면 재생 헤드 프레임에 적습니다 (오토 키가 켜져 있으면 키로). 더블클릭 = 0',
      'Mouth corners: left = down, right = up. Shown on the face while dragging; on release it is written at the playhead frame (as a key when Auto Key is on). Double-click = 0',
      '口角：左 = 下がる、右 = 上がる。ドラッグ中は顔にすぐ反映され、離すと再生ヘッドのフレームに書き込みます（オートキーがオンならキーとして）。ダブルクリック = 0',
