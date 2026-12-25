@@ -784,6 +784,68 @@ def run():
     except Exception as e9:
         check("lipsync script: parsed, aligned, wrong script rejected", False,
               str(e9))
+    # ---- 편집기: 클러스터에 대사를 적어 그 범위만 맞추기 ----
+    try:
+        import wave as _wv9
+        from face_shapekey_rig import core as CO9
+        rng9 = LB.np.random.default_rng(4)
+        x9, lab9 = LB.synth(LB.SETS["KR"], 1.0, 130, rng9, ntok=8)
+        tk9 = LB.synth.last
+        wp9 = os.path.join(tempfile.gettempdir(), "fskr_check_lip.wav")
+        with _wv9.open(wp9, "wb") as w9:
+            w9.setnchannels(1)
+            w9.setsampwidth(2)
+            w9.setframerate(LB.SR)
+            w9.writeframes((x9 * 32767).astype("<i2").tobytes())
+        CO9._lipsync_topmost_try = lambda *a9, **k9: None
+        import webbrowser as _wb9
+        _wb9.open = lambda *a9, **k9: True
+        sc9 = bpy.context.scene
+        fps9 = sc9.render.fps / sc9.render.fps_base
+        bpy.context.view_layer.objects.active = rig
+        ok9 = 'FINISHED' in bpy.ops.fskr.lipsync(filepath=wp9, frame_start=10)
+        if not ok9 or AT.atlas_sprite_lip(s):
+            print("  (cluster line check skipped: lipsync not set up here)")
+        else:
+            # 뒤쪽 절반만 클러스터로 잡아 대사를 넣음
+            mid9 = len(tk9) // 2
+            fa9 = 10 + int(tk9[mid9][1] * fps9) - 1
+            fb9 = 10 + int(tk9[-1][2] * fps9) + 1
+            tx9 = " ".join(LB._KO[v9] for v9, _a, _b in tk9[mid9:])
+            before9 = [(g.fs, g.fe, g.vowel) for g in s.lipsync_segs
+                       if g.fe < fa9]
+            n9, bad9 = CO9._lipsync_align_clusters(s, [(fa9, fb9, tx9)])
+            # (경계에 걸쳐 있던 구간은 범위 밖 부분만 남으므로 그건 빼고 비교)
+            after9 = [(g.fs, g.fe, g.vowel) for g in s.lipsync_segs
+                      if g.fe < fa9 and ((g.fs, g.fe, g.vowel) in before9
+                                         or g.fe != fa9 - 1)]
+            got9 = [g.vowel for g in s.lipsync_segs
+                    if g.fs >= fa9 and g.fe <= fb9]
+            want9 = [v9 for v9, _a, _b in tk9[mid9:]]
+
+            def sq9(l9):
+                return [v9 for n8, v9 in enumerate(l9)
+                        if n8 == 0 or l9[n8 - 1] != v9]
+            n0, bad0 = CO9._lipsync_align_clusters(
+                s, [(fa9, fb9, "가나다라마바사" * 20)])
+            cl9 = CO9._clus_list([[1, 2], [3, 4, "a", "b", "대사"]])
+            check("lipsync editor: a cluster's line re-times only that range",
+                  n9 == 1 and not bad9 and sq9(got9) == sq9(want9)
+                  and before9 == after9 and n0 == 0 and len(bad0) == 1
+                  and cl9 == [[1, 2, "", "", ""], [3, 4, "a", "b", "대사"]],
+                  "aligned %d, got %s want %s, outside same %s, bad line -> %d"
+                  % (n9, "".join(v9[1] for v9 in sq9(got9)),
+                     "".join(v9[1] for v9 in sq9(want9)),
+                     before9 == after9, n0))
+        try:
+            s.lipsync_segs.clear()
+            s.lipsync_open = "[]"
+            s.lipsync_clus = "[]"
+        except Exception:
+            pass
+    except Exception as e9:
+        check("lipsync editor: a cluster's line re-times only that range",
+              False, str(e9))
 
     # ---- 감정표현 Plane 이 숨겨져 있으면: 경고가 뜨고, 칸을 켜면 다시 보임 ----
     from face_shapekey_rig import emote as EM

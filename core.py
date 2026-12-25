@@ -7775,6 +7775,124 @@ def _lipsync_markers_clear(scene):
     return n9
 
 
+def _clus_list(raw):
+    """클러스터 목록을 [[시작, 끝, 시작 이름, 끝 이름, 대사]] 로 정돈."""
+    out = []
+    for e9 in (raw or []):
+        try:
+            out.append([int(e9[0]), int(e9[1]),
+                        str(e9[2]) if len(e9) > 2 else "",
+                        str(e9[3]) if len(e9) > 3 else "",
+                        str(e9[4]) if len(e9) > 4 else ""])
+        except Exception:
+            continue
+    return out
+
+
+_ALIGN_AUDIO = {"key": None, "data": None, "sr": 0}
+
+
+def _lipsync_align_clusters(s, items):
+    """클러스터에 적은 대사로 그 범위의 모음 구간을 다시 만든다.
+    items = [(시작 프레임, 끝 프레임, 대사)]. 모음은 글자에서 정하고 소리로는
+    각 음절의 타이밍만 맞춘다. 돌려주는 값: (맞춘 수, [못 맞춘 까닭 문자열])."""
+    import os
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    start = int(s.lipsync_start)
+    try:
+        opens0 = json.loads(s.lipsync_open or "[]")
+    except Exception:
+        opens0 = []
+    n_all = len(opens0)
+    if not n_all:
+        return 0, [_tr("립싱크 데이터가 없습니다")]
+    try:
+        from . import atlas as _at9
+        if _at9.atlas_sprite_lip(s):
+            return 0, [_tr("입 벌림 단계 방식에서는 대사 맞추기를 쓸 수 없습니다")]
+    except Exception:
+        pass
+    path = bpy.path.abspath(str(getattr(s, "lipsync_audio", "")) or "")
+    if not path or not os.path.exists(path):
+        return 0, [_tr("오디오 파일을 찾을 수 없습니다")]
+    key = (path, os.path.getmtime(path))
+    if _ALIGN_AUDIO["key"] != key:
+        data9, sr9 = _read_audio_mono(path)
+        _ALIGN_AUDIO.update({"key": key, "data": data9, "sr": sr9})
+    data, sr = _ALIGN_AUDIO["data"], _ALIGN_AUDIO["sr"]
+    from .lipsync_an import analyze_script, script_syllables
+    keep = {"open": s.lipsync_open, "start": int(s.lipsync_start),
+            "idx": int(s.lipsync_idx),
+            "fps": float(getattr(s, "lipsync_fps", fps))}
+    segs = [(int(it.fs), int(it.fe), str(it.vowel), float(it.px),
+             float(it.py)) for it in s.lipsync_segs]
+    done, bad = 0, []
+    for a, b, tx in items:
+        a, b = int(a), int(b)
+        nm = "%d~%d" % (a, b)
+        if not script_syllables(tx):
+            bad.append(_tr("%s: 읽을 글자(한글 · 가나)가 없습니다") % nm)
+            continue
+        a0 = max(start, a - 1)
+        b0 = min(start + n_all - 1, b + 1)
+        if b0 - a0 < 1:
+            continue
+        i0 = max(0, int(round((a0 - start) / fps * sr)))
+        i1 = min(len(data), int(round((b0 + 1 - start) / fps * sr)))
+        sl = data[i0:i1]
+        fr = None
+        if len(sl) > sr // 20:
+            try:
+                fr = analyze_script(sl, sr, fps, 1.0, 0.06, 0.35, tx)
+            except Exception as e:
+                print("FSKR lipsync align:", e)
+        if fr is None:
+            bad.append(_tr("%s: 대사를 소리에 맞추지 못했습니다 (음절 수가 이 "
+                           "구간의 소리에 비해 너무 많거나 적습니다)") % nm)
+            continue
+        fr = fr[:b0 - a0 + 1]
+        # 구간 만들기는 기존 함수를 그대로 씀 (패드 위치 합성 포함)
+        try:
+            _lipsync_build_segs(s, fr, a0)
+            new = [(int(it.fs), int(it.fe), str(it.vowel), float(it.px),
+                    float(it.py)) for it in s.lipsync_segs]
+        finally:
+            s.lipsync_open = keep["open"]
+            s.lipsync_start = keep["start"]
+            s.lipsync_idx = keep["idx"]
+            try:
+                s.lipsync_fps = keep["fps"]
+            except Exception:
+                pass
+        out = []
+        for fs9, fe9, v9, px9, py9 in segs:     # 이 범위 밖의 것만 남김
+            if fe9 < a or fs9 > b:
+                out.append((fs9, fe9, v9, px9, py9))
+                continue
+            if fs9 < a:
+                out.append((fs9, a - 1, v9, px9, py9))
+            if fe9 > b:
+                out.append((b + 1, fe9, v9, px9, py9))
+        for fs9, fe9, v9, px9, py9 in new:
+            fs9, fe9 = max(a, fs9), min(b, fe9)
+            if fe9 >= fs9:
+                out.append((fs9, fe9, v9, px9, py9))
+        out.sort()
+        segs = out
+        done += 1
+    s.lipsync_segs.clear()
+    for fs9, fe9, v9, px9, py9 in segs:
+        it = s.lipsync_segs.add()
+        it.fs, it.fe = fs9, fe9
+        try:
+            it.vowel = v9
+        except TypeError:
+            pass
+        it.px, it.py = px9, py9
+    return done, bad
+
+
 def _mk_names(ab9, i9):
     """클러스터 항목에서 시작/끝 마커 이름 결정.
 
@@ -7930,9 +8048,8 @@ def _lipsync_resample(s, scene):
         s.lipsync_clus = json.dumps(
             [[start + int(round((int(e9[0]) - start) * r9)),
               start + int(round((int(e9[1]) - start) * r9)),
-              str(e9[2]) if len(e9) > 2 else "",
-              str(e9[3]) if len(e9) > 3 else ""]
-             for e9 in cl9])
+              e9[2], e9[3], e9[4]]
+             for e9 in _clus_list(cl9)], ensure_ascii=False)
         if cl9:
             _lipsync_markers_build(s, scene)
     except Exception:
@@ -8204,17 +8321,39 @@ def _lipsrv_tick():
                     pass
             elif path == "/clus":
                 try:
-                    cl9 = [[int(e9[0]), int(e9[1]),
-                            str(e9[2]) if len(e9) > 2 else "",
-                            str(e9[3]) if len(e9) > 3 else ""]
-                           for e9 in (pl.get("clus") or [])]
-                    s.lipsync_clus = json.dumps(cl9)
+                    cl9 = _clus_list(pl.get("clus"))
+                    s.lipsync_clus = json.dumps(cl9, ensure_ascii=False)
                     if pl.get("gap"):
                         s.lipsync_mk_gap = max(1, int(pl.get("gap")))
                     if pl.get("mark"):
                         _lipsync_markers_build(s, bpy.context.scene)
                 except Exception:
                     pass
+            elif path == "/align":
+                # 클러스터에 적은 대사로 그 범위의 모음 구간을 다시 만듦
+                try:
+                    if pl.get("clus") is not None:
+                        s.lipsync_clus = json.dumps(
+                            _clus_list(pl.get("clus")), ensure_ascii=False)
+                    its9 = [(int(e9[0]), int(e9[1]), str(e9[2]))
+                            for e9 in (pl.get("items") or [])
+                            if str(e9[2]).strip()]
+                    n9a, bad9 = _lipsync_align_clusters(s, its9)
+                    init9a = json.loads(_LIPSRV.get("init") or "{}")
+                    init9a["segs"] = [
+                        {"fs": int(it.fs), "fe": int(it.fe),
+                         "v": it.vowel, "px": float(it.px),
+                         "py": float(it.py)} for it in s.lipsync_segs]
+                    init9a["clus"] = json.loads(s.lipsync_clus or "[]")
+                    with _LIPSRV["lock"]:
+                        _LIPSRV["init"] = json.dumps(init9a)
+                    _LIPSRV["rev"] += 1
+                    if bad9:
+                        import time as _t9a
+                        _LIPSRV["err"] = ("\n".join(bad9)
+                                          + "\u200b" * (int(_t9a.time()) % 7))
+                except Exception as e9a:
+                    print("FSKR lipsync align:", e9a)
             elif path == "/blend":
                 try:
                     s.lipsync_blend = max(0, min(12,
@@ -8238,10 +8377,7 @@ def _lipsrv_tick():
                 if pl.get("clus") is not None:
                     try:
                         s.lipsync_clus = json.dumps(
-                            [[int(e9[0]), int(e9[1]),
-                              str(e9[2]) if len(e9) > 2 else "",
-                              str(e9[3]) if len(e9) > 3 else ""]
-                             for e9 in (pl.get("clus") or [])])
+                            _clus_list(pl.get("clus")), ensure_ascii=False)
                         if pl.get("gap"):
                             s.lipsync_mk_gap = max(1, int(pl.get("gap")))
                         if path == "/apply":
@@ -8757,6 +8893,19 @@ canvas{display:block}
     <input id="cnb" class="cni" placeholder="{CL_NB}" title="{CL_NM}"
      style="display:none">
    </div>
+   <div id="cltx" style="display:none;gap:6px;align-items:center;
+    justify-content:flex-end">
+    <input id="ctxt" class="cni" placeholder="{CL_TX}" title="{CL_TX_TIP}"
+     style="width:250px;text-align:left">
+    <button class="cb" id="clal" onclick="clusAlign(false)"
+     title="{CL_AL}">{CL_AL_L}</button>
+   </div>
+   <div id="clrow" style="justify-content:flex-end">
+    <button class="cb" id="clmg" onclick="clusMerge()"
+     title="{CL_MG}">{CL_MG_L}</button>
+    <button class="cb" id="clall" onclick="clusAlign(true)"
+     title="{CL_ALL}">{CL_ALL_L}</button>
+   </div>
   </div>
   <div style="display:flex;gap:8px">
    <button class="v" id="ontop" onclick="ontopTgl()"
@@ -9256,6 +9405,14 @@ function draw(){if(!D)return;const L=layout();
    ctx.lineWidth=on?2:1.5;
    ctx.strokeRect(x0,L.wave.y+1,x1-x0,L.wave.h-2);
    ctx.lineWidth=1;
+   if((c.tx||'').trim()&&x1-x0>24){  // 이 클러스터의 대사
+    ctx.save();
+    ctx.beginPath();ctx.rect(x0+2,L.wave.y+2,x1-x0-4,18);ctx.clip();
+    ctx.font='12px sans-serif';ctx.textAlign='left';
+    ctx.textBaseline='top';
+    ctx.fillStyle=on?'#fff':'rgba(255,225,220,0.9)';
+    ctx.fillText(c.tx.trim(),Math.max(x0,L.wave.x)+5,L.wave.y+5);
+    ctx.restore();}
    // 양 끝 점선 + 삼각형 + 이름 (블렌더 마커처럼, 립싱크 바 아래)
    const nm=(i+1<10?'0':'')+(i+1);
    const dfa='LS_'+nm+'A',dfb='LS_'+nm+'B';
@@ -9341,11 +9498,16 @@ function clusNames(){  // 선택 상태에 맞춰 이름칸 갱신
  const h=document.getElementById('clnmh');
  const ia=document.getElementById('cna');
  const ib=document.getElementById('cnb');
+ const tr9=document.getElementById('cltx');
+ const it9=document.getElementById('ctxt');
  if(!D||clSel===null||!D.clus[clSel]){
   h.style.display='';ia.style.display='none';ib.style.display='none';
+  tr9.style.display='none';
   return;}
  const c=D.clus[clSel];
  h.style.display='none';ia.style.display='';ib.style.display='';
+ tr9.style.display='flex';
+ if(document.activeElement!==it9)it9.value=c.tx||'';
  if(document.activeElement!==ia)ia.value=c.na||'';
  if(document.activeElement!==ib)ib.value=c.nb||'';
  const nm='LS_'+((clSel+1<10?'0':'')+(clSel+1));
@@ -9354,6 +9516,38 @@ function clusName(which,v){
  if(!D||clSel===null||!D.clus[clSel])return;
  D.clus[clSel][which]=(v||'').trim();
  clusPush(true);draw();}
+function clusText(v){  // 고른 클러스터의 대사
+ if(!D||clSel===null||!D.clus[clSel])return;
+ D.clus[clSel].tx=(v||'').trim();
+ clusPush(false);draw();}
+function clusAlign(all){  // 대사로 맞추기: 모음은 글자에서, 소리는 타이밍만
+ if(!D)return;
+ const it9=document.getElementById('ctxt');
+ if(clSel!==null&&D.clus[clSel]&&document.activeElement===it9)
+  D.clus[clSel].tx=(it9.value||'').trim();
+ let its=[];
+ if(all)its=(D.clus||[]).filter(c=>(c.tx||'').trim());
+ else{
+  if(clSel===null||!D.clus[clSel]){alert('{CL_NOPICK}');return;}
+  if(!(D.clus[clSel].tx||'').trim()){alert('{CL_NOTX}');return;}
+  its=[D.clus[clSel]];}
+ if(!its.length){alert('{CL_NOTX}');return;}
+ pushHist();
+ localEdit=0;
+ post('/align',{items:its.map(c=>[c.a,c.b,c.tx||'']),
+  clus:D.clus.map(c=>[c.a,c.b,c.na||'',c.nb||'',c.tx||''])});}
+function clusMerge(){  // 고른 클러스터를 다음 것과 합침
+ if(!D)return;
+ if(clSel===null||!D.clus[clSel]){alert('{CL_NOPICK}');return;}
+ let i=clSel;
+ if(i>=D.clus.length-1)i=D.clus.length-2;
+ if(i<0)return;
+ pushHist();
+ const p=D.clus[i],q=D.clus[i+1];
+ const m={a:Math.min(p.a,q.a),b:Math.max(p.b,q.b),
+  na:p.na||'',nb:q.nb||'',
+  tx:[(p.tx||'').trim(),(q.tx||'').trim()].filter(x=>x).join(' ')};
+ D.clus.splice(i,2,m);clSel=i;clusPush(true);clusNames();draw();}
 function clusFromSel(){  // 선택 영역으로 클러스터 만들기
  if(!D)return;
  if(selA===null||selB===null){alert('{CL_NOSEL}');return;}
@@ -9361,7 +9555,7 @@ function clusFromSel(){  // 선택 영역으로 클러스터 만들기
  if(b<a)return;
  pushHist();
  D.clus=D.clus||[];
- D.clus.push({a:a,b:b,na:'',nb:''});
+ D.clus.push({a:a,b:b,na:'',nb:'',tx:''});
  D.clus.sort((p,q)=>p.a-q.a);
  clSel=D.clus.findIndex(c=>c.a===a&&c.b===b);
  clusPush(true);clusNames();draw();}
@@ -9375,8 +9569,8 @@ function clusSplit(){  // 재생 헤드 위치에서 클러스터 쪼개기
  if(i<0){alert('{CL_NOSPL}');return;}
  pushHist();
  const c=D.clus[i];
- const left={a:c.a,b:f-1,na:c.na||'',nb:''};
- const right={a:f,b:c.b,na:'',nb:c.nb||''};
+ const left={a:c.a,b:f-1,na:c.na||'',nb:'',tx:c.tx||''};
+ const right={a:f,b:c.b,na:'',nb:c.nb||'',tx:''};
  D.clus.splice(i,1,left,right);
  clSel=i+1;clusPush(true);clusNames();draw();}
 function clusDelSel(){  // 선택한 클러스터만 삭제
@@ -9387,10 +9581,10 @@ function clusGap(){let g=parseInt(
   document.getElementById('cgap').value);
  if(isNaN(g)||g<1)g=8;return g;}
 function clusPush(mark){if(!D)return;
- post('/clus',{clus:D.clus.map(c=>[c.a,c.b,c.na||'',c.nb||'']),
+ post('/clus',{clus:D.clus.map(c=>[c.a,c.b,c.na||'',c.nb||'',c.tx||'']),
   gap:clusGap(),mark:!!mark});}
-function clusGen(){if(!D)return;
- pushHist();
+function clusGen(auto){if(!D)return;
+ if(!auto)pushHist();
  const g=clusGap(),th=0.02,n=D.opens.length,runs=[];
  let i=0;
  while(i<n){if(D.opens[i]<=th){i++;continue;}
@@ -9417,7 +9611,7 @@ function clusGen(){if(!D)return;
    mg[mg.length-1].b=Math.max(mg[mg.length-1].b,c.b);
   else mg.push(c);});
  D.clus=mg;
- clSel=null;clusPush(true);clusNames();draw();}
+ clSel=null;clusPush(!auto);clusNames();draw();}
 function clusClear(){if(!D||!(D.clus||[]).length)return;
  pushHist();
  D.clus=[];clSel=null;clusPush(true);clusNames();draw();}
@@ -9425,7 +9619,7 @@ function clusDel(i){if(!D||i===null||!D.clus[i])return;
  pushHist();
  D.clus.splice(i,1);clSel=null;clusPush(true);clusNames();draw();}
 function applySegs(){post('/apply',{segs:D.segs,
- clus:(D.clus||[]).map(c=>[c.a,c.b,c.na||'',c.nb||'']),
+ clus:(D.clus||[]).map(c=>[c.a,c.b,c.na||'',c.nb||'',c.tx||'']),
  gap:clusGap()});}
 function toggleLoop(){loop=!loop;
  document.getElementById('loop').classList.toggle('on',loop);}
@@ -9785,7 +9979,7 @@ async function poll(){try{const r=await fetch('/state');
     const ri=await fetch('/init');const ni=await ri.json();
     D.segs=ni.segs;D.opens=ni.opens;sbound=null;
     if(ni.clus){D.clus=ni.clus.map(c=>({a:c[0],b:c[1],
-     na:c[2]||'',nb:c[3]||''}));clusNames();}
+     na:c[2]||'',nb:c[3]||'',tx:c[4]||''}));clusNames();}
     if(typeof ni.fps==='number'&&ni.fps>0)D.fps=ni.fps;
     if(typeof ni.start==='number'){D.start=ni.start;
      document.getElementById('sf').value=D.start;}
@@ -9810,8 +10004,16 @@ document.getElementById('sf').addEventListener('change',e=>{
  post('/start',{f:nf});draw();});
 (async()=>{const r=await fetch('/init');D=await r.json();
  D.clus=(D.clus||[]).map(c=>({a:c[0],b:c[1],
-  na:c[2]||'',nb:c[3]||''}));
+  na:c[2]||'',nb:c[3]||'',tx:c[4]||''}));
  if(D.cgap)document.getElementById('cgap').value=D.cgap;
+ {const el=document.getElementById('ctxt');
+  el.addEventListener('change',e=>clusText(e.target.value));
+  el.addEventListener('keydown',e=>{
+   e.stopPropagation();
+   if(e.key==='Enter'){clusText(e.target.value);e.target.blur();
+    clusAlign(false);}});}
+ // 클러스터가 아직 없으면 말소리 덩어리를 자동으로 찾아 둠 (마커는 안 만듦)
+ if(!D.clus.length&&(D.opens||[]).length&&!D.sprite)clusGen(true);
  ['cna','cnb'].forEach((id,k)=>{
   const el=document.getElementById(id);
   el.addEventListener('change',e=>clusName(k?'nb':'na',e.target.value));
@@ -9911,6 +10113,22 @@ def _lipsync_html():
                       "둘로 나눕니다")))
     h = h.replace("{CL_DEL_L}", _tr(_tr("선택 삭제")))
     h = h.replace("{CL_DEL}", _tr(_tr("선택한 클러스터 하나만 삭제")))
+    h = h.replace("{CL_TX_TIP}",
+                  _tr(_tr("이 클러스터에서 말하는 대사. 모음(아·이·우·에·오)은 "
+                          "글자에서 정하고 소리로는 타이밍만 맞춥니다. 괄호 안은 "
+                          "읽지 않습니다. Enter = 맞추기")))
+    h = h.replace("{CL_TX}", _tr(_tr("대사 (Enter = 맞추기)")))
+    h = h.replace("{CL_AL_L}", _tr(_tr("대사로 맞추기")))
+    h = h.replace("{CL_AL}",
+                  _tr(_tr("이 클러스터의 모음 구간을 대사대로 다시 만듭니다")))
+    h = h.replace("{CL_MG_L}", _tr(_tr("다음과 합치기")))
+    h = h.replace("{CL_MG}",
+                  _tr(_tr("선택한 클러스터를 바로 다음 클러스터와 하나로 "
+                          "합칩니다 (대사도 이어 붙임)")))
+    h = h.replace("{CL_ALL_L}", _tr(_tr("전부 대사로 맞추기")))
+    h = h.replace("{CL_ALL}",
+                  _tr(_tr("대사를 적어 둔 모든 클러스터를 한 번에 맞춥니다")))
+    h = h.replace("{CL_NOTX}", _tr(_tr("먼저 클러스터에 대사를 적어 주세요")))
     h = h.replace("{CL_NOSEL}",
                   _tr(_tr("먼저 파형에서 범위를 드래그해 선택하세요")))
     h = h.replace("{CL_NOSPL}",

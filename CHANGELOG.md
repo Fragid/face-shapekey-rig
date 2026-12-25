@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.0.400
+
+- Lipsync editor: the script is now entered **per cluster** instead of in the
+  N panel (the 1.0.399 panel field is removed).
+  - Clusters carry a line (`[a, b, nameA, nameB, line]`); a "Line" field
+    appears for the selected cluster and the text is drawn on the cluster.
+  - "Align to line" / Enter re-times only that cluster's vowel segments
+    (`/align` → `_lipsync_align_clusters`); "Align all to lines".
+  - "Merge with next" joins two clusters and their lines; split keeps the
+    line on the left part.
+  - Clusters are detected automatically when the editor opens with none
+    (no timeline markers until the user edits or applies).
+- tests/check.py: per-cluster alignment check.
+
 ## v1.0.399
 
 - Auto lipsync: optional **script**. With the spoken line given (Hangul or

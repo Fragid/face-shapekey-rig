@@ -4232,11 +4232,6 @@ class FSKR_PT_atlas(bpy.types.Panel):
                      if any(is_morph(a) for a in s.atlases)
                      else _tr("시트의 '립싱크에 사용'을 켜 주세요"),
                      icon='INFO')
-        c9 = lb.column(align=True)
-        c9.enabled = atlas_lip_enabled(s)
-        c9.label(text=_tr("대본 (넣으면 모음을 글자에서 정함)"),
-                 icon='FILE_TEXT')
-        c9.prop(s, "lipsync_script", text="")
         r = lb.row(align=True)
         r.enabled = atlas_lip_enabled(s)
         r.operator("fskr.lipsync", icon='SPEAKER')

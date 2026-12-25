@@ -4111,8 +4111,9 @@ class FSKR_OT_lipsync(bpy.types.Operator, ImportHelper):
     use_sound: bpy.props.BoolProperty(
         name="사운드 스트립 추가", default=True,
         description="시퀀서에 오디오를 넣어 재생 시 소리가 같이 나오게 합니다")
+    # (대사는 편집기에서 클러스터마다 넣는다. 이 칸은 스크립트로 부를 때만 씀)
     script: bpy.props.StringProperty(
-        name="대본", default="",
+        name="대본", default="", options={'HIDDEN', 'SKIP_SAVE'},
         description="이 오디오의 대사. 넣으면 모음(아·이·우·에·오)은 글자에서 "
                     "정하고 소리로는 타이밍만 맞춥니다. 괄호 안(지문)은 읽지 "
                     "않습니다. 한글과 일본어 가나를 읽습니다. 비워 두면 소리만으로 "
@@ -4125,7 +4126,7 @@ class FSKR_OT_lipsync(bpy.types.Operator, ImportHelper):
 
     def invoke(self, context, event):
         self.frame_start = context.scene.frame_current
-        self.script = context.scene.fskr.lipsync_script
+        self.script = ""
         return ImportHelper.invoke(self, context, event)
 
     def execute(self, context):
