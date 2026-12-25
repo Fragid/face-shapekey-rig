@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.417
+
+- Internal (no behaviour, UI or file-format change): once-per-place error
+  logging applied to eye (129 places; 3 clean-up-only places
+  left as is).
+
 ## v1.0.416
 
 - Internal (no behaviour, UI or file-format change): once-per-place error

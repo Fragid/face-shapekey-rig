@@ -41,6 +41,7 @@ from .core import (
     _tr,
 )
 from . import atlas as AT
+from .quiet import note as _quiet
 
 
 _EN.update({
@@ -139,7 +140,7 @@ def _owner(layer):
                 if L == layer:
                     return st
     except Exception:
-        pass
+        _quiet()
     return None
 
 
@@ -181,7 +182,7 @@ def _pv_cell_ensure(rig, cp, n):
     try:
         PV(rig).id_properties_ui(p).update(min=-1, max=max(0, n - 1))
     except Exception:
-        pass
+        _quiet()
 
 
 def part_cell_now(rig, st, L):
@@ -211,7 +212,7 @@ def part_edit_show(st, L, v):
         if ob is not None:
             ob.update_tag()
     except Exception:
-        pass
+        _quiet()
 
 
 def _pv_wired_or_build(s, st, cp):
@@ -249,7 +250,7 @@ def _part_edit_cb(self, context):
         try:
             VT(rig)
         except Exception:
-            pass
+            _quiet()
     _redraw_ui(context)
 
 
@@ -350,10 +351,10 @@ def _thumbs_tick():
                 try:
                     AT._thumbs_build(_Duck(u, L))
                 except Exception:
-                    pass
+                    _quiet()
         _redraw_ui(bpy.context)
     except Exception:
-        pass
+        _quiet()
     _TH_PENDING.clear()
     return None
 
@@ -367,7 +368,7 @@ def _thumbs_request(st, L):
         if not bpy.app.timers.is_registered(_thumbs_tick):
             bpy.app.timers.register(_thumbs_tick, first_interval=0.05)
     except Exception:
-        pass
+        _quiet()
 
 
 # ----- 칸 피커 -----
@@ -428,7 +429,7 @@ def _set_cell(st, L, v, key=None):
         if ob is not None:
             ob.update_tag()
     except Exception:
-        pass
+        _quiet()
 
 
 def _ensure_prop(rig, prop, n):
@@ -439,7 +440,7 @@ def _ensure_prop(rig, prop, n):
                                           soft_min=0, soft_max=max(0, n - 1),
                                           step=1)
     except Exception:
-        pass
+        _quiet()
 
 
 # ----- 레이어 선택지 (마스크 / 칸 따라가기) -----
@@ -495,7 +496,7 @@ def _vis_raw(rig, L, v):
         PV(rig)[_p_vis(ast, aL)] = 1.0 if v else 0.0
         L["show"] = bool(v)
     except Exception:
-        pass
+        _quiet()
 
 
 def sym_built(L):
@@ -541,7 +542,7 @@ def _symon_set(L, v):
         if ob is not None:
             ob.update_tag()
     except Exception:
-        pass
+        _quiet()
     # 처음 켜는 파츠는 복사본 노드를 만들어야 함 (이후엔 값만 바뀜)
     need = False
     if v and not L.get("sym_built", False):
@@ -594,7 +595,7 @@ def _side_set(L, v):
         if ob is not None:
             ob.update_tag()
     except Exception:
-        pass
+        _quiet()
     # 보일 쪽 노드가 없는 예전 머티리얼이면 한 번 다시 만들기
     try:
         mat = bpy.data.materials.get(_MAT_PREFIX + st.uid) if st else None
@@ -659,7 +660,7 @@ def _flip_set(L, v):
         if ob is not None:
             ob.update_tag()
     except Exception:
-        pass
+        _quiet()
     # 반전 노드가 없는 예전 머티리얼이면 한 번 다시 만들기
     try:
         mat = bpy.data.materials.get(_MAT_PREFIX + st.uid) if st else None
@@ -708,7 +709,7 @@ def _vis_set(L, v):
         PV(rig).id_properties_ui(p).update(min=0.0, max=1.0, soft_min=0.0,
                                        soft_max=1.0)
     except Exception:
-        pass
+        _quiet()
     try:
         VT(rig)
         st = _owner(L)
@@ -716,7 +717,7 @@ def _vis_set(L, v):
         if ob is not None:
             ob.update_tag()
     except Exception:
-        pass
+        _quiet()
     if new:     # 예전 머티리얼: 보이기 값을 쓰도록 한 번 다시 만들기
         try:
             st = _owner(L)
@@ -1150,7 +1151,7 @@ def gaze_bones(s, rig):
                 if b in rig.pose.bones and b not in out:
                     out.append(b)
     except Exception:
-        pass
+        _quiet()
     return out
 
 
@@ -1229,7 +1230,7 @@ def gaze_split(s, rig):
                 hold.id_properties_ui(p).update(min=-PAD, max=PAD,
                                                 default=0.0)
             except Exception:
-                pass
+                _quiet()
             table['pose.bones["%s"].location[%d]' % (b, i)] = '["%s"]' % p
     n = _gaze_drivers(rig, hold, table)
     gaze_absorb(rig, bones)
@@ -1284,7 +1285,7 @@ def gaze_key(rig, pb, index=None, group=None):
     try:
         hold.update_tag()
     except Exception:
-        pass
+        _quiet()
 
 
 def gaze_sync(s, rig, from_frame=False):
@@ -1321,7 +1322,7 @@ def gaze_sync(s, rig, from_frame=False):
             try:
                 hold.update_tag()
             except Exception:
-                pass
+                _quiet()
         _GZ_LAST[key] = (val, loc)
 
 
@@ -1347,7 +1348,7 @@ def _mk_gaze(i):
             if self.autokey or ts.use_keyframe_insert_auto:
                 gaze_key(_rig(), pb, i, "Eye Gaze")
         except Exception:
-            pass
+            _quiet()
     return get, set_
 
 
@@ -1358,7 +1359,7 @@ def _stack_items(self, context):
             if st.uid != self.uid:
                 items.append((st.uid, st.name, "", i + 1))
     except Exception:
-        pass
+        _quiet()
     return _stable_items("eys_" + self.uid, items)
 
 
@@ -1392,7 +1393,7 @@ def _pads_tick():
             kw["region"] = next((r for r in area.regions
                                  if r.type == 'WINDOW'), None)
     except Exception:
-        pass
+        _quiet()
     try:
         with ctx.temp_override(**kw):
             c2 = bpy.context
@@ -1424,7 +1425,7 @@ def _pads_tick():
                 try:
                     c2.view_layer.objects.active = prev
                 except Exception:
-                    pass
+                    _quiet()
     except Exception as e:
         print("FSKR eye pads:", e)
     return None
@@ -1435,7 +1436,7 @@ def _pads_schedule():
         if not bpy.app.timers.is_registered(_pads_tick):
             bpy.app.timers.register(_pads_tick, first_interval=0.05)
     except Exception:
-        pass
+        _quiet()
 
 
 # ----- 마커 / 태그 (사용자 정의) -----
@@ -1447,7 +1448,7 @@ def _st_of_coll_item(item, attr):
                 if x == item:
                     return st
     except Exception:
-        pass
+        _quiet()
     return None
 
 
@@ -1682,7 +1683,7 @@ def _atlas_items(self, context):
         for i, a in enumerate(bpy.context.scene.fskr.atlases):
             items.append((a.uid, a.name, "", i + 1))
     except Exception:
-        pass
+        _quiet()
     return _stable_items("eya_%s" % self.lid, items)
 
 
@@ -2079,7 +2080,7 @@ def _px_refresh(s, ast, aL):
             try:
                 fc.driver.expression = fc.driver.expression
             except Exception:
-                pass
+                _quiet()
             touched = True
             hit += 1
         if touched:
@@ -2087,7 +2088,7 @@ def _px_refresh(s, ast, aL):
                 nt.update_tag()
                 m.update_tag()
             except Exception:
-                pass
+                _quiet()
     return hit
 
 
@@ -2127,7 +2128,7 @@ class _CX:
         try:
             VT(self.s.rig)
         except Exception:
-            pass
+            _quiet()
 
 
 def cell_table(s, st, L):
@@ -2231,7 +2232,7 @@ def _mk_cx(key):
             try:
                 VT(rig)
             except Exception:
-                pass
+                _quiet()
             return
         others = x.others()
         e = x.ensure(*x.cur)
@@ -2288,7 +2289,7 @@ def _mk_cx_size(which):
             try:
                 VT(rig)
             except Exception:
-                pass
+                _quiet()
             return
         others = x.others()
         e = x.ensure(*x.cur)
@@ -2388,7 +2389,7 @@ def _sylk_set(self, v):
     try:
         VT(rig)
     except Exception:
-        pass
+        _quiet()
 
 
 BLK_BEND = "BLK_bend_"       # + 파츠 lid: 감을 때 휘는 양 (파츠 높이의 배수)
@@ -2421,7 +2422,7 @@ def _mat_objects(mats):
                    for sl in ob.material_slots):
                 out.append(ob)
         except Exception:
-            pass
+            _quiet()
     return out
 
 
@@ -2797,7 +2798,7 @@ def _wrap_on(cv):
     try:
         wrap_modes(cv)      # 가벼운 모드면 뷰포트/렌더 띄우기를 나눔
     except Exception:
-        pass
+        _quiet()
 
 
 def _lift_cb(self, context):
@@ -2919,14 +2920,14 @@ def part_set_apply(s, st, idx, key=False):
                 key_layer(s, st, L,
                           only={_p_vis(*_anim_source(s, st, L))})
             except Exception:
-                pass
+                _quiet()
     try:
         VT(rig)
         ob = bpy.data.objects.get(st.target)
         if ob is not None:
             ob.update_tag()
     except Exception:
-        pass
+        _quiet()
 
 
 def _blink_cb(self, context):
@@ -3391,7 +3392,7 @@ def _ensure_float(rig, prop, default, lo, hi, soft=None):
             ui.update(min=lo, max=hi, soft_min=lo, soft_max=hi, precision=3,
                       step=1)
     except Exception:
-        pass
+        _quiet()
 
 
 def _p_rot(st, L):
@@ -3645,7 +3646,7 @@ def pin_refresh(st, L):
             try:
                 nt.update_tag()
             except Exception:
-                pass
+                _quiet()
     return hit
 
 
@@ -3674,7 +3675,7 @@ def pin_clear_keys(rig, st, L, n):
             try:
                 PV(rig).keyframe_delete(data_path='["%s"]' % p, frame=fr)
             except Exception:
-                pass
+                _quiet()
         if p in PV(rig).keys():
             PV(rig)[p] = 0.0
 
@@ -3723,7 +3724,7 @@ def _view_empty():
                 not any(e.name in c.objects for c in sc.collection.children_recursive):
             sc.collection.objects.link(e)
     except Exception:
-        pass
+        _quiet()
     e.hide_select = True
     e.hide_render = True
     return e
@@ -3824,7 +3825,7 @@ def _copy_mod(src, dst):
         try:
             setattr(dst, pr.identifier, getattr(src, pr.identifier))
         except Exception:
-            pass
+            _quiet()
 
 
 def over_remove(st):
@@ -3856,7 +3857,7 @@ def over_sync(s, st):
             dims = cv.dimensions
             st["over_dist"] = max(dims.x, dims.y, dims.z) * 0.12
         except Exception:
-            pass
+            _quiet()
     if ob is not None and ob.data is cv.data:
         # 예전 방식(메시 공유 + 모디파이어 복사)이면 새로 만든다
         bpy.data.objects.remove(ob)
@@ -3876,7 +3877,7 @@ def over_sync(s, st):
     try:
         ob.visible_shadow = False
     except Exception:
-        pass
+        _quiet()
     ob.modifiers.clear()
     gm = ob.modifiers.new("FSKR 머리카락 위로", 'NODES')
     ng = _over_group(st)
@@ -3990,7 +3991,7 @@ def _view_draw():
         if loc is not None:
             _set_view_loc(loc)
     except Exception:
-        pass
+        _quiet()
 
 
 _VIEW_DRAW = {"h": None}
@@ -4000,7 +4001,7 @@ def _view_tick():
     try:
         view_track()
     except Exception:
-        pass
+        _quiet()
     _hsh_sort_tick()
     # 시점이 멈추길 기다리는 중이면 자주, 아니면 드물게 확인
     return 0.05 if _VIEW_STATE.get("pend") else 0.25
@@ -4021,7 +4022,7 @@ def light_apply(context, s):
             try:
                 wrap_modes(cv)
             except Exception:
-                pass
+                _quiet()
             continue
         face = canvas_face(cv)
         if face is None:
@@ -4095,7 +4096,7 @@ def _over_upgrade():
                         try:
                             _ensure_anim_props(s.rig, *_anim_source(s, st, L9))
                         except Exception:
-                            pass
+                            _quiet()
                 # 1.0.119 크롭: 예전 머티리얼이면 다시 만들어 크롭 노드 추가
                 rig9 = s.rig
                 if rig9 is not None and st.built and any(
@@ -4111,7 +4112,7 @@ def _over_upgrade():
                 except Exception as e:
                     print("FSKR uv remember:", e)
     except Exception:
-        pass
+        _quiet()
     try:
         s = bpy.context.scene.fskr
         for st in s.eyes:
@@ -4197,7 +4198,7 @@ def _hsh_sort_tick():
                 not bpy.app.is_job_running('RENDER'):
             hsh_sort_fix(hsh_view_dir())
     except Exception:
-        pass
+        _quiet()
 
 
 @bpy.app.handlers.persistent      # 파일을 열어도 핸들러가 지워지지 않게
@@ -4207,7 +4208,7 @@ def _over_cam_sync(scene, *_a):
         if scene.camera is not None:
             hsh_sort_fix(hsh_view_dir(scene.camera), scene)
     except Exception:
-        pass
+        _quiet()
     try:
         cam = scene.camera
         if cam is None:
@@ -4218,7 +4219,7 @@ def _over_cam_sync(scene, *_a):
             if n is not None and n.inputs["Object"].default_value is not cam:
                 n.inputs["Object"].default_value = cam
     except Exception:
-        pass
+        _quiet()
 
 
 @bpy.app.handlers.persistent
@@ -4226,7 +4227,7 @@ def _over_on_load(*_a):
     try:
         bpy.app.timers.register(_over_upgrade, first_interval=0.3)
     except Exception:
-        pass
+        _quiet()
 
 
 def over_register():
@@ -4234,7 +4235,7 @@ def over_register():
         app_handler_add(bpy.app.handlers.load_post, _names_on_load)
         bpy.app.timers.register(_names_tick, first_interval=0.6)
     except Exception:
-        pass
+        _quiet()
     try:
         app_handler_add(bpy.app.handlers.load_post, _over_on_load)
         for hl in (bpy.app.handlers.render_pre,
@@ -4242,18 +4243,18 @@ def over_register():
             app_handler_add(hl, _over_cam_sync)
         bpy.app.timers.register(_over_upgrade, first_interval=0.5)
     except Exception:
-        pass
+        _quiet()
     try:
         if not bpy.app.timers.is_registered(_view_tick):
             bpy.app.timers.register(_view_tick, first_interval=0.5,
                                     persistent=True)
     except Exception:
-        pass
+        _quiet()
     try:
         _VIEW_DRAW["h"] = draw_add(bpy.types.SpaceView3D, _view_draw, (),
                                    'WINDOW', 'PRE_VIEW', "eye_view")
     except Exception:
-        pass
+        _quiet()
 
 
 def over_unregister():
@@ -4346,7 +4347,7 @@ def _all_fcurves():
                     for cb in strip.channelbags:
                         yield from cb.fcurves
         except Exception:
-            pass
+            _quiet()
 
 
 def _all_drivers():
@@ -4379,7 +4380,7 @@ def _rename_props(rig, mapping):
             try:
                 ui = PV(rig).id_properties_ui(o).as_dict()
             except Exception:
-                pass
+                _quiet()
             PV(rig)[n] = PV(rig)[o]
             del PV(rig)[o]
             if ui:
@@ -4390,14 +4391,14 @@ def _rename_props(rig, mapping):
                                  "step", "precision", "subtype",
                                  "description", "default")})
                 except Exception:
-                    pass
+                    _quiet()
         for fc in _all_fcurves():
             np_ = paths.get(fc.data_path)
             if np_ is not None:
                 try:
                     fc.data_path = np_
                 except Exception:
-                    pass
+                    _quiet()
         for fc in _all_drivers():
             for var in fc.driver.variables:
                 for t in var.targets:
@@ -4407,7 +4408,7 @@ def _rename_props(rig, mapping):
     try:
         VT(rig)
     except Exception:
-        pass
+        _quiet()
 
 
 def sync_prop_names(s):
@@ -4460,7 +4461,7 @@ def _canvas_name_cb(st, context):
             from .atlas_vp import _lbl_body
             lb.data.body = _lbl_body(parts) if parts else st.name
         except Exception:
-            pass
+            _quiet()
     try:
         from . import preset_vp as PV, layer_vp as LV
         if s.rig is not None:
@@ -4484,7 +4485,7 @@ def _names_on_load(*_a):
     try:
         bpy.app.timers.register(_names_tick, first_interval=0.4)
     except Exception:
-        pass
+        _quiet()
 
 
 def _names_tick():
@@ -4652,11 +4653,11 @@ def eye_build(s, st):
             if "parts_dirty" in st.keys():      # 고른 파츠가 반영됨
                 del st["parts_dirty"]
         except Exception:
-            pass
+            _quiet()
         try:
             st["arch_sig"] = arch_sig(s, st)    # 구워 넣은 속눈썹 모양
         except Exception:
-            pass
+            _quiet()
     finally:
         WM.release()    # 다 만든 뒤 한 번만: 화면이 그려지기 전에 셰이더 준비
     return err
@@ -4700,7 +4701,7 @@ def blink_prop(s, st, side=""):
     try:
         first = (s.eyes[0].uid == st.uid)
     except Exception:
-        pass
+        _quiet()
     return "Blink" + ("_" + side if side else "") + \
         ("" if first else "." + st.uid)
 
@@ -4728,7 +4729,7 @@ def blink_move_src(lst, L):
             if getattr(A, "blink", False):
                 return None
     except Exception:
-        pass
+        _quiet()
     return None
 
 
@@ -4797,7 +4798,7 @@ def blink_arch(s, lst, A):
                     elif by:
                         c0 = float(np.mean(by))
                 except Exception:
-                    pass
+                    _quiet()
                 # 선 두께: 꼬리가 시작되기 전(가운데 ~ 바깥 60 %)의 세로 폭
                 th = float(vv.max() - vv.min()) * 0.3
                 try:
@@ -4810,7 +4811,7 @@ def blink_arch(s, lst, A):
                     if ths:
                         th = float(np.median(ths))
                 except Exception:
-                    pass
+                    _quiet()
                 out[sd] = (uc, hw, float(vv.max() - vv.min()), c0, c1, th)
     except Exception as e:
         print("FSKR blink arch:", e)
@@ -4847,7 +4848,7 @@ def brow_prop(s, st, side, ax):
     try:
         first = (s.eyes[0].uid == st.uid)
     except Exception:
-        pass
+        _quiet()
     if side == "T":     # 두 눈썹을 한 덩어리로 기울이기 (도, + = 화면에서 반시계)
         return "Brow_Tilt" + ("" if first else "." + st.uid)
     return "Brow_%s%s" % ("" if side == "B" else side + "_",
@@ -4883,7 +4884,7 @@ def brow_center(s, st, side):
             u, v = aff_apply(W, (u0 + u1) / 2.0, (v0 + v1) / 2.0)
             u, v = float(u), float(v)
     except Exception:
-        pass
+        _quiet()
     hi = lash_side_hi(st)
     if (u > 0.5) != (side == hi):       # 반대쪽 눈썹: 좌우 거울
         u = 1.0 - u
@@ -4916,7 +4917,7 @@ def lash_prop(s, st, side):
     try:
         first = (s.eyes[0].uid == st.uid)
     except Exception:
-        pass
+        _quiet()
     return "LashRot_" + side + ("" if first else "." + st.uid)
 
 
@@ -4948,7 +4949,7 @@ def lash_pivot_default(s, st, side):
             u, v = aff_apply(W, (u0 + u1) / 2.0, (v0 + v1) / 2.0)
             u, v = float(u), float(v)
     except Exception:
-        pass
+        _quiet()
     hi = lash_side_hi(st)
     if (u > 0.5) != (side == hi):       # 반대쪽 눈: 좌우 거울
         u = 1.0 - u
@@ -5138,7 +5139,7 @@ def _eye_mat(s, st, over=False, plate=False):
         try:
             setattr(mat, attr, val)
         except Exception:
-            pass
+            _quiet()
     N = nt.nodes
     Lk = nt.links
 
@@ -5341,7 +5342,7 @@ def _eye_mat(s, st, over=False, plate=False):
             if pa9 is not None and pb9 is not None and pb9.x < pa9.x:
                 hi9 = 'L'
         except Exception:
-            pass
+            _quiet()
         if mall:
             hi9 = 'L' if hi9 == 'R' else 'R'
         lo9 = 'L' if hi9 == 'R' else 'R'
@@ -5366,7 +5367,7 @@ def _eye_mat(s, st, over=False, plate=False):
                         (pd9 - pc9).length > 1e-9:
                     asp9 = (pb9 - pa9).length / (pd9 - pc9).length
             except Exception:
-                pass
+                _quiet()
             lsh = {}
             for i9, sd in enumerate(("L", "R")):
                 lp9 = lash_prop(s, lst, sd)
@@ -5588,7 +5589,7 @@ def _eye_mat(s, st, over=False, plate=False):
             if None not in (qa, qb, qc, qd) and (qd - qc).length > 1e-9:
                 basp = (qb - qa).length / (qd - qc).length
         except Exception:
-            pass
+            _quiet()
         if mall:
             bhi = 'L' if bhi == 'R' else 'R'
         blo = 'L' if bhi == 'R' else 'R'
@@ -6526,7 +6527,7 @@ def _eye_mat(s, st, over=False, plate=False):
     try:
         nt.nodes.active = out
     except Exception:
-        pass
+        _quiet()
     if over or plate:
         return mat
     _assign(ob, st, mat)
@@ -6535,7 +6536,7 @@ def _eye_mat(s, st, over=False, plate=False):
         VT(rig)
         ob.update_tag()
     except Exception:
-        pass
+        _quiet()
     # 이 눈을 따라가는 눈(전체 반전)도 같이 갱신
     for e in s.eyes:
         if e is not st and e.follow == st.uid and e.built \
@@ -6543,7 +6544,7 @@ def _eye_mat(s, st, over=False, plate=False):
             try:
                 eye_build(s, e)
             except Exception:
-                pass
+                _quiet()
     return ""
 
 
@@ -6922,7 +6923,7 @@ def _pad_build(context, s, st):
         from .core import _fskr_apply_locks
         _fskr_apply_locks(rig, arr)
     except Exception:
-        pass
+        _quiet()
     fb.scale = (K, K, K)
     # ON/OFF 토글
     if "FP_toggle" in rig.data.bones:
@@ -7057,7 +7058,7 @@ def face_view(context, ob=None):
             rv3d.view_location = c
             rv3d.view_distance = max(size * 1.8, 0.05)
         except Exception:
-            pass
+            _quiet()
     return True
 
 
@@ -7184,7 +7185,7 @@ def _copy_mod(src, dst):
         try:
             setattr(dst, idn, getattr(src, idn))
         except Exception:
-            pass
+            _quiet()
 
 
 def face_cage(context, face):
@@ -7218,7 +7219,7 @@ def face_cage(context, face):
     try:
         ob.show_only_shape_key = face.show_only_shape_key
     except Exception:
-        pass
+        _quiet()
     ob.hide_render = True
     ob.hide_select = True
     ob.hide_viewport = True
@@ -7256,7 +7257,7 @@ def wrap_modes(cv):
         if j != i + 1:
             cv.modifiers.move(j, i + 1 if j > i else i)
     except Exception:
-        pass
+        _quiet()
 
 
 def _face_armatures(face):
@@ -7293,7 +7294,7 @@ def canvas_follow_face(context, cv, face):
     try:
         sd.falloff = 4.0
     except Exception:
-        pass
+        _quiet()
     i = next(k for k, m in enumerate(cv.modifiers) if m.name == sd.name)
     if i:
         try:
@@ -7554,7 +7555,7 @@ class FSKR_OT_canvas_reselect(bpy.types.Operator):
         try:
             uvl.active_render = True
         except Exception:
-            pass
+            _quiet()
         old = cv.data
         me.name = old.name
         cv.data = me
@@ -7609,7 +7610,7 @@ def _reselect_end(context, st, cv, select_canvas=True):
             try:
                 ob.hide_set(False)
             except Exception:
-                pass
+                _quiet()
     if "reselect" in st.keys():
         del st["reselect"]
     if select_canvas and cv is not None:
@@ -7621,7 +7622,7 @@ def _reselect_end(context, st, cv, select_canvas=True):
             cv.select_set(True)
             context.view_layer.objects.active = cv
         except Exception:
-            pass
+            _quiet()
 
 
 class FSKR_OT_canvas_reselect_start(bpy.types.Operator):
@@ -7661,20 +7662,20 @@ class FSKR_OT_canvas_reselect_start(bpy.types.Operator):
                 try:
                     ob.hide_set(True)
                 except Exception:
-                    pass
+                    _quiet()
         for o in context.selected_objects:
             o.select_set(False)
         try:
             face.hide_set(False)
         except Exception:
-            pass
+            _quiet()
         face.select_set(True)
         context.view_layer.objects.active = face
         bpy.ops.object.mode_set(mode='EDIT')
         try:
             bpy.ops.mesh.select_mode(type='FACE')
         except Exception:
-            pass
+            _quiet()
         bm = bmesh.from_edit_mesh(face.data)
         n = 0
         for f in bm.faces:
@@ -7697,11 +7698,11 @@ class FSKR_OT_canvas_reselect_start(bpy.types.Operator):
                 _local_view(context, True)
                 st["reselect_local"] = 1
         except Exception:
-            pass
+            _quiet()
         try:
             face_view(context, face)
         except Exception:
-            pass
+            _quiet()
         self.report({'INFO'}, _tr("지금 캔버스 영역(면 %d개)을 선택해 "
                                   "두었습니다. 면을 더하거나 빼고 '적용'을 "
                                   "누르세요") % n)
@@ -7797,7 +7798,7 @@ class FSKR_OT_face_canvas(bpy.types.Operator):
         try:
             ob.update_from_editmode()
         except Exception:
-            pass
+            _quiet()
         if not any(p.select for p in ob.data.polygons):
             return [_tr("선택된 면이 없습니다."),
                     _tr("캔버스로 쓸 얼굴 앞면(눈썹 위~턱)을 면 선택한 뒤 "
@@ -7876,7 +7877,7 @@ class FSKR_OT_face_canvas(bpy.types.Operator):
         try:
             uvl.active_render = True
         except Exception:
-            pass
+            _quiet()
         # 최종 얼굴 표면(아마추어·셰이프 키·서브디비전 적용 후)에 딱 붙인 뒤
         # 살짝 띄우기. 일부만 떼어낸 메시는 서브디비전으로 얼굴보다 안쪽으로
         # 말려 들어가므로 Shrinkwrap으로 표면을 다시 맞춘다
@@ -7896,7 +7897,7 @@ class FSKR_OT_face_canvas(bpy.types.Operator):
             try:
                 setattr(cv, attr, False)
             except Exception:
-                pass
+                _quiet()
         # 캔버스 = 파츠 레이어 스택
         used = {e.uid for e in s.eyes}
         i = 1
@@ -7928,7 +7929,7 @@ class FSKR_OT_face_canvas(bpy.types.Operator):
         try:
             s.canvas_uid = st.uid
         except Exception:
-            pass
+            _quiet()
         for o in context.selected_objects:
             o.select_set(False)
         cv.select_set(True)
@@ -8102,7 +8103,7 @@ class FSKR_OT_fx_canvas(bpy.types.Operator):
         try:
             ob.visible_shadow = False
         except Exception:
-            pass
+            _quiet()
         # 캔버스 = 파츠 레이어 스택
         used = {e.uid for e in s.eyes}
         i = 1
@@ -8193,7 +8194,7 @@ def _flat_group(cam, center):
         try:
             ng.is_modifier = True
         except Exception:
-            pass
+            _quiet()
         N, L = ng.nodes, ng.links
 
         def nd(t, x, y, name=None, **kw):
@@ -8354,7 +8355,7 @@ def ensure_camera(context, focus=None):
             cd.lens = float(sp.lens)
             cd.clip_start, cd.clip_end = sp.clip_start, sp.clip_end
         except Exception:
-            pass
+            _quiet()
         if rv.view_perspective == 'ORTHO':
             cd.type = 'ORTHO'
             # 뷰포트 직교 보기와 같은 넓이
@@ -8511,13 +8512,13 @@ def flat_vals_setup(rig):
                         t = fc.driver.variables[0].targets[0]
                         srcs[i] = (t.id, t.data_path)
                     except Exception:
-                        pass
+                        _quiet()
             ad.drivers.remove(fc)
         if not len(ad.drivers) and ad.action is None:
             try:
                 ng.animation_data_clear()
             except Exception:
-                pass
+                _quiet()
     for i, (pn, _dv, _desc) in enumerate(FLAT_PROPS):
         src = srcs.get(i)
         if src is None and rig is not None and pn in PV(rig).keys():
@@ -8527,7 +8528,7 @@ def flat_vals_setup(rig):
         try:
             hp.driver_remove("location", i)
         except Exception:
-            pass
+            _quiet()
         fc = hp.driver_add("location", i)
         d = fc.driver
         d.type = 'SCRIPTED'
@@ -8648,7 +8649,7 @@ class FSKR_OT_head_flatten(bpy.types.Operator):
         try:
             bpy.ops.ed.undo_push(message="Before Head Flatten")
         except Exception:
-            pass
+            _quiet()
         # 머리 본을 찾았으면 묻지 않고 바로 영역 상자부터 띄움
         if arm is not None and arm.type == 'ARMATURE' and \
                 self.bone in arm.data.bones:
@@ -8682,7 +8683,7 @@ class FSKR_OT_head_flatten(bpy.types.Operator):
             try:
                 bpy.ops.object.mode_set(mode='OBJECT')
             except Exception:
-                pass
+                _quiet()
         cen = bpy.data.objects.get(FLAT_CENTER)
         # 이미 영역 상자로 쓰는 중이면: 고른 메시만 바로 추가
         if cen is not None and flat_is_box() and flat_objects() and \
@@ -8707,7 +8708,7 @@ class FSKR_OT_head_flatten(bpy.types.Operator):
             cen.select_set(True)
             context.view_layer.objects.active = cen
         except Exception:
-            pass
+            _quiet()
         self.report({'INFO'}, _tr("영역 상자의 크기를 정하고 (G · S · R) "
                                   "'이 영역으로 적용'을 누르세요"))
         _redraw_ui(context)
@@ -8733,11 +8734,11 @@ def flat_apply(context, s, arm, bone, obs, cen):
         try:
             PV(rig).id_properties_ui(pn).update(description=desc)
         except Exception:
-            pass
+            _quiet()
         try:
             ng.nodes[node].outputs[0].default_value = float(PV(rig)[pn])
         except Exception:
-            pass
+            _quiet()
     # (노드 그룹에 드라이버를 걸면 프레임마다 머리를 다시 계산한다: 도우미로)
     flat_vals_setup(rig)
     for o in obs:
@@ -8783,7 +8784,7 @@ class FSKR_OT_head_flatten_apply(bpy.types.Operator):
             try:
                 bpy.ops.object.mode_set(mode='OBJECT')
             except Exception:
-                pass
+                _quiet()
         if self.cancel:
             del cen["fskr_pending"]
             if not flat_objects():
@@ -8864,7 +8865,7 @@ class FSKR_OT_head_flatten_box(bpy.types.Operator):
                 try:
                     bpy.ops.object.mode_set(mode='OBJECT')
                 except Exception:
-                    pass
+                    _quiet()
             cen.hide_viewport = False
             try:
                 cen.hide_set(False)
@@ -8955,7 +8956,7 @@ def hsh_src_of(o):
             if src is not None:
                 return src
     except Exception:
-        pass
+        _quiet()
     return o
 
 
@@ -9013,7 +9014,7 @@ def helpers_tidy(s):
         try:
             col.color_tag = 'COLOR_05'
         except Exception:
-            pass
+            _quiet()
     n = 0
     for o in obs:
         if col in o.users_collection and len(o.users_collection) == 1:
@@ -9060,7 +9061,7 @@ def hsh_light_stale(s):
             if is_px and cur.get("fskr_sig", "") != _hsh_light_sig(src):
                 return True
     except Exception:
-        pass
+        _quiet()
     return False
 
 
@@ -9089,7 +9090,7 @@ def _hsh_light_proxy(h):
         try:
             px.visible_shadow = False
         except Exception:
-            pass
+            _quiet()
     return px
 
 
@@ -9372,7 +9373,7 @@ def hsh_offset_empty(context, sh):
     try:
         e.driver_remove("location")
     except Exception:
-        pass
+        _quiet()
     rows = ("(1-2*(y*y+z*z))*s + 2*(x*y-w*z)*b - 2*(x*z+w*y)*d",
             "2*(x*y+w*z)*s + (1-2*(x*x+z*z))*b - 2*(y*z-w*x)*d",
             "2*(x*z-w*y)*s + 2*(y*z+w*x)*b - (1-2*(x*x+y*y))*d")
@@ -9417,7 +9418,7 @@ def hsh_offset_empty(context, sh):
             gn.nodes["Back"].outputs[0].default_value,
             -gn.nodes["Down"].outputs[0].default_value))
     except Exception:
-        pass
+        _quiet()
     e["fskr_v"] = 2
     e.update_tag()
     sh.update_tag()
@@ -9533,7 +9534,7 @@ def hsh_material():
         try:
             setattr(mat, attr, val)
         except Exception:
-            pass
+            _quiet()
     N, Lk = nt.nodes, nt.links
     # 그림자 색은 캔버스 머티리얼과 같이 쓰는 그룹 안에 둠
     shg = hsh_shared()
@@ -9755,7 +9756,7 @@ def _hsh_group():
     try:
         ng.is_modifier = True
     except Exception:
-        pass
+        _quiet()
     N, Lk = ng.nodes, ng.links
     gi = N.new("NodeGroupInput")
     gi.location = (-700, 0)
@@ -10066,7 +10067,7 @@ def _hsh_guess_face(s, hairs):
         cur = _canvas_cur(s)
         sts = ([cur] if cur else []) + [e for e in s.eyes if e != cur]
     except Exception:
-        pass
+        _quiet()
     for st in sts:
         cv = bpy.data.objects.get(getattr(st, "target", ""))
         f = canvas_face(cv) if cv is not None else None
@@ -10183,7 +10184,7 @@ def hsh_make(context, s, hairs):
     try:
         sh.visible_shadow = False
     except Exception:
-        pass
+        _quiet()
     # 파츠(눈 흰자 등)에는 다른 그림자 색: 캔버스 머티리얼이 스스로 보정
     arm1, bone1 = _hsh_head(s, hairs[0])
     if arm1 is not None:
@@ -10248,7 +10249,7 @@ class FSKR_OT_hair_shadow(bpy.types.Operator):
             try:
                 bpy.ops.object.mode_set(mode='OBJECT')
             except Exception:
-                pass
+                _quiet()
         n = hsh_migrate(context, s)
         if hsh_outdated() and hsh_sources():
             # 예전 버전 노드 → 새로 (값·대상은 그대로)
@@ -10413,7 +10414,7 @@ class FSKR_OT_eye_remove(bpy.types.Operator):
             try:
                 context.view_layer.objects.active = prev
             except Exception:
-                pass
+                _quiet()
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -10548,7 +10549,7 @@ class FSKR_OT_eye_folder_on(bpy.types.Operator):
                     key_layer(s, st, L9, only={_p_vis(*_anim_source(
                         s, st, L9))})
                 except Exception:
-                    pass
+                    _quiet()
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -10619,7 +10620,7 @@ class FSKR_OT_part_set(bpy.types.Operator):
             try:
                 VT(s.rig)
             except Exception:
-                pass
+                _quiet()
         _redraw_ui(context)
         return {'FINISHED'}
 
@@ -10717,7 +10718,7 @@ def _copy_rig_prop(rig, src, dst):
         PV(rig).id_properties_ui(dst).update(
             **PV(rig).id_properties_ui(src).as_dict())
     except Exception:
-        pass
+        _quiet()
     path_s, path_d = '["%s"]' % src, '["%s"]' % dst
     for fc in AT._fcurves_for(rig, path_s):
         kps = fc.keyframe_points
@@ -10781,7 +10782,7 @@ class FSKR_OT_eye_layer_duplicate(bpy.types.Operator):
                 N[k] = v.to_list() if hasattr(v, "to_list") else \
                     (v.to_dict() if hasattr(v, "to_dict") else v)
             except Exception:
-                pass
+                _quiet()
         N.lid = lid
         N["name"] = name
         rig = s.rig
@@ -11349,7 +11350,7 @@ class FSKR_OT_eye_key(bpy.types.Operator):
                     kfi(PV(rig), data_path='["%s"]' % p,
                                         group="Eye Parts")
                 except Exception:
-                    pass
+                    _quiet()
         elif self.lid:
             L = _layer(st, self.lid)
             if L is None:
@@ -11611,7 +11612,7 @@ class FSKR_OT_gaze_pad(bpy.types.Operator):
             try:
                 context.view_layer.objects.active = prev
             except Exception:
-                pass
+                _quiet()
         _redraw_ui(context)
         return {'FINISHED'}
 
