@@ -125,6 +125,30 @@ def run(conds, seeds=(11,), ntok=16, fps=24.0):
     return a / max(1, n), b / max(1, n), fl
 
 
+def onset_bias(seeds=(11, 12, 13, 14, 15, 16), fps=24.0):
+    """소리가 시작된 프레임에 견줘 입이 몇 프레임 뒤에 열리는지 (평균, 개수).
+
+    0 = 소리가 시작된 바로 그 프레임에 열림, +1 = 한 프레임 늦음.
+    한쪽으로만 다듬던 예전 방식은 약 +0.85 였다."""
+    offs = []
+    for seed in seeds:
+        rng = np.random.default_rng(seed)
+        x, lab = synth(SETS["JP"], 1.0, 180, rng, ntok=16)
+        toks = synth.last
+        fr = lipnew.analyze(x, SR, fps, 1.0, 0.06, 0.35)
+        op = [sum(w.values()) for w in fr]
+        for q, (v, a, b) in enumerate(toks):
+            if q and a - toks[q - 1][2] < 0.10:
+                continue
+            want = int(a * fps)
+            got = next((i for i in range(max(1, want - 2),
+                                         min(len(op), want + 6))
+                        if op[i] > 0.15 and op[i - 1] <= 0.15), None)
+            if got is not None:
+                offs.append(got - want)
+    return (float(np.mean(offs)) if offs else 9.0), len(offs)
+
+
 _KO = {"_A": "아", "_I": "이", "_U": "우", "_E": "에", "_O": "오"}
 
 

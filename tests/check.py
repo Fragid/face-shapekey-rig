@@ -800,6 +800,15 @@ def run():
     except Exception as e9:
         check("lipsync vowels: new analysis beats old on known voices", False,
               str(e9))
+    # ---- 입이 소리보다 늦게 열리지 않음 (다듬기 때문에 뒤로 밀리지 않음) ----
+    try:
+        ob9, on9 = LB.onset_bias()
+        check("lipsync timing: mouth opens with the sound, not after it",
+              on9 >= 4 and -1.0 <= ob9 <= 0.3,
+              "%+.2f frames after the sound starts (n=%d)" % (ob9, on9))
+    except Exception as e9:
+        check("lipsync timing: mouth opens with the sound, not after it",
+              False, str(e9))
     # ---- 대본 입력: 모음은 글자에서, 소리는 타이밍만 ----
     try:
         from face_shapekey_rig import lipsync_an as AN9

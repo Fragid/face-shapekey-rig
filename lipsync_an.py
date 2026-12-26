@@ -116,6 +116,63 @@ def _dist(ft, p1, p2):
     return best, pick
 
 
+# 프레임 i 는 화면에 [i, i+1) / fps 동안 보이므로, 그 구간의 가운데 소리를 본다.
+# (전에는 구간의 시작점을 가운데로 잡아서 반 프레임 앞의 소리를 봤다.)
+_CTR = 0.5
+
+
+def _smooth(ws, smooth):
+    """프레임별 가중치를 다듬는다. 시간이 밀리지 않고, 작은 모음이 묻히지 않는다.
+
+    전에는 한쪽으로만 다듬어서 (지수 이동 평균) 값이 smooth / (1 - smooth)
+    프레임만큼 뒤로 밀렸고, 입이 소리보다 늦게 열렸다.
+
+    - 입 벌림 (가중치의 합): 앞에서 한 번, 뒤에서 한 번 다듬어 평균한다.
+      밀림이 서로 지워진다.
+    - 어느 모음인지: 그 프레임 자신의 비율을 쓴다. 양옆과는 크기를 빼고
+      비율끼리만 가볍게 섞는다 (한 프레임짜리 깜빡임은 지우고, 조용한 모음이
+      옆의 큰 모음에 덮이지는 않게).
+    """
+    alpha = 1.0 - min(0.95, max(0.0, smooth))
+    n = len(ws)
+    raw = [sum(w.values()) for w in ws]
+    fw = [0.0] * n
+    bw = [0.0] * n
+    e = 0.0
+    for i in range(n):
+        e = e * (1.0 - alpha) + raw[i] * alpha
+        fw[i] = e
+    e = 0.0
+    for i in range(n - 1, -1, -1):
+        e = e * (1.0 - alpha) + raw[i] * alpha
+        bw[i] = e
+    share = [({k: ws[i][k] / raw[i] for k in KEYS} if raw[i] > 0.0 else None)
+             for i in range(n)]
+    out = []
+    for i in range(n):
+        o = 0.5 * (fw[i] + bw[i])
+        if share[i] is not None:
+            mix = {k: 0.4 * share[i][k] for k in KEYS}
+            for d9 in (-1, 1):
+                q = share[i + d9] if 0 <= i + d9 < n else None
+                if q is None:
+                    q = share[i]
+                for k in KEYS:
+                    mix[k] += 0.3 * q[k]
+        else:       # 조용한 프레임에 번져 온 벌림: 가까운 쪽 (같으면 다음) 모음
+            mix = None
+            for d9 in (1, -1, 2, -2):
+                if 0 <= i + d9 < n and share[i + d9] is not None:
+                    mix = share[i + d9]
+                    break
+        fr = {}
+        for k in KEYS:
+            v = o * mix[k] if mix is not None else 0.0
+            fr[k] = v if v > 0.005 else 0.0
+        out.append(fr)
+    return out
+
+
 def analyze(data, sr, fps, gain, sil, smooth, info=None):
     """프레임별 A/I/U/E/O 가중치 [{키: 값}]. 예전 함수와 같은 모양."""
     x, fs = _decimate(np.asarray(data, dtype=np.float64), sr)
@@ -129,7 +186,7 @@ def analyze(data, sr, fps, gain, sil, smooth, info=None):
     sub = max(1, int(round((1.0 / fps) / 0.010)))       # 프레임당 잘게 보는 수
     cands, f0s, voi, rms_all = [], [], [], []
     for i in range(n_out):
-        c = i / fps * fs
+        c = (i + _CTR) / fps * fs
         cs, ps, vs = [], [], []
         a = max(0, int(c) - wp // 2)
         seg = xr[a:a + wp]
@@ -297,9 +354,7 @@ def analyze(data, sr, fps, gain, sil, smooth, info=None):
         g /= g.sum(axis=1, keepdims=True)
         P[a:b + 1] = g
     # ---- 가중치 (예전과 같은 모양: 합 = 입 벌림 정도) ----
-    alpha = 1.0 - min(0.95, max(0.0, smooth))
-    ema = {k: 0.0 for k in KEYS}
-    frames = []
+    raw = []
     for i in range(n_out):
         w = {k: 0.0 for k in KEYS}
         if act[i]:
@@ -310,10 +365,8 @@ def analyze(data, sr, fps, gain, sil, smooth, info=None):
                 w[k] = float(p[n9]) * openv
                 if w[k] < 0.05:
                     w[k] = 0.0
-        for k in KEYS:
-            ema[k] = ema[k] * (1.0 - alpha) + w[k] * alpha
-        frames.append({k: (ema[k] if ema[k] > 0.005 else 0.0) for k in KEYS})
-    return frames
+        raw.append(w)
+    return _smooth(raw, smooth)
 
 
 # ----------------------------------------------------------------------
@@ -551,7 +604,7 @@ def analyze_script(data, sr, fps, gain, sil, smooth, text, info=None):
     w = int(fs * 0.025)
     e = np.zeros(N)
     for t in range(N):
-        c = int(((t // sub) / fps + ((t % sub) - (sub - 1) / 2.0)
+        c = int(((t // sub + _CTR) / fps + ((t % sub) - (sub - 1) / 2.0)
                  / (fps * sub)) * fs)
         seg = x[max(0, c - w // 2):max(0, c - w // 2) + w]
         if len(seg):
@@ -623,10 +676,8 @@ def analyze_script(data, sr, fps, gain, sil, smooth, text, info=None):
             js = js[js >= 0]
             j = int(js[len(js) // 2]) if len(js) else -1
         fr_owner.append(j)
-    alpha = 1.0 - min(0.95, max(0.0, smooth))
-    ema = {k9: 0.0 for k9 in KEYS}
     lips = []
-    frames = []
+    raw = []
     for i in range(n_out):
         wv = {k9: 0.0 for k9 in KEYS}
         j = fr_owner[i]
@@ -643,13 +694,13 @@ def analyze_script(data, sr, fps, gain, sil, smooth, text, info=None):
             # 그 프레임에 '입 다묾' 구간을 넣는다.
             if ((first and s["on"] and n_fr >= 2 and i > 0
                  and fr_owner[i - 1] >= 0)
-                    or (last and s["off"] and n_fr >= 3)):
+                    or (last and s["off"]
+                        and n_fr >= (4 if s["on"] else 3))):
+                # (첫소리 · 받침이 둘 다 입술소리인 짧은 음절 — '밥' — 은
+                #  양끝을 다 닫으면 모음이 한 프레임도 제대로 안 보인다)
                 lips.append(i)
             wv[s["v"]] = openv
-        for k9 in KEYS:
-            ema[k9] = ema[k9] * (1.0 - alpha) + wv[k9] * alpha
-        frames.append({k9: (ema[k9] if ema[k9] > 0.005 else 0.0)
-                       for k9 in KEYS})
+        raw.append(wv)
     if info is not None:
         info["lips"] = lips
-    return frames
+    return _smooth(raw, smooth)

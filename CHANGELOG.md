@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.0.422
+
+- Lipsync analysis: the mouth no longer opens about a frame after the sound.
+  - Each frame now looks at the audio of its own interval (window centred on
+    the middle of the frame, not on its start).
+  - The amount of opening is smoothed in both directions (no time shift);
+    each frame keeps its own vowel, lightly mixed with its neighbours.
+  - Measured on the real test clip: frame i used to match the sound 0.75
+    frame earlier, now 0.00; at sound onsets the mouth opened 0.88 frame
+    late on average, now 0.00. Synthetic accuracy unchanged (96%).
+  - Already baked lipsync is not changed; re-analyse to apply.
+- Script alignment: a short syllable with lip sounds at both ends is closed
+  at both ends only when it is at least 4 frames long.
+- tests: mouth opens with the sound (59 checks).
+
 ## v1.0.421
 
 - Lipsync editor: scrub sound is now sample-accurate. The audio is decoded
