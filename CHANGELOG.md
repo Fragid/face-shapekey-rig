@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.433
+
+- Lipsync editor: dragging a segment handle now previews the mouth live in
+  the viewport (new `/live` endpoint, same shader path as the pad preview);
+  the playhead follows the dragged point and the preview ends on release.
+- Lipsync editor: the selected segment's handle has a bezier handle on each
+  side to shape the rise and the fall. Stored per segment as `kh`
+  (left length, left height, right length, right height; 999 = default).
+  Bake uses `mouth.peak_bez` for such segments; others are unchanged.
+- tests: bezier handles (66 checks).
+
 ## v1.0.432
 
 - Lipsync editor: the segment row now shows the baked openness as a curve,

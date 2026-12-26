@@ -2980,11 +2980,15 @@ class FSKR_LipSegItem(bpy.types.PropertyGroup):
     kt: bpy.props.FloatProperty(default=999.0)
     # 그때의 벌림 정도 (0~1.5, 999 = 정하지 않음)
     ka: bpy.props.FloatProperty(default=999.0)
+    # 손잡이 양쪽의 베지어 핸들: (왼쪽 길이, 왼쪽 높이, 오른쪽 길이, 오른쪽 높이)
+    kh: bpy.props.FloatVectorProperty(size=4, default=(999.0,) * 4)
 
 
 def _seg_x(it):
     """구간의 덧붙은 값 (kt, ka). 튜플로 옮길 때 px, py 뒤에 붙인다."""
-    return (float(getattr(it, "kt", 999.0)), float(getattr(it, "ka", 999.0)))
+    return (float(getattr(it, "kt", 999.0)),
+            float(getattr(it, "ka", 999.0))) + tuple(
+        float(q) for q in (getattr(it, "kh", None) or (999.0,) * 4))
 
 
 def _seg_x_put(it, x):
@@ -2992,6 +2996,16 @@ def _seg_x_put(it, x):
     x = list(x or ())
     it.kt = float(x[0]) if len(x) > 0 else 999.0
     it.ka = float(x[1]) if len(x) > 1 else 999.0
+    it.kh = [float(q) for q in x[2:6]] if len(x) >= 6 else (999.0,) * 4
+
+
+def _seg_kh(e):
+    """페이지에서 온 구간의 베지어 핸들 값 (없으면 '정하지 않음')."""
+    try:
+        kh = [999.0 if q is None else float(q) for q in (e.get("kh") or ())]
+    except (TypeError, ValueError, AttributeError):
+        kh = []
+    return kh if len(kh) == 4 else [999.0] * 4
 
 
 class FSKR_MocapMapItem(bpy.types.PropertyGroup):
@@ -6737,7 +6751,7 @@ def _lipsync_trim(s, a, b):
         init9["opens"] = opens
         init9["segs"] = [{"fs": int(it.fs), "fe": int(it.fe),
                           "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka),
+                          "ka": float(it.ka), "kh": list(it.kh),
                           "py": float(it.py)}
                          for it in s.lipsync_segs]
         init9["has_audio"] = bool(_LIPSRV.get("audio"))
@@ -6865,7 +6879,7 @@ def _lipsync_move(s, a, b, d):
         init9["opens"] = opens
         init9["segs"] = [{"fs": int(it.fs), "fe": int(it.fe),
                           "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka),
+                          "ka": float(it.ka), "kh": list(it.kh),
                           "py": float(it.py)}
                          for it in s.lipsync_segs]
         init9["has_audio"] = bool(_LIPSRV.get("audio"))
@@ -7020,7 +7034,7 @@ def _lipsync_silence(s, a, b):
         init9["opens"] = opens
         init9["segs"] = [{"fs": int(it.fs), "fe": int(it.fe),
                           "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka),
+                          "ka": float(it.ka), "kh": list(it.kh),
                           "py": float(it.py)}
                          for it in s.lipsync_segs]
         init9["has_audio"] = bool(_LIPSRV.get("audio"))
@@ -7218,7 +7232,7 @@ def _lipsync_volume(s, a, b, g, rc=True):
         init9["opens"] = opens
         init9["segs"] = [{"fs": int(it.fs), "fe": int(it.fe),
                           "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka),
+                          "ka": float(it.ka), "kh": list(it.kh),
                           "py": float(it.py)}
                          for it in s.lipsync_segs]
         init9["has_audio"] = bool(_LIPSRV.get("audio"))
@@ -7288,7 +7302,7 @@ def _lipsync_restore(s, snap):
         init9["opens"] = opens9
         init9["segs"] = [{"fs": int(it.fs), "fe": int(it.fe),
                           "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka),
+                          "ka": float(it.ka), "kh": list(it.kh),
                           "py": float(it.py)}
                          for it in s.lipsync_segs]
         init9["has_audio"] = bool(_LIPSRV.get("audio"))
@@ -8240,6 +8254,20 @@ def _lipsrv_tick():
                         pad9.location[1] = float(pl.get("y", 0.0)) * PAD
                     except Exception:
                         _quiet()
+            elif path == "/live":
+                # 구간의 손잡이를 끄는 동안: 그 프레임의 입을 얼굴에 바로
+                try:
+                    from . import mouth as _MO9
+                    it9p = _MO9.lip_item(s)
+                    if it9p is not None and s.rig is not None:
+                        ws9p = {str(k9).lstrip("_"): max(0.0, min(
+                            1.0, float(v9)))
+                            for k9, v9 in (pl.get("w") or {}).items()}
+                        ws9p[_MO9.OPEN] = max(list(ws9p.values()) or [0.0])
+                        _MO9.live_set(s.rig, it9p, ws9p)
+                        need_draw = True
+                except Exception:
+                    _quiet()
             elif path == "/padend":
                 pad9, _v9 = _lipsync_padinfo(s, s.rig)
                 if pad9 is None:
@@ -8427,7 +8455,7 @@ def _lipsrv_tick():
                     init9a["segs"] = [
                         {"fs": int(it.fs), "fe": int(it.fe),
                          "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka),
+                          "ka": float(it.ka), "kh": list(it.kh),
                          "py": float(it.py)} for it in s.lipsync_segs]
                     init9a["clus"] = json.loads(s.lipsync_clus or "[]")
                     with _LIPSRV["lock"]:
@@ -8488,6 +8516,7 @@ def _lipsrv_tick():
                                       if e.get("kt") is not None else 999.0)
                         it.ka = float(e.get("ka", 999.0)
                                       if e.get("ka") is not None else 999.0)
+                        it.kh = _seg_kh(e)
                     except (TypeError, ValueError):
                         _quiet()
                     try:
@@ -8500,7 +8529,7 @@ def _lipsrv_tick():
                         {"fs": int(it.fs), "fe": int(it.fe),
                          "v": it.vowel, "px": float(it.px),
                          "py": float(it.py), "kt": float(it.kt),
-                         "ka": float(it.ka)}
+                         "ka": float(it.ka), "kh": list(it.kh)}
                         for it in s.lipsync_segs]
                     with _LIPSRV["lock"]:
                         _LIPSRV["init"] = json.dumps(init9g)
@@ -8580,7 +8609,7 @@ def _lipsrv_tick():
                         init9t["segs"] = [
                             {"fs": int(it.fs), "fe": int(it.fe),
                              "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka),
+                          "ka": float(it.ka), "kh": list(it.kh),
                              "py": float(it.py)}
                             for it in s.lipsync_segs]
                         with _LIPSRV["lock"]:
@@ -8619,7 +8648,7 @@ def _lipsrv_tick():
                 init9r["segs"] = [
                     {"fs": int(it.fs), "fe": int(it.fe),
                      "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka),
+                          "ka": float(it.ka), "kh": list(it.kh),
                      "py": float(it.py)} for it in s.lipsync_segs]
                 with _LIPSRV["lock"]:
                     _LIPSRV["init"] = json.dumps(init9r)
@@ -8682,7 +8711,7 @@ def _lipsrv_tick():
                     init9s["segs"] = [
                         {"fs": int(it.fs), "fe": int(it.fe),
                          "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka),
+                          "ka": float(it.ka), "kh": list(it.kh),
                          "py": float(it.py)}
                         for it in s.lipsync_segs]
                     with _LIPSRV["lock"]:
@@ -9391,7 +9420,31 @@ function padPosHalf(w){  // {모음: 값} → 패드 위치
 // (굽기 mouth.peak_env 와 같은 식: 그 시점 = 1, 앞 0.6 배, 뒤 0.75 배, 3프레임씩)
 const PK={pre:0.6,post:0.75,rise:3,fall:3};
 function pkSet(v){return v!==undefined&&v!==null&&v<900;}
-function pkHas(sg){return pkSet(sg.kt)||pkSet(sg.ka);}
+function khHas(sg){return !!(sg.kh&&sg.kh.some(q=>pkSet(q)));}
+function khGet(sg){const k=sg.kh||[];const g=(i,d)=>pkSet(k[i])?k[i]:d;
+ return [Math.max(0,Math.min(1,g(0,0.5))),Math.max(-1,Math.min(0.5,g(1,0))),
+  Math.max(0,Math.min(1,g(2,0.5))),Math.max(-1,Math.min(0.5,g(3,0)))];}
+function bezAt(f,x0,y0,x1,y1,x2,y2,x3,y3){  // 굽기 mouth._bez 와 같은 식
+ if(x3-x0<1e-6)return y3;
+ let a=0,b=1;
+ for(let i=0;i<24;i++){const t=(a+b)/2,u=1-t;
+  const x=u*u*u*x0+3*u*u*t*x1+3*u*t*t*x2+t*t*t*x3;
+  if(x<f)a=t;else b=t;}
+ const t=(a+b)/2,u=1-t;
+ return u*u*u*y0+3*u*u*t*y1+3*u*t*t*y2+t*t*t*y3;}
+function pkBez(f,sg){const [lx,ly,rx,ry]=khGet(sg);
+ const kt=pkSet(sg.kt)?sg.kt:0.5;
+ const p=sg.fs+Math.round(Math.max(0,Math.min(1,kt))*(sg.fe-sg.fs));
+ if(f===p)return 1;
+ if(f<p){const sp=p-sg.fs;
+  return Math.max(0,bezAt(f,sg.fs,PK.pre,sg.fs+sp/3,PK.pre,
+   p-lx*sp,1+ly,p,1));}
+ const sp=sg.fe-p;
+ return Math.max(0,bezAt(f,p,1,p+rx*sp,1+ry,sg.fe-sp/3,PK.post,
+  sg.fe,PK.post));}
+function segEnv(f,sg){if(khHas(sg))return pkBez(f,sg);
+ return pkSet(sg.kt)?pkEnv(f,sg):1;}
+function pkHas(sg){return pkSet(sg.kt)||pkSet(sg.ka)||khHas(sg);}
 function pkFrame(sg){return sg.fs+Math.round(Math.max(0,Math.min(1,sg.kt))
  *(sg.fe-sg.fs));}
 function pkEnv(f,sg){
@@ -9414,12 +9467,12 @@ function halfWAt(f){  // 굽기와 같은 규칙으로 그 프레임의 모음 �
    const w=padWHalf(sg.px,sg.py);
    let g=1;
    if(pk){let top=0;for(const k in w)top=Math.max(top,w[k]);
-    g=(pkSet(sg.ka)?sg.ka:1)*(pkSet(sg.kt)?pkEnv(f,sg):1);
+    g=(pkSet(sg.ka)?sg.ka:1)*segEnv(f,sg);
     g=Math.max(g,lo/Math.max(top,1e-6));}
    for(const k in w)o[k]=Math.max(o[k],pk?w[k]*g:Math.min(1,w[k]));}
   else if(o[sg.v]!==undefined){
    if(pk){const amp=pkSet(sg.ka)?sg.ka:segAutoMax(sg);
-    o[sg.v]=Math.max(o[sg.v],Math.max(lo,amp*(pkSet(sg.kt)?pkEnv(f,sg):1)));}
+    o[sg.v]=Math.max(o[sg.v],Math.min(1,Math.max(lo,amp*segEnv(f,sg))));}
    else o[sg.v]=Math.max(o[sg.v],segAutoAmp(sg,f));}}
  return o;}
 function halfPin(f){  // 굽기에서 다듬지 않는 프레임 (패드 · 손잡이로 잡은 구간)
@@ -9549,6 +9602,61 @@ function pkHit(L,x,y){
   const h=pkHandle(sg),hx=f2x(h.f+0.5,L.wave),hy=pkY(L,h.v);
   if(Math.abs(x-hx)<=7&&Math.abs(y-hy)<=7)return i;}
  return -1;}
+// ---- ◆ 양쪽의 베지어 핸들 (선택한 구간에만 보임) ----
+function pkOk(L,sg){return sg&&sg.v!=='_N'&&!halfShut(sg.fs)
+ &&f2x(sg.fe+1,L.wave)-f2x(sg.fs,L.wave)>=12;}
+function bzPts(L,sg){  // [[x,y,'l'],[x,y,'r']] + 가운데 [x,y]
+ const h=pkHandle(sg),cx=f2x(h.f+0.5,L.wave),cy=pkY(L,h.v);
+ const [lx,ly,rx,ry]=khGet(sg),ppf=L.wave.w/span();
+ const out=[];
+ const y9=v=>L.seg.y+L.seg.h-4-Math.max(-0.15,Math.min(1.15,v))*(L.seg.h-8);
+ if(h.f>sg.fs)out.push([cx-Math.max(14,lx*(h.f-sg.fs)*ppf),
+  y9(h.v*(1+ly)),'l']);
+ if(h.f<sg.fe)out.push([cx+Math.max(14,rx*(sg.fe-h.f)*ppf),
+  y9(h.v*(1+ry)),'r']);
+ return {c:[cx,cy],h:out,f:h.f,v:h.v};}
+function bzHit(L,x,y){const sg=D.segs[sel];
+ if(!D.half||!pkOk(L,sg))return null;
+ for(const q of bzPts(L,sg).h)
+  if(Math.abs(x-q[0])<=6&&Math.abs(y-q[1])<=6)return q[2];
+ return null;}
+let bzAmp=1,bzF=0,liveT=0;
+function liveShow(f){  // 끄는 동안: 재생 헤드를 그 자리로, 입을 얼굴에 바로
+ frame=f;postFrame(f);
+ const now=performance.now();
+ if(now-liveT>50){liveT=now;post('/live',{w:bakedW(f)});}}
+function bzStart(L,side){const sg=D.segs[sel];const h=pkHandle(sg);
+ pushHist();
+ if(!pkSet(sg.kt))sg.kt=(sg.fe>sg.fs)?(h.f-sg.fs)/(sg.fe-sg.fs):0;
+ sg.kh=khGet(sg);
+ bzAmp=Math.max(0.05,h.v);bzF=h.f;
+ dragMode='bez';dragIdx=sel;dragSide=side;dragMoved=false;draw();}
+function bzDrag(L,x,y){const sg=D.segs[dragIdx];if(!sg)return;
+ const cx=f2x(bzF+0.5,L.wave),ppf=L.wave.w/span();
+ const k=khGet(sg);
+ const v=(L.seg.y+L.seg.h-4-y)/(L.seg.h-8);
+ const hy=Math.max(-1,Math.min(0.5,v/bzAmp-1));
+ let fx=bzF;
+ if(dragSide==='l'){const sp=(bzF-sg.fs)*ppf;
+  k[0]=sp>0?Math.max(0,Math.min(1,(cx-x)/sp)):0.5;k[1]=hy;
+  fx=Math.round(bzF-k[0]*(bzF-sg.fs)/2);}
+ else{const sp=(sg.fe-bzF)*ppf;
+  k[2]=sp>0?Math.max(0,Math.min(1,(x-cx)/sp)):0.5;k[3]=hy;
+  fx=Math.round(bzF+k[2]*(sg.fe-bzF)/2);}
+ sg.kh=k;dragMoved=true;
+ liveShow(Math.max(sg.fs,Math.min(sg.fe,fx)));draw();}
+function drawBez(L){const sg=D.segs[sel];
+ if(!pkOk(L,sg))return;
+ const b=bzPts(L,sg);
+ b.h.forEach(q=>{
+  ctx.beginPath();ctx.moveTo(b.c[0],b.c[1]);ctx.lineTo(q[0],q[1]);
+  ctx.strokeStyle='rgba(15,15,20,0.9)';ctx.lineWidth=3;ctx.stroke();
+  ctx.strokeStyle='#4fd1ff';ctx.lineWidth=1.25;ctx.stroke();
+  ctx.beginPath();ctx.arc(q[0],q[1],4.5,0,Math.PI*2);
+  ctx.fillStyle=(dragMode==='bez'&&dragSide===q[2])?'#fff':'#4fd1ff';
+  ctx.fill();
+  ctx.strokeStyle='rgba(15,15,20,0.95)';ctx.lineWidth=1.5;ctx.stroke();});
+ ctx.lineWidth=1;}
 function pkDrag(L,x,y){  // 좌우 = 시점, 위아래 = 벌림 정도
  const sg=D.segs[dragIdx];if(!sg)return;
  const f=Math.max(sg.fs,Math.min(sg.fe,
@@ -9561,7 +9669,7 @@ function pkDrag(L,x,y){  // 좌우 = 시점, 위아래 = 벌림 정도
   for(const k in w)top=Math.max(top,w[k]);
   sg.ka=Math.min(1.5,want/Math.max(top,1e-6));}
  else sg.ka=want;
- dragMoved=true;draw();}
+ dragMoved=true;liveShow(f);draw();}
 function drawPeaks(L){
  if(!D.half)return;
  ctx.save();
@@ -9587,7 +9695,8 @@ function drawPeaks(L){
    ctx.strokeStyle='rgba(15,15,20,0.95)';ctx.lineWidth=3.5;ctx.stroke();
    ctx.strokeStyle=(dragMode==='peak'&&dragIdx===i)?'#4fd1ff':'#fff';
    ctx.lineWidth=1.5;ctx.stroke();ctx.lineWidth=1;});}
- ctx.restore();}
+ ctx.restore();
+ if((f1-f0)<=600)drawBez(L);}
 function bakedPos(fr){
  if(D&&D.half){
   const w=bakedW(fr);
@@ -10313,9 +10422,14 @@ function seek(f){frame=f;seekT=performance.now();
  postFrame(f,true);draw();}
 window.addEventListener('pointerdown',()=>scrubInit(),{once:true});
 cv.addEventListener('dblclick',e=>{if(!D||!D.half)return;  // 손잡이 더블클릭 = 자동으로
- const L=layout(),i=pkHit(L,e.offsetX,e.offsetY);
+ const L=layout();
+ if(bzHit(L,e.offsetX,e.offsetY)){const sg=D.segs[sel];  // 핸들만 기본으로
+  if(!khHas(sg))return;
+  pushHist();sg.kh=[999,999,999,999];draw();pushSegs();return;}
+ const i=pkHit(L,e.offsetX,e.offsetY);
  if(i<0||!pkHas(D.segs[i]))return;
- pushHist();D.segs[i].kt=999;D.segs[i].ka=999;draw();pushSegs();});
+ pushHist();D.segs[i].kt=999;D.segs[i].ka=999;
+ D.segs[i].kh=[999,999,999,999];draw();pushSegs();});
 cv.addEventListener('mousedown',e=>{if(!D)return;
  const L=layout(),x=e.offsetX,y=e.offsetY;
  if(e.button===1){e.preventDefault();
@@ -10343,6 +10457,8 @@ cv.addEventListener('mousedown',e=>{if(!D)return;
    if(Math.abs(x-x1)<8){ceStart(i,'b');return;}}}
  if(y>=L.seg.y&&y<=L.seg.y+L.seg.h){
   const f=x2fi(x,L.wave);
+  if(D.half){const bs=bzHit(L,x,y);   // 베지어 핸들 (선택한 구간)
+   if(bs){bzStart(L,bs);return;}}
   if(D.half){const ph=pkHit(L,x,y);  // 손잡이: 가장 크게 벌어지는 시점 · 정도
    if(ph>=0){dragMode='peak';dragIdx=ph;dragMoved=false;sel=ph;
     pushHist();draw();return;}}
@@ -10400,7 +10516,7 @@ cv.addEventListener('mousemove',e=>{if(!D)return;
    for(const sg of D.segs){
     const x0=f2x(sg.fs,L.wave),x1=f2x(sg.fe+1,L.wave);
     if(Math.abs(x-x0)<5||Math.abs(x-x1)<5){cur='ew-resize';break;}}
-   if(D.half&&pkHit(L,x,y)>=0)cur='move';}
+   if(D.half&&(pkHit(L,x,y)>=0||bzHit(L,x,y)))cur='move';}
   cv.style.cursor=cur;return;}
  const f=x2fi(x,L.wave);
  if(dragMode==='scrub'){frame=f;
@@ -10416,6 +10532,7 @@ cv.addEventListener('mousemove',e=>{if(!D)return;
      au.pause();},140);}}
   postFrame(f);draw();}
  else if(dragMode==='peak'){pkDrag(L,x,y);}
+ else if(dragMode==='bez'){bzDrag(L,x,y);}
  else if(dragMode==='selmk'){
   if(Math.abs(x-selPx0)>4&&f!==dragAnchor){
    selA=dragAnchor;selB=f;dragMoved=true;}
@@ -10494,8 +10611,10 @@ window.addEventListener('mouseup',()=>{
   if(!dragMoved||(selA!==null&&Math.abs(selB-selA)<2)){
    selA=null;selB=null;seek(dragAnchor);draw();}}
  if(dragMode==='scrub'&&D&&D.has_audio){au.pause();}
- if(dragMode==='peak'&&D){
-  if(dragMoved)pushSegs();else hist.pop();
+ if((dragMode==='peak'||dragMode==='bez')&&D){
+  if(dragMoved){pushSegs();post('/padend',{});}
+  else{const sn=hist.pop();   // 누르기만 함 = 아무것도 안 바뀜
+   if(dragMode==='bez')restore(sn);}
   dragMode=null;draw();return;}
  if((dragMode==='edge'||dragMode==='segmove')&&D){
   if(!dragMoved)hist.pop();
@@ -10748,7 +10867,10 @@ def _lipsync_html():
                       "Space = 재생 · 휠 = 줌 · 휠 클릭 = 패닝"))
                   + " · " + _tr(_tr(
                       "◆ = 입이 가장 크게 벌어지는 시점 (좌우) · "
-                      "벌림 정도 (위아래) · 더블클릭 = 자동으로")))
+                      "벌림 정도 (위아래) · 더블클릭 = 자동으로"))
+                  + " · " + _tr(_tr(
+                      "◆ 를 누르면 양쪽에 ● 핸들 = 곡선 다듬기 "
+                      "(더블클릭 = 기본으로)")))
     h = h.replace("{FV_ASK}", _tr(_tr("즐겨찾기 이름:")))
     h = h.replace("{LV_T}", _tr("입 벌림 (선택한 구간):"))
     h = h.replace("{SQ_T}", _tr("시퀀스:"))

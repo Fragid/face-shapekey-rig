@@ -3,6 +3,10 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('◆ 를 누르면 양쪽에 ● 핸들 = 곡선 다듬기 (더블클릭 = 기본으로)',
+     'Click a ◆ to get ● handles on both sides = shape the curve (double-click = default)',
+     '◆ をクリックすると両側に ● ハンドル = カーブを整える（ダブルクリック = 既定に戻す）',
+     '点击 ◆ 后两侧出现 ● 手柄 = 调整曲线（双击 = 恢复默认）'),
     ('◆ = 입이 가장 크게 벌어지는 시점 (좌우) · 벌림 정도 (위아래) · 더블클릭 = 자동으로',
      '◆ = when the mouth is widest (left/right) · how wide (up/down) · double-click = back to automatic',
      '◆ = 口が最も大きく開く時点（左右）· 開き具合（上下）· ダブルクリック = 自動に戻す',

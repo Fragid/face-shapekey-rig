@@ -1189,12 +1189,14 @@ def run():
                 st9k = int(s.lipsync_start)
                 fb9k = bpy.context.scene.frame_current
 
-                def run9k(kt, ka):
+                def run9k(kt, ka, kh=None):
                     s.lipsync_segs.clear()
                     g9 = s.lipsync_segs.add()
                     g9.fs, g9.fe, g9.vowel = st9k + 5, st9k + 21, '_A'
-                    new9 = (float(g9.kt), float(g9.ka))
+                    new9 = (float(g9.kt), float(g9.ka)) + tuple(g9.kh)
                     g9.kt, g9.ka = kt, ka
+                    if kh:
+                        g9.kh = kh
                     bpy.ops.fskr.lipsync_apply(refresh=False)
                     out = []
                     for f in range(st9k + 5, st9k + 22):
@@ -1205,6 +1207,8 @@ def run():
                 r_a, new9k = run9k(999.0, 999.0)        # 손잡이 없음 = 예전대로
                 r_b, _n = run9k(0.25, 0.9)              # 16칸의 1/4 = 4번째
                 r_c, _n = run9k(0.75, 0.6)              # 12번째
+                # 베지어 핸들: 왼쪽을 길게 수평으로 = 일찍부터 천천히 올라감
+                r_d, _n = run9k(0.75, 0.9, (1.0, 0.0, 0.5, 0.0))
                 s.lipsync_segs.clear()
                 for fs9, fe9, v9, px9, py9 in keep9k:
                     g9 = s.lipsync_segs.add()
@@ -1215,9 +1219,16 @@ def run():
                 op9k = json.loads(s.lipsync_open or "[]")
                 fu9k = float(getattr(it9k, "mfull", 1.0) or 1.0)
                 lo9k = float(it9k.mthr) + 0.03
-                check("lipsync: segment handle sets when and how wide the "
-                      "mouth opens",
-                      new9k == (999.0, 999.0)
+                check("lipsync: segment handle and its bezier handles shape "
+                      "the opening",
+                      new9k == (999.0,) * 6
+                      and abs(r_d.index(max(r_d)) - 12) <= 1    # (키 줄이기 오차 0.02)
+                      and abs(r_d[12] - 0.9) < 0.03
+                      and all(r_d[i9] <= r_d[i9 + 1] + 0.02
+                              for i9 in range(12))
+                      and r_d[6] > 0.9 * 0.8      # 가운데쯤에 벌써 많이 벌어짐
+                      and abs(r_d[0] - 0.9 * MO.PEAK_PRE) < 0.04
+                      and abs(r_d[16] - 0.9 * MO.PEAK_POST) < 0.04
                       and r_b.index(max(r_b)) == 4 and abs(r_b[4] - 0.9) < 0.03
                       and abs(r_b[10] - 0.9 * MO.PEAK_POST) < 0.03
                       and r_c.index(max(r_c)) == 12
@@ -1225,12 +1236,13 @@ def run():
                       and abs(r_c[5] - max(lo9k, 0.6 * MO.PEAK_PRE)) < 0.03
                       and min(r_b) > float(it9k.mthr)
                       and min(r_c) > float(it9k.mthr),
-                      "none %s / 0.25,0.9 %s / 0.75,0.6 %s" % (
+                      "none %s / 0.25,0.9 %s / 0.75,0.6 %s / bezier %s" % (
                           ["%.2f" % q for q in r_a], ["%.2f" % q for q in r_b],
-                          ["%.2f" % q for q in r_c]))
+                          ["%.2f" % q for q in r_c],
+                          ["%.2f" % q for q in r_d]))
         except Exception as e9k:
-            check("lipsync: segment handle sets when and how wide the mouth "
-                  "opens", False, str(e9k))
+            check("lipsync: segment handle and its bezier handles shape the "
+                  "opening", False, str(e9k))
         # ---- 닫힐 때 납작하게: 노드가 있고, 값을 바꿔도 다시 만들지 않고 고쳐 씀 ----
         try:
             it9f = MO.lip_item(s)

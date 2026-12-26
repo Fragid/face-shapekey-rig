@@ -2210,6 +2210,56 @@ def peak_env(f, fs, fe, kt):
     return 1.0 + (PEAK_POST - 1.0) * u * u * (3.0 - 2.0 * u)
 
 
+def _bez(f, x0, y0, x1, y1, x2, y2, x3, y3):
+    """베지어 곡선(가로 = 프레임, 세로 = 값)에서 프레임 f 의 값."""
+    if x3 - x0 < 1e-6:
+        return y3
+    a, b = 0.0, 1.0
+    for _i in range(24):
+        t = (a + b) * 0.5
+        u = 1.0 - t
+        x = u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 \
+            + t * t * t * x3
+        if x < f:
+            a = t
+        else:
+            b = t
+    t = (a + b) * 0.5
+    u = 1.0 - t
+    return u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 \
+        + t * t * t * y3
+
+
+def peak_bez(f, fs, fe, kt, kh):
+    """손잡이 양쪽의 베지어 핸들로 다듬은 벌림 배율 (가장 큰 곳 = 1).
+    kh = (왼쪽 길이 0~1, 왼쪽 높이, 오른쪽 길이 0~1, 오른쪽 높이); 높이는
+    가장 큰 값에 대한 차이 (0 = 수평). 999 = 기본 (길이 0.5, 높이 0)."""
+    def g(i, d):
+        v = float(kh[i]) if i < len(kh) else 999.0
+        return d if v > 900.0 else v
+    lx, ly = max(0.0, min(1.0, g(0, 0.5))), max(-1.0, min(0.5, g(1, 0.0)))
+    rx, ry = max(0.0, min(1.0, g(2, 0.5))), max(-1.0, min(0.5, g(3, 0.0)))
+    p = fs + int(round(max(0.0, min(1.0, kt)) * (fe - fs)))
+    if f == p:
+        return 1.0
+    if f < p:
+        sp = float(p - fs)
+        return max(0.0, _bez(f, fs, PEAK_PRE, fs + sp / 3.0, PEAK_PRE,
+                             p - lx * sp, 1.0 + ly, p, 1.0))
+    sp = float(fe - p)
+    return max(0.0, _bez(f, p, 1.0, p + rx * sp, 1.0 + ry,
+                         fe - sp / 3.0, PEAK_POST, fe, PEAK_POST))
+
+
+def seg_env(f, sg, kt):
+    """구간 sg 의 프레임 f 에서의 벌림 배율: 베지어 핸들을 잡았으면 그 곡선."""
+    kh = tuple(getattr(sg, "kh", ()) or ())
+    if any(float(q) < 900.0 for q in kh):
+        return peak_bez(f, int(sg.fs), int(sg.fe),
+                        kt if kt < 900.0 else 0.5, kh)
+    return peak_env(f, int(sg.fs), int(sg.fe), kt) if kt < 900.0 else 1.0
+
+
 def lip_release(s):
     """말끝에서 입이 닫히는 데 걸리는 프레임 수 (편집기의 '닫힘', 0 이면 끔).
 
@@ -2234,7 +2284,8 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
     for sg in s.lipsync_segs:
         kt9 = float(getattr(sg, "kt", 999.0))
         ka9 = float(getattr(sg, "ka", 999.0))
-        peak = kt9 < 900.0 or ka9 < 900.0
+        peak = kt9 < 900.0 or ka9 < 900.0 or any(
+            float(q) < 900.0 for q in (getattr(sg, "kh", ()) or ()))
         if float(sg.px) < 900.0 and float(sg.py) < 900.0:
             # 편집기 패드에서 손으로 정한 입 모양: 그 위치의 값을 그대로
             ws = lip_pad_weights(it, sg.px, sg.py)
@@ -2250,9 +2301,8 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
                 pin.add(f)
                 g9 = 1.0
                 if peak:    # 손잡이: 그 시점에 가장 크게 (높이 = 벌림 정도)
-                    g9 = (ka9 if ka9 < 900.0 else 1.0) * (
-                        peak_env(f + start, int(sg.fs), int(sg.fe), kt9)
-                        if kt9 < 900.0 else 1.0)
+                    g9 = (ka9 if ka9 < 900.0 else 1.0) * seg_env(
+                        f + start, sg, kt9)
                     g9 = max(g9, lo / max(top, 1e-6))
                 for k9, w9 in ws.items():
                     if w9 * g9 > arr[k9][f]:
@@ -2274,9 +2324,8 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
                  for f in range(a9, b9 + 1)] or [1.0])
             for f in range(a9, b9 + 1):
                 pin.add(f)
-                e9 = peak_env(f + start, int(sg.fs), int(sg.fe), kt9) \
-                    if kt9 < 900.0 else 1.0
-                arr[k][f] = max(lo, amp * e9)
+                e9 = seg_env(f + start, sg, kt9)
+                arr[k][f] = min(1.0, max(lo, amp * e9))
             continue
         for f in range(a9, b9 + 1):
             o = float(opens[f]) if f < len(opens) else full
