@@ -1009,6 +1009,53 @@ def run():
         except Exception as e9q:
             check("quiet errors: one line per place, repeats cost nothing",
                   False, str(e9q))
+        # ---- 패드에서 잡은 한 프레임짜리 구간: 구운 값이 잡은 값 그대로 ----
+        try:
+            it9k = MO.lip_item(s)
+            if it9k is None or not len(s.lipsync_segs):
+                print("  (hand-set one-frame segment check skipped)")
+            else:
+                from face_shapekey_rig import core as CO9k
+                keep9k = [(int(g.fs), int(g.fe), str(g.vowel), float(g.px),
+                           float(g.py)) for g in s.lipsync_segs]
+                big9k = max((g for g in keep9k if g[2] != '_N'),
+                            key=lambda g: g[1] - g[0])
+                fk9 = (big9k[0] + big9k[1]) // 2
+
+                def put9k(lst):
+                    s.lipsync_segs.clear()
+                    for fs9, fe9, v9, px9, py9 in lst:
+                        g9 = s.lipsync_segs.add()
+                        g9.fs, g9.fe, g9.vowel = fs9, fe9, v9
+                        g9.px, g9.py = px9, py9
+                new9k = []
+                for g in keep9k:
+                    if g is big9k:
+                        if g[0] < fk9:
+                            new9k.append((g[0], fk9 - 1) + g[2:])
+                        new9k.append((fk9, fk9, g[2], -0.6, 0.7))
+                        if g[1] > fk9:
+                            new9k.append((fk9 + 1, g[1]) + g[2:])
+                    else:
+                        new9k.append(g)
+                fb9k = bpy.context.scene.frame_current
+                put9k(new9k)
+                bpy.ops.fskr.lipsync_apply(refresh=False)
+                want9k = MO.lip_pad_weights(it9k, -0.6, 0.7)
+                bpy.context.scene.frame_set(fk9)
+                got9k = {k9: float(CO9k.PV(rig).get(MO.prop(it9k, k9), 0.0))
+                         for k9 in MO.VOWELS}
+                put9k(keep9k)
+                bpy.ops.fskr.lipsync_apply(refresh=False)
+                bpy.context.scene.frame_set(fb9k)
+                err9k = max(abs(got9k[k9] - float(want9k.get(k9, 0.0)))
+                            for k9 in MO.VOWELS)
+                check("lipsync: a hand-set one-frame shape is baked exactly",
+                      big9k[1] - big9k[0] >= 2 and err9k < 0.01,
+                      "largest difference %.3f at frame %d" % (err9k, fk9))
+        except Exception as e9k:
+            check("lipsync: a hand-set one-frame shape is baked exactly",
+                  False, str(e9k))
         # ---- 렉 원인 나누기: 재고 나면 끈 것을 전부 원래대로 ----
         try:
             from face_shapekey_rig import layer_vp as LV9s

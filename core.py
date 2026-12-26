@@ -9327,6 +9327,10 @@ function halfWAt(f){  // 굽기와 같은 규칙으로 그 프레임의 모음 �
    const op=(i>=0&&i<D.opens.length)?D.opens[i]:full;
    o[sg.v]=Math.max(o[sg.v],Math.max(0.35,Math.min(1,op/full)));}}
  return o;}
+function halfPin(f){  // 굽기에서 다듬지 않는 프레임 (패드에서 잡은 구간)
+ for(const sg of D.segs){if(f<sg.fs||f>sg.fe)continue;
+  if(sg.px!==undefined&&sg.px!==null&&sg.px<900)return true;}
+ return false;}
 function halfShut(f){  // 굽기에서 꼭 닫는 프레임 (입 다묾 · 닫힘 자리의 구간)
  for(const sg of D.segs){if(f<sg.fs||f>sg.fe)continue;
   if(sg.px!==undefined&&sg.px!==null&&sg.px<900){
@@ -9390,6 +9394,7 @@ function bakedPos(fr){
  if(D&&D.half){  // 모음 슬라이더 방식: 구워질 값(앞뒤 한 프레임 다듬기)에서 역산
   const a=halfWAt(fr-1),b=halfWAt(fr),c=halfWAt(fr+1),w={};
   for(const k in b)w[k]=0.25*a[k]+0.5*b[k]+0.25*c[k];
+  if(halfPin(fr))for(const k in b)w[k]=b[k];  // 손으로 잡은 자리 그대로
   if(halfShut(fr))for(const k in w)w[k]=0;  // 입 다묾: 닫힘 자리에 딱
   return padPosHalf(w);}
  // 현재 프레임의 패드 위치: 굽기 폴리라인 재현
@@ -9519,6 +9524,14 @@ pad.addEventListener('mousedown',e=>{if(!D)return;
   D.segs.sort((p,q)=>p.fs-q.fs);
   i=D.segs.findIndex(s9=>s9.fs===a);}
  if(i<0){hist.pop();return;}
+ if(autoKey&&D.half){  // 오토 키: 재생 헤드 프레임만 따로 떼어 그 프레임의 입 모양으로
+  const g=D.segs[i];
+  if(!(g.fs===fr&&g.fe===fr)){
+   const keep={v:g.v,px:g.px,py:g.py};
+   carve(fr,fr);
+   D.segs.push({fs:fr,fe:fr,v:keep.v,px:keep.px,py:keep.py});
+   D.segs.sort((p,q)=>p.fs-q.fs);
+   i=D.segs.findIndex(s9=>s9.fs===fr&&s9.fe===fr);}}
  sel=i;padDrag=true;padMove(e);});
 
 window.addEventListener('mousemove',e=>{if(padDrag)padMove(e);});
@@ -10225,8 +10238,8 @@ cv.addEventListener('mousemove',e=>{if(!D)return;
   for(const b2 of sbound){const d2=Math.abs(f-b2);
    if(d2<bd){bd=d2;bb=b2;}}
   const f2=(bb===null)?f:bb;
-  if(dragSide==='fs'){sg.fs=Math.max(D.start,Math.min(f2,sg.fe-1));}
-  else{sg.fe=Math.min(D.start+D.opens.length-1,Math.max(f2,sg.fs+1));}
+  if(dragSide==='fs'){sg.fs=Math.max(D.start,Math.min(f2,sg.fe));}
+  else{sg.fe=Math.min(D.start+D.opens.length-1,Math.max(f2,sg.fs));}
   dragMoved=true;draw();}
  else if(dragMode==='rangemove'){
   let df=f-mvAnchor;

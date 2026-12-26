@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.425
+
+- Lipsync bake: frames of a hand-set (pad) segment keep exactly the set
+  values after edge smoothing; before, they were pulled toward the
+  neighbouring vowels at segment ends and in short segments, so the pad's
+  pointer did not sit on the controller. The editor's own estimate matches.
+- Lipsync editor: with Auto Key on, dragging the pad splits off the playhead
+  frame as its own one-frame segment and shapes only that frame (Auto Key
+  off: whole segment, as before; a selected range still wins).
+- Lipsync editor: a segment edge can be dragged down to one frame (was two).
+- tests: hand-set one-frame shape baked exactly (62 checks).
+
 ## v1.0.424
 
 - New diagnostic **Split the lag by cause** (Face Rig tab > Mode panel, under
