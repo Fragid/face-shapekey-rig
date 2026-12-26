@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.426
+
+- Lipsync editor: with Auto Key on, dragging the pad now splits the segment
+  at the playhead and shapes everything from the playhead to the end of the
+  segment (1.0.425 split off only the playhead frame). The part before the
+  playhead keeps its shape.
+
 ## v1.0.425
 
 - Lipsync bake: frames of a hand-set (pad) segment keep exactly the set

@@ -9524,14 +9524,13 @@ pad.addEventListener('mousedown',e=>{if(!D)return;
   D.segs.sort((p,q)=>p.fs-q.fs);
   i=D.segs.findIndex(s9=>s9.fs===a);}
  if(i<0){hist.pop();return;}
- if(autoKey&&D.half){  // 오토 키: 재생 헤드 프레임만 따로 떼어 그 프레임의 입 모양으로
+ if(autoKey&&D.half){  // 오토 키: 재생 헤드에서 구간을 갈라 그 뒤쪽만 바꿈
   const g=D.segs[i];
-  if(!(g.fs===fr&&g.fe===fr)){
-   const keep={v:g.v,px:g.px,py:g.py};
-   carve(fr,fr);
-   D.segs.push({fs:fr,fe:fr,v:keep.v,px:keep.px,py:keep.py});
+  if(g.fs<fr){  // (재생 헤드가 구간의 첫 프레임이면 가를 것이 없음: 구간 전체)
+   const fe=g.fe;g.fe=fr-1;
+   D.segs.push({fs:fr,fe:fe,v:g.v,px:g.px,py:g.py});
    D.segs.sort((p,q)=>p.fs-q.fs);
-   i=D.segs.findIndex(s9=>s9.fs===fr&&s9.fe===fr);}}
+   i=D.segs.findIndex(s9=>s9.fs===fr&&s9.fe===fe);}}
  sel=i;padDrag=true;padMove(e);});
 
 window.addEventListener('mousemove',e=>{if(padDrag)padMove(e);});
