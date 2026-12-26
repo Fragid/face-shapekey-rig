@@ -10049,9 +10049,50 @@ function delSeg(){if(!D||!D.segs[sel])return;
 function closeWin(){post('/close');
  setTimeout(()=>{try{window.close()}catch(e){}
   document.body.innerHTML='<p style="padding:30px">{CLOSED}</p>';},250);}
+// ---- 스크럽 소리: 디코드해 둔 소리에서 재생 헤드 자리의 짧은 조각만 낸다 ----
+// (<audio> 의 currentTime 은 옮기는 데 시간이 걸리고 옮긴 뒤에도 계속 재생돼서,
+//  끄는 동안에는 지나온 자리의 소리가 들린다. 조각은 표본 단위로 정확하다.)
+let sctx=null,sbuf=null,ssrc=null,sgn=null,sLast=0,sTry=false,sInfo=null;
+function scrubInit(){
+ if(sTry||!D||!D.has_audio)return;sTry=true;
+ try{const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return;sctx=new AC();
+  fetch('/audio').then(r=>r.arrayBuffer())
+   .then(b=>sctx.decodeAudioData(b))
+   .then(buf=>{sbuf=buf;}).catch(()=>{sbuf=null;});}catch(e){sctx=null;}}
+function scrubStop(){
+ if(ssrc){try{const n=sctx.currentTime;
+   sgn.gain.cancelScheduledValues(n);
+   sgn.gain.setValueAtTime(sgn.gain.value,n);
+   sgn.gain.linearRampToValueAtTime(0,n+0.006);
+   ssrc.stop(n+0.008);}catch(e){}
+  ssrc=null;sgn=null;}}
+function scrubGrain(f){  // 준비됐으면 true (옛 방식으로 넘어가지 않음)
+ if(!sbuf||!sctx)return false;
+ const now=performance.now();
+ if(now-sLast<30)return true;sLast=now;
+ try{if(sctx.state==='suspended')sctx.resume();
+  const t=Math.max(0,f2t(f));
+  scrubStop();
+  if(t>=sbuf.duration)return true;
+  const dur=Math.min(Math.max(0.07,2/D.fps),sbuf.duration-t);
+  const n=sctx.currentTime;
+  ssrc=sctx.createBufferSource();ssrc.buffer=sbuf;
+  sgn=sctx.createGain();
+  const vol=au.muted?0:au.volume;
+  sgn.gain.setValueAtTime(0,n);
+  sgn.gain.linearRampToValueAtTime(vol,n+0.006);
+  sgn.gain.setValueAtTime(vol,n+Math.max(0.006,dur-0.012));
+  sgn.gain.linearRampToValueAtTime(0,n+dur);
+  ssrc.connect(sgn);sgn.connect(sctx.destination);
+  ssrc.start(n,t,dur);
+  sInfo={f:f,t:t,dur:dur};
+ }catch(e){return false;}
+ return true;}
 function seek(f){frame=f;seekT=performance.now();
  au.currentTime=Math.max(0,f2t(f));
  postFrame(f,true);draw();}
+window.addEventListener('pointerdown',()=>scrubInit(),{once:true});
 cv.addEventListener('mousedown',e=>{if(!D)return;
  const L=layout(),x=e.offsetX,y=e.offsetY;
  if(e.button===1){e.preventDefault();
@@ -10105,7 +10146,8 @@ cv.addEventListener('mousedown',e=>{if(!D)return;
   if(D.has_audio&&!au.paused){au.pause();
    post('/wpause',{f:Math.round(frame)});bl.playing=false;}
   const f0=x2fi(x,L.wave);
-  if(!selMode){dragMode='scrub';selA=null;selB=null;seek(f0);}
+  if(!selMode){dragMode='scrub';selA=null;selB=null;seek(f0);
+   scrubInit();scrubGrain(f0);}
   else if(selA!==null&&selB!==null
    &&f0>=Math.min(selA,selB)&&f0<Math.max(selA,selB)){
    pushHist();dragMode='rangemove';dragMoved=false;
@@ -10135,11 +10177,16 @@ cv.addEventListener('mousemove',e=>{if(!D)return;
   cv.style.cursor=cur;return;}
  const f=x2fi(x,L.wave);
  if(dragMode==='scrub'){frame=f;
-  if(D.has_audio){au.currentTime=Math.max(0,f2t(f));
-   au.play().catch(()=>{});
-   clearTimeout(scrubT);
-   scrubT=setTimeout(()=>{if(dragMode!=='scrub')return;
-    au.pause();},140);}
+  if(D.has_audio){
+   if(scrubGrain(f)){  // 그 자리의 소리 조각만 (정확)
+    if(!au.paused)au.pause();
+    au.currentTime=Math.max(0,f2t(f));}
+   else{  // 소리를 아직 못 읽었을 때만 옛 방식
+    au.currentTime=Math.max(0,f2t(f));
+    au.play().catch(()=>{});
+    clearTimeout(scrubT);
+    scrubT=setTimeout(()=>{if(dragMode!=='scrub')return;
+     au.pause();},140);}}
   postFrame(f);draw();}
  else if(dragMode==='selmk'){
   if(Math.abs(x-selPx0)>4&&f!==dragAnchor){

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.421
+
+- Lipsync editor: scrub sound is now sample-accurate. The audio is decoded
+  once (Web Audio) and scrubbing plays a two-frame grain that starts exactly
+  at the playhead, instead of seeking the <audio> element (which lagged and
+  kept playing past positions). Falls back to the old way until the audio
+  has been decoded. Normal playback is unchanged.
+
 ## v1.0.420
 
 - Lipsync editor: dragging a cluster edge (the box edge on the waveform or
