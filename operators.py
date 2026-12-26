@@ -3593,6 +3593,7 @@ class FSKR_OT_lipsync_edit(bpy.types.Operator):
         pad_pb9, vmap9 = _lipsync_padinfo(s, s.rig)
         # 모음 슬라이더(스프라이트) 방식: 뷰포트 입 패드와 같은 배치의 패드
         half9, ring9, mfull9, msnap9 = False, [], 1.0, 0.0
+        mthr9 = 0.15
         if pad_pb9 is None and not getattr(s, "lipsync_sprite", False):
             try:
                 from . import mouth as _MO9
@@ -3602,6 +3603,7 @@ class FSKR_OT_lipsync_edit(bpy.types.Operator):
                     vmap9 = vm9m
                     mfull9 = max(0.05, float(it9m.lip_th_open))
                     msnap9 = float(getattr(it9m, "msnap", 0.0))
+                    mthr9 = float(getattr(it9m, "mthr", 0.15))
             except Exception as e9m:
                 print("FSKR lipsync pad:", e9m)
         pmm9 = {}
@@ -3629,6 +3631,7 @@ class FSKR_OT_lipsync_edit(bpy.types.Operator):
                            and not getattr(s, "lipsync_sprite", False)),
                 "half": half9, "ring": ring9, "mfull": mfull9,
                 "lips": bool(getattr(s, "lipsync_lips", True)),
+                "mthr": mthr9,
                 "sprite": bool(getattr(s, "lipsync_sprite", False)),
                 "seqn": atlas_seq_names(s),
                 "seqr": json.loads(getattr(s, "lipsync_seqr", "[]") or "[]"),

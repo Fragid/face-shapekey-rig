@@ -2226,6 +2226,7 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
     # 추가 입 벌림: 어느 모음이든 가장 큰 값 (추가 입도 같이 뻐끔거리게)
     arr[OPEN] = [max(arr[k][i] for k in VOWELS) for i in range(n)]
     open_ensure(rig, it)
+    SM = {}
     for k in list(VOWELS) + [OPEN]:
         v = arr[k]
         # 구간 경계를 한 프레임씩 풀어 줌 (툭 끊기지 않게)
@@ -2238,15 +2239,25 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
             sm[i] = v[i]      # 짜리 구간에서도 옆 모음에 끌려가지 않게)
         for i in shut:        # 입술소리 등: 양옆 값이 번져 들어오지 않게
             sm[i] = 0.0
-        for f, run in tails:  # 말끝: 마지막 값에서 0 까지 부드럽게 (S자 곡선)
-            v0 = sm[f]
-            if v0 <= 0.0:
-                continue
-            for j, g in enumerate(run):
-                w = 0.5 * (1.0 + math.cos(
-                    math.pi * (j + 1) / (rel + 1.0)))
-                if v0 * w > sm[g]:
-                    sm[g] = v0 * w
+        SM[k] = sm
+    # 말끝: 마지막 값에서 '입 열림 시작' 까지 S자 곡선으로 줄인 뒤 닫는다.
+    # 입 그림은 가장 큰 모음 값이 '입 열림 시작' 을 넘는 동안에만 그 모음 그림이고
+    # (값에 따라 크기가 줄어듦), 그 아래로 내려가면 바로 닫힌 입 그림으로 바뀐다.
+    # 그래서 0 까지 줄이면 화면에서는 첫 프레임에 뚝 닫힌 것처럼 보인다:
+    # 보이는 범위 (마지막 값 → 입 열림 시작) 안에서 줄여야 스르륵 닫힌다.
+    thr = float(getattr(it, "mthr", 0.15)) + 0.01
+    for f, run in tails:
+        best = max(SM[k][f] for k in VOWELS)
+        if best <= thr:
+            continue          # 이미 닫힌 그림이 나오는 크기
+        for j, g in enumerate(run):
+            w = 0.5 * (1.0 + math.cos(math.pi * (j + 1) / (rel + 1.0)))
+            fac = (thr + (best - thr) * w) / best
+            for k in SM:
+                if SM[k][f] * fac > SM[k][g]:
+                    SM[k][g] = SM[k][f] * fac
+    for k in list(VOWELS) + [OPEN]:
+        sm = SM[k]
         path = '["%s"]' % prop(it, k)
         try:
             kfi(PV(rig), data_path=path, frame=start, group="Sprite Sheet")

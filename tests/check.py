@@ -1090,6 +1090,14 @@ def run():
                 s.lipsync_blend = 2
                 bpy.ops.fskr.lipsync_apply(refresh=False)
                 on9t = [tot9t(fe9t + d9) for d9 in range(0, 7)]
+                # 닫히는 동안 (구간 끝 +1 ~ +4) 가장 큰 모음 값이 '입 열림 시작'
+                # 위에 있어야 화면에 모음 그림이 남아 줄어드는 것이 보인다
+                bst9t = []
+                for d9 in range(1, 5):
+                    bpy.context.scene.frame_set(fe9t + d9)
+                    bst9t.append(max(
+                        float(CO9t.PV(rig).get(MO.prop(it9t, k9), 0.0))
+                        for k9 in MO.VOWELS))
                 s.lipsync_blend = bl9t
                 put9t(keep9t)
                 bpy.ops.fskr.lipsync_apply(refresh=False)
@@ -1098,9 +1106,13 @@ def run():
                       off9t[0] > 0.3 and off9t[2] < 0.05
                       and on9t[1] > on9t[2] > on9t[3] > on9t[4] > 0.02
                       and on9t[2] > 0.4 * on9t[0]
-                      and on9t[6] < 0.05 and abs(on9t[0] - off9t[0]) < 0.03,
-                      "off %s / on %s" % (["%.2f" % q for q in off9t],
-                                          ["%.2f" % q for q in on9t]))
+                      and on9t[6] < 0.05 and abs(on9t[0] - off9t[0]) < 0.03
+                      and min(bst9t) > float(it9t.mthr) and on9t[5] < 0.02,
+                      "off %s / on %s / best while closing %s (threshold "
+                      "%.2f)" % (["%.2f" % q for q in off9t],
+                                 ["%.2f" % q for q in on9t],
+                                 ["%.2f" % q for q in bst9t],
+                                 float(it9t.mthr)))
         except Exception as e9t:
             check("lipsync: the mouth eases shut at the end of a phrase",
                   False, str(e9t))

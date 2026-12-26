@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.428
+
+- Sprite lipsync bake: the phrase-end fade now runs from the last value down
+  to just above the mouth's "open from" threshold (not to 0), so the vowel
+  picture stays on screen and shrinks, and only then switches to the closed
+  mouth. In 1.0.427 most of the fade was below the threshold, where the
+  closed picture is already shown, so the mouth still snapped shut on screen
+  while the pad pointer moved smoothly.
+- The editor's pointer estimate uses the same curve.
+
 ## v1.0.427
 
 - Sprite lipsync bake: the mouth eases shut at the end of a phrase instead of

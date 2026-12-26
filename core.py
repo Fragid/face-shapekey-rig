@@ -9408,7 +9408,11 @@ function bakedPos(fr){
     if(!halfCover(f0))continue;
     if(halfShut(f0))break;
     const w0=halfBaseW(f0),g=0.5*(1+Math.cos(Math.PI*t9/(rel+1)));
-    for(const k in w)w[k]=Math.max(w[k],w0[k]*g);
+    // 보이는 범위 (마지막 값 → 입 열림 시작) 안에서 줄임: 굽기와 같은 식
+    const thr=(D.mthr===undefined?0.15:D.mthr)+0.01;
+    let best=0;for(const k in w0)best=Math.max(best,w0[k]);
+    if(best>thr){const fac=(thr+(best-thr)*g)/best;
+     for(const k in w)w[k]=Math.max(w[k],w0[k]*fac);}
     break;}}
   return padPosHalf(w);}
  // 현재 프레임의 패드 위치: 굽기 폴리라인 재현
