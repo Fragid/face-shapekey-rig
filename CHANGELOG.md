@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.430
+
+- Lipsync editor: two new fields next to "Blending", **Open** and **Close**:
+  how many frames the mouth takes to open at the start of a phrase (default
+  2) and to close at its end (default 4). 0 = at once.
+  - Opening happens in the empty frames before a segment, closing in the
+    empty frames after it; both stay above the mouth's "open from" threshold
+    so the vowel picture is visible while it changes size.
+  - Closing no longer depends on "Blending" (it was Blending + 2).
+  - The first frame of the baked range is kept at 0.
+- tests: opening and closing at phrase ends (64 checks).
+
 ## v1.0.429
 
 - Sprite lipsync bake: where two segments touch, the shape now blends from

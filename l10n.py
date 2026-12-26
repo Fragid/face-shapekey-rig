@@ -3,6 +3,18 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('열림', 'Open', '開き', '张开'),
+    ('닫힘', 'Close', '閉じ', '闭合'),
+    ('열림 블렌딩', 'Opening blend', '開きブレンド', '张开过渡'),
+    ('닫힘 블렌딩', 'Closing blend', '閉じブレンド', '闭合过渡'),
+    ('말을 시작할 때 이만큼의 프레임에 걸쳐 입이 열립니다 (구간 앞이 비어 있는 곳에서만, 0 = 바로 열림)',
+     'At the start of a phrase the mouth opens over this many frames (only where the frames before the segment are empty; 0 = opens at once)',
+     '話し始めに、このフレーム数をかけて口が開きます（区間の前が空いている所だけ、0 = すぐ開く）',
+     '开始说话时，嘴在这么多帧内张开（仅在区间前为空的位置，0 = 立即张开）'),
+    ('말이 끝날 때 이만큼의 프레임에 걸쳐 입이 닫힙니다 (구간 뒤가 비어 있는 곳에서만, 0 = 바로 닫힘)',
+     'At the end of a phrase the mouth closes over this many frames (only where the frames after the segment are empty; 0 = closes at once)',
+     '話し終わりに、このフレーム数をかけて口が閉じます（区間の後ろが空いている所だけ、0 = すぐ閉じる）',
+     '说话结束时，嘴在这么多帧内闭合（仅在区间后为空的位置，0 = 立即闭合）'),
     ('같은 조건을 다시 쟀을 때의 차이: %.0f ms / %.0f ms (이보다 작은 값은 오차)',
      'Same state measured again differs by %.0f ms / %.0f ms (anything smaller is noise)',
      '同じ条件をもう一度計測したときの差: %.0f ms / %.0f ms（これより小さい値は誤差）',

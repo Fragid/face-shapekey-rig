@@ -3474,6 +3474,14 @@ class FSKR_Settings(bpy.types.PropertyGroup):
     lipsync_blend: bpy.props.IntProperty(
         name="블렌딩", default=2, min=0, max=12,
         description="구간 앞뒤로 이만큼의 프레임에 걸쳐 부드럽게 전환")
+    lipsync_ease_in: bpy.props.IntProperty(
+        name="열림 블렌딩", default=2, min=0, max=12,
+        description="말을 시작할 때 이만큼의 프레임에 걸쳐 입이 열립니다 "
+                    "(구간 앞이 비어 있는 곳에서만, 0 = 바로 열림)")
+    lipsync_ease_out: bpy.props.IntProperty(
+        name="닫힘 블렌딩", default=4, min=0, max=12,
+        description="말이 끝날 때 이만큼의 프레임에 걸쳐 입이 닫힙니다 "
+                    "(구간 뒤가 비어 있는 곳에서만, 0 = 바로 닫힘)")
     mocap_neutral: bpy.props.StringProperty(default="")  # 캘리브레이션 JSON
     mocap_map: bpy.props.CollectionProperty(type=FSKR_MocapMapItem)
     mocap_head_rig: bpy.props.PointerProperty(
@@ -8409,6 +8417,12 @@ def _lipsrv_tick():
                                                  int(pl.get("b", 2))))
                 except Exception:
                     _quiet()
+            elif path == "/ease":
+                try:
+                    s.lipsync_ease_in = max(0, min(12, int(pl.get("a", 2))))
+                    s.lipsync_ease_out = max(0, min(12, int(pl.get("r", 4))))
+                except Exception:
+                    _quiet()
             elif path == "/favs":
                 try:
                     s.lipsync_favs = json.dumps(pl.get("favs") or [])
@@ -8854,6 +8868,16 @@ canvas{display:block}
    <input id="bl" type="number" min="0" max="12" style="width:52px;
     background:#26262c;color:#ddd;border:1px solid #444;border-radius:4px;
     padding:7px">
+   <span id="easerow" style="display:none;gap:8px;align-items:center">
+   <span style="color:#888;font-size:12px" title="{EIN_TIP}">{EIN}</span>
+   <input id="ein" type="number" min="0" max="12" title="{EIN_TIP}"
+    style="width:52px;background:#26262c;color:#ddd;border:1px solid #444;
+    border-radius:4px;padding:7px">
+   <span style="color:#888;font-size:12px" title="{EOUT_TIP}">{EOUT}</span>
+   <input id="eout" type="number" min="0" max="12" title="{EOUT_TIP}"
+    style="width:52px;background:#26262c;color:#ddd;border:1px solid #444;
+    border-radius:4px;padding:7px">
+   </span>
   </div>
   <div style="display:flex;gap:8px;align-items:center">
    <button id="on9" class="lb" onclick="onionTgl()"
@@ -9420,19 +9444,22 @@ function halfXfade(fr,w){  // 맞닿은 구간 사이: 블렌딩 프레임에 �
 function bakedPos(fr){
  if(D&&D.half){  // 모음 슬라이더 방식: 구워질 값에서 역산
   const w=halfXfade(fr,halfBaseW(fr));
-  // 말끝: 구간 뒤의 빈 프레임은 '블렌딩 + 2' 프레임에 걸쳐 스르륵 닫힘
-  const bl9=(D.blend===undefined?2:D.blend),rel=bl9>0?bl9+2:0;
-  if(rel>0&&!halfCover(fr)){
-   for(let t9=1;t9<=rel;t9++){const f0=fr-t9;
-    if(!halfCover(f0))continue;
-    if(halfShut(f0))break;
-    const w0=halfBaseW(f0),g=0.5*(1+Math.cos(Math.PI*t9/(rel+1)));
-    // 보이는 범위 (마지막 값 → 입 열림 시작) 안에서 줄임: 굽기와 같은 식
-    const thr=(D.mthr===undefined?0.15:D.mthr)+0.01;
-    let best=0;for(const k in w0)best=Math.max(best,w0[k]);
-    if(best>thr){const fac=(thr+(best-thr)*g)/best;
-     for(const k in w)w[k]=Math.max(w[k],w0[k]*fac);}
-    break;}}
+  // 말의 시작 · 끝: 빈 프레임에서 '열림 · 닫힘 블렌딩' 프레임에 걸쳐 열리고 닫힘
+  // (보이는 범위 = '입 열림 시작' 위에서만 움직임: 굽기와 같은 식)
+  if(!halfCover(fr)){
+   const thr=(D.mthr===undefined?0.15:D.mthr)+0.01;
+   const ease=(n,dir)=>{
+    for(let t9=1;t9<=n;t9++){const f0=fr-dir*t9;
+     if(!halfCover(f0))continue;
+     if(halfShut(f0))return;
+     const w0=halfXfade(f0,halfBaseW(f0)),
+      g=0.5*(1+Math.cos(Math.PI*t9/(n+1)));
+     let best=0;for(const k in w0)best=Math.max(best,w0[k]);
+     if(best>thr){const fac=(thr+(best-thr)*g)/best;
+      for(const k in w)w[k]=Math.max(w[k],w0[k]*fac);}
+     return;}};
+   ease(D.eout===undefined?4:D.eout,1);    // 닫힘: 앞쪽의 마지막 프레임에서
+   ease(D.ein===undefined?2:D.ein,-1);}    // 열림: 뒤쪽의 첫 프레임으로
   return padPosHalf(w);}
  // 현재 프레임의 패드 위치: 굽기 폴리라인 재현
  const bl=(D.blend===undefined?2:D.blend);
@@ -10485,6 +10512,16 @@ document.getElementById('bl').addEventListener('change',e=>{
  if(!D)return;let b=parseInt(e.target.value);
  if(isNaN(b))b=2;b=Math.max(0,Math.min(12,b));e.target.value=b;
  D.blend=b;post('/blend',{b:b});pushSegs();});
+function easeChange(){if(!D)return;
+ const rd=(id,dv)=>{const el=document.getElementById(id);
+  let v=parseInt(el.value);if(isNaN(v))v=dv;
+  v=Math.max(0,Math.min(12,v));el.value=v;return v;};
+ D.ein=rd('ein',2);D.eout=rd('eout',4);
+ post('/ease',{a:D.ein,r:D.eout});draw();pushSegs();}
+document.getElementById('ein').addEventListener('change',easeChange);
+document.getElementById('eout').addEventListener('change',easeChange);
+['ein','eout'].forEach(id=>document.getElementById(id)
+ .addEventListener('keydown',e=>e.stopPropagation()));
 document.getElementById('sf').addEventListener('change',e=>{
  if(!D)return;localEdit=performance.now();
  const nf=parseInt(e.target.value);
@@ -10548,6 +10585,9 @@ document.getElementById('sf').addEventListener('change',e=>{
     document.getElementById('volp').value=vw.vp;}}catch(e){}
  document.getElementById('sf').value=D.start;
  document.getElementById('bl').value=(D.blend===undefined?2:D.blend);
+ if(D.half){document.getElementById('easerow').style.display='inline-flex';
+  document.getElementById('ein').value=(D.ein===undefined?2:D.ein);
+  document.getElementById('eout').value=(D.eout===undefined?4:D.eout);}
  draw();poll();requestAnimationFrame(tick);})();
 </script></body></html>"""
 
@@ -10581,6 +10621,14 @@ def _lipsync_html():
     h = h.replace("{AKEY}", _tr(_tr("오토 키")))
     h = h.replace("{START}", _tr(_tr("시작 프레임")))
     h = h.replace("{BLEND}", _tr(_tr("블렌딩")))
+    h = h.replace("{EIN}", _tr(_tr("열림")))
+    h = h.replace("{EOUT}", _tr(_tr("닫힘")))
+    h = h.replace("{EIN_TIP}", _tr(_tr(
+        "말을 시작할 때 이만큼의 프레임에 걸쳐 입이 열립니다 "
+        "(구간 앞이 비어 있는 곳에서만, 0 = 바로 열림)")))
+    h = h.replace("{EOUT_TIP}", _tr(_tr(
+        "말이 끝날 때 이만큼의 프레임에 걸쳐 입이 닫힙니다 "
+        "(구간 뒤가 비어 있는 곳에서만, 0 = 바로 닫힘)")))
     h = h.replace("{ONION}", _tr(_tr("어니언 스킨")))
     h = h.replace("{ONFR}", _tr(_tr("프레임 범위")))
     h = h.replace("{ONAL}", _tr(_tr("투명도")))

@@ -1069,7 +1069,7 @@ def run():
                 st9t = int(s.lipsync_start)
                 fe9t = st9t + 8
                 fb9t = bpy.context.scene.frame_current
-                bl9t = int(s.lipsync_blend)
+                bl9t = (int(s.lipsync_ease_in), int(s.lipsync_ease_out))
 
                 def put9t(lst):
                     s.lipsync_segs.clear()
@@ -1084,12 +1084,14 @@ def run():
                                for k9 in MO.VOWELS)
                 # 손으로 잡은 구간 하나만 두고 그 뒤는 비움 (말끝)
                 put9t([(st9t + 5, fe9t, '_A', -0.6, 0.7)])
-                s.lipsync_blend = 0
+                s.lipsync_ease_in, s.lipsync_ease_out = 0, 0
                 bpy.ops.fskr.lipsync_apply(refresh=False)
                 off9t = [tot9t(fe9t + d9) for d9 in range(0, 7)]
-                s.lipsync_blend = 2
+                in0 = [tot9t(st9t + d9) for d9 in range(2, 6)]
+                s.lipsync_ease_in, s.lipsync_ease_out = 2, 4
                 bpy.ops.fskr.lipsync_apply(refresh=False)
                 on9t = [tot9t(fe9t + d9) for d9 in range(0, 7)]
+                in2 = [tot9t(st9t + d9) for d9 in range(2, 6)]
                 # 닫히는 동안 (구간 끝 +1 ~ +4) 가장 큰 모음 값이 '입 열림 시작'
                 # 위에 있어야 화면에 모음 그림이 남아 줄어드는 것이 보인다
                 bst9t = []
@@ -1098,23 +1100,28 @@ def run():
                     bst9t.append(max(
                         float(CO9t.PV(rig).get(MO.prop(it9t, k9), 0.0))
                         for k9 in MO.VOWELS))
-                s.lipsync_blend = bl9t
+                s.lipsync_ease_in, s.lipsync_ease_out = bl9t
                 put9t(keep9t)
                 bpy.ops.fskr.lipsync_apply(refresh=False)
                 bpy.context.scene.frame_set(fb9t)
-                check("lipsync: the mouth eases shut at the end of a phrase",
+                check("lipsync: the mouth eases open and shut at phrase ends",
                       off9t[0] > 0.3 and off9t[2] < 0.05
                       and on9t[1] > on9t[2] > on9t[3] > on9t[4] > 0.02
                       and on9t[2] > 0.4 * on9t[0]
                       and on9t[6] < 0.05 and abs(on9t[0] - off9t[0]) < 0.03
-                      and min(bst9t) > float(it9t.mthr) and on9t[5] < 0.02,
+                      and min(bst9t) > float(it9t.mthr) and on9t[5] < 0.02
+                      # 열림: 구간 앞 두 프레임에서 올라옴 (끄면 바로 열림)
+                      and in0[1] < 0.3 * in0[3] and in2[0] < 0.02
+                      and 0.2 * in2[3] < in2[1] < in2[2] < in2[3],
                       "off %s / on %s / best while closing %s (threshold "
-                      "%.2f)" % (["%.2f" % q for q in off9t],
-                                 ["%.2f" % q for q in on9t],
-                                 ["%.2f" % q for q in bst9t],
-                                 float(it9t.mthr)))
+                      "%.2f) / opening off %s on %s" % (
+                          ["%.2f" % q for q in off9t],
+                          ["%.2f" % q for q in on9t],
+                          ["%.2f" % q for q in bst9t], float(it9t.mthr),
+                          ["%.2f" % q for q in in0],
+                          ["%.2f" % q for q in in2]))
         except Exception as e9t:
-            check("lipsync: the mouth eases shut at the end of a phrase",
+            check("lipsync: the mouth eases open and shut at phrase ends",
                   False, str(e9t))
         # ---- 맞닿은 구간 사이: '블렌딩' 프레임에 걸쳐 넘어가고, 가운데는 그대로 ----
         try:

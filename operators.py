@@ -3632,6 +3632,8 @@ class FSKR_OT_lipsync_edit(bpy.types.Operator):
                 "half": half9, "ring": ring9, "mfull": mfull9,
                 "lips": bool(getattr(s, "lipsync_lips", True)),
                 "mthr": mthr9,
+                "ein": int(getattr(s, "lipsync_ease_in", 2)),
+                "eout": int(getattr(s, "lipsync_ease_out", 4)),
                 "sprite": bool(getattr(s, "lipsync_sprite", False)),
                 "seqn": atlas_seq_names(s),
                 "seqr": json.loads(getattr(s, "lipsync_seqr", "[]") or "[]"),

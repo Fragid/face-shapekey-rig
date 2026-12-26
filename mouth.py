@@ -2159,12 +2159,16 @@ def lip_bend_restore(s, keys, v=None):
 
 
 def lip_release(s):
-    """말끝에서 입이 닫히는 데 걸리는 프레임 수 (편집기의 '블렌딩' + 2, 0 이면 끔).
+    """말끝에서 입이 닫히는 데 걸리는 프레임 수 (편집기의 '닫힘', 0 이면 끔).
 
-    블렌딩 2 (기본) → 4프레임 (24fps 에서 약 0.17초: 사람이 말을 마치고 입을
-    다무는 데 걸리는 시간과 비슷)."""
-    b = max(0, min(12, int(getattr(s, "lipsync_blend", 2))))
-    return b + 2 if b > 0 else 0
+    기본 4프레임 (24fps 에서 약 0.17초: 사람이 말을 마치고 입을 다무는 데
+    걸리는 시간과 비슷). 1.0.427 ~ 1.0.429 에서는 '블렌딩 + 2' 였다."""
+    return max(0, min(12, int(getattr(s, "lipsync_ease_out", 4))))
+
+
+def lip_attack(s):
+    """말을 시작할 때 입이 열리는 데 걸리는 프레임 수 (편집기의 '열림')."""
+    return max(0, min(12, int(getattr(s, "lipsync_ease_in", 2))))
 
 
 def lip_bake(s, rig, it, start, n, opens, prev=None):
@@ -2223,6 +2227,20 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
                 run.append(g)
             if run:
                 tails.append((f, run))
+    att = lip_attack(s)
+    heads = []       # (첫 프레임, [그 앞의 빈 프레임 …, 가까운 것부터])
+    if att > 0:
+        for f in sorted(cover):
+            if f in shut or f - 1 < 0 or (f - 1) in cover:
+                continue
+            run = []
+            for t9 in range(1, att + 1):
+                g = f - t9
+                if g < 1 or g in cover:     # (범위의 첫 프레임은 0 으로 둔다:
+                    break                   #  그 앞은 첫 키 값이 그대로 이어짐)
+                run.append(g)
+            if run:
+                heads.append((f, run))
     # 추가 입 벌림: 어느 모음이든 가장 큰 값 (추가 입도 같이 뻐끔거리게)
     arr[OPEN] = [max(arr[k][i] for k in VOWELS) for i in range(n)]
     open_ensure(rig, it)
@@ -2273,16 +2291,20 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
     # 그래서 0 까지 줄이면 화면에서는 첫 프레임에 뚝 닫힌 것처럼 보인다:
     # 보이는 범위 (마지막 값 → 입 열림 시작) 안에서 줄여야 스르륵 닫힌다.
     thr = float(getattr(it, "mthr", 0.15)) + 0.01
-    for f, run in tails:
-        best = max(SM[k][f] for k in VOWELS)
-        if best <= thr:
-            continue          # 이미 닫힌 그림이 나오는 크기
-        for j, g in enumerate(run):
-            w = 0.5 * (1.0 + math.cos(math.pi * (j + 1) / (rel + 1.0)))
-            fac = (thr + (best - thr) * w) / best
-            for k in SM:
-                if SM[k][f] * fac > SM[k][g]:
-                    SM[k][g] = SM[k][f] * fac
+    # 말의 시작도 같은 식으로: 첫 값에 이르기까지 그 앞의 빈 프레임에서 열린다
+    # (소리보다 살짝 먼저 열리기 시작하는 쪽이 자연스럽다).
+    base = {k: list(SM[k]) for k in SM}      # 서로의 결과를 다시 늘이지 않게
+    for ends, span in ((tails, rel), (heads, att)):
+        for f, run in ends:
+            best = max(base[k][f] for k in VOWELS)
+            if best <= thr:
+                continue          # 이미 닫힌 그림이 나오는 크기
+            for j, g in enumerate(run):
+                w = 0.5 * (1.0 + math.cos(math.pi * (j + 1) / (span + 1.0)))
+                fac = (thr + (best - thr) * w) / best
+                for k in SM:
+                    if base[k][f] * fac > SM[k][g]:
+                        SM[k][g] = base[k][f] * fac
     for k in list(VOWELS) + [OPEN]:
         sm = SM[k]
         path = '["%s"]' % prop(it, k)
