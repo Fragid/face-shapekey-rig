@@ -11214,8 +11214,8 @@ def _open_editor_window(url):
         try:
             subprocess.Popen([exe, "--app=" + url,
                               "--user-data-dir=" + prof,
-                              "--window-size=1180,790",
-                              "--window-position=120,120",
+                              "--window-size=1420,790",
+                              "--window-position=80,80",
                               "--no-first-run"])
             return True
         except Exception:

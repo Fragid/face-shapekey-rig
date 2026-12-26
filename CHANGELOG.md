@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.440
+
+- Lipsync editor window opens at 1420x790 (was 1180x790): at the old width
+  the "close" field overlapped the vowel value labels left of the pad.
+
 ## v1.0.439
 
 - Lipsync editor: the openness curve is drawn as a monotone cubic through
