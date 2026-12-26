@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.437
+
+- Lipsync editor: range-select mode now starts off (the choice is
+  remembered once changed; new storage key so everyone starts off once).
+- The range-select button shows a drawn icon (dashed box with a pointer)
+  instead of a bare square character.
+
 ## v1.0.436
 
 - Lipsync editor window: opened at 1180x660 while the page is taller, so

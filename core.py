@@ -9014,7 +9014,13 @@ canvas{display:block}
    <button class="v" id="wmv"
     onclick="wavTgl()" title="{WMV}">&#9835;</button>
    <button class="v" id="selm"
-    onclick="selmTgl()" title="{SELM}">&#9634;</button>
+    onclick="selmTgl()" title="{SELM}"><svg width="20" height="20"
+     viewBox="0 0 20 20" style="display:block;margin:-2px auto"
+     fill="none" stroke="currentColor" stroke-width="1.6"
+     stroke-linecap="round" stroke-linejoin="round"><path
+     stroke-dasharray="2.6 2.4" d="M9 15.5H3.5v-12h12V8"/><path
+     fill="currentColor" stroke-width="1"
+     d="M10.5 9.5l7 2.9-2.9 1.1 2.6 2.6-1.2 1.2-2.6-2.6-1.1 2.9z"/></svg></button>
    <span title="{VOL}" style="color:#c9a35e;font-size:16px;
     align-self:center">&#128265;</span>
    <input id="volp" type="number" min="10" max="300" value="100"
@@ -9131,10 +9137,10 @@ let mvSegs=null,mvOrig=null,mvAnchor=0,mvSelO=null;
 let panX=0,panV0=0,selPx0=0,seekT=0;
 let wavMv=false;
 try{wavMv=localStorage.getItem('fskr_wavmv')==='1';}catch(e){}
-let selMode=true,scrubT=0;
-try{selMode=localStorage.getItem('fskr_selmode')!=='0';}catch(e){}
+let selMode=false,scrubT=0;   // 영역 선택: 처음에는 꺼짐 (켜면 그 뒤로 기억)
+try{selMode=localStorage.getItem('fskr_selmode2')==='1';}catch(e){}
 function selmTgl(){selMode=!selMode;
- try{localStorage.setItem('fskr_selmode',selMode?'1':'0');}catch(e){}
+ try{localStorage.setItem('fskr_selmode2',selMode?'1':'0');}catch(e){}
  document.getElementById('selm').classList.toggle('on',selMode);
  if(!selMode){selA=null;selB=null;draw();}}
 function wavTgl(){wavMv=!wavMv;
