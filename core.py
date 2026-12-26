@@ -10556,13 +10556,17 @@ cv.addEventListener('mousemove',e=>{if(!D)return;
    let pv=D.opens[0]>th;
    for(let i2=1;i2<D.opens.length;i2++){const cu=D.opens[i2]>th;
     if(cu!==pv){sbound.push(D.start+i2);pv=cu;}}}
-  const tol=Math.max(1,Math.round(span()*6/L.wave.w));
-  let bb=null,bd=tol+1;
+  // 가장자리 = 마우스에서 가장 가까운 칸 경계 (한 칸씩 정확히 따라옴).
+  // 소리가 시작 · 끝나는 자리에는 화면에서 6픽셀 안일 때만 붙음: 확대해서
+  // 한 칸이 그보다 넓으면 붙지 않음 (예전: 늘 ±1칸 안이면 붙어서 건너뜀)
+  const tol=span()*6/L.wave.w;
+  let bb=null,bd=tol;
   for(const b2 of sbound){const d2=Math.abs(f-b2);
-   if(d2<bd){bd=d2;bb=b2;}}
+   if(d2>0&&d2<=bd){bd=d2;bb=b2;}}
   const f2=(bb===null)?f:bb;
   if(dragSide==='fs'){sg.fs=Math.max(D.start,Math.min(f2,sg.fe));}
-  else{sg.fe=Math.min(D.start+D.opens.length-1,Math.max(f2,sg.fs));}
+  else{   // 오른쪽 가장자리는 fe+1 자리에 그려지므로 경계 - 1 이 마지막 칸
+   sg.fe=Math.min(D.start+D.opens.length-1,Math.max(f2-1,sg.fs));}
   dragMoved=true;draw();}
  else if(dragMode==='rangemove'){
   let df=f-mvAnchor;

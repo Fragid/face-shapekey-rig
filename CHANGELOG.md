@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.435
+
+- Lipsync editor, segment edge drag: snapping to sound on/off boundaries
+  used a tolerance of at least one frame at any zoom, so a zoomed-in edge
+  skipped frames near a boundary. The tolerance is now 6 screen pixels
+  (no snapping once a frame is wider than that).
+- The right edge landed one frame to the right of the pointer
+  (`fe = boundary` instead of `boundary - 1`). Fixed.
+
 ## v1.0.434
 
 - Lipsync bezier handles: the segment's end level was fixed (0.6x / 0.75x
