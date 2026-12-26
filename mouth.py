@@ -2240,6 +2240,33 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
         for i in shut:        # 입술소리 등: 양옆 값이 번져 들어오지 않게
             sm[i] = 0.0
         SM[k] = sm
+    # 구간과 구간이 맞닿은 곳: '블렌딩' 프레임에 걸쳐 앞 모양에서 뒤 모양으로
+    # 넘어간다 (경계 양쪽으로 절반씩, S자 곡선). 구간 길이의 절반을 넘지는 않아서
+    # 구간 가운데는 정한 값 그대로다. 블렌딩 0 = 바로 바뀜.
+    hb = (max(0, min(12, int(getattr(s, "lipsync_blend", 2)))) + 1) // 2
+    vs = []
+    for sg in s.lipsync_segs:
+        a9 = max(0, int(sg.fs) - start)
+        b9 = min(n - 1, int(sg.fe) - start)
+        if b9 < a9 or a9 in shut:
+            continue
+        vs.append((a9, b9))
+    vs.sort()
+    for (a0, b0), (a1, b1) in zip(vs[:-1], vs[1:]):
+        if a1 != b0 + 1:
+            continue
+        h = min(hb, (b0 - a0 + 1) // 2, (b1 - a1 + 1) // 2)
+        if h < 1:
+            continue
+        for k in SM:
+            va, vb = arr[k][b0], arr[k][a1]
+            for d in range(h):
+                for f, x in ((b0 - d, -(d + 0.5)), (a1 + d, d + 0.5)):
+                    u = (x + h) / (2.0 * h)
+                    w = u * u * (3.0 - 2.0 * u)
+                    own = arr[k][f]
+                    SM[k][f] = (own * (1.0 - w) + vb * w) if x < 0 else \
+                        (va * (1.0 - w) + own * w)
     # 말끝: 마지막 값에서 '입 열림 시작' 까지 S자 곡선으로 줄인 뒤 닫는다.
     # 입 그림은 가장 큰 모음 값이 '입 열림 시작' 을 넘는 동안에만 그 모음 그림이고
     # (값에 따라 크기가 줄어듦), 그 아래로 내려가면 바로 닫힌 입 그림으로 바뀐다.

@@ -1116,6 +1116,59 @@ def run():
         except Exception as e9t:
             check("lipsync: the mouth eases shut at the end of a phrase",
                   False, str(e9t))
+        # ---- 맞닿은 구간 사이: '블렌딩' 프레임에 걸쳐 넘어가고, 가운데는 그대로 ----
+        try:
+            it9x = MO.lip_item(s)
+            n9x = len(json.loads(s.lipsync_open or "[]"))
+            if it9x is None or n9x < 30:
+                print("  (segment cross-fade check skipped)")
+            else:
+                from face_shapekey_rig import core as CO9x
+                keep9x = [(int(g.fs), int(g.fe), str(g.vowel), float(g.px),
+                           float(g.py)) for g in s.lipsync_segs]
+                st9x = int(s.lipsync_start)
+                fb9x = bpy.context.scene.frame_current
+                bl9x = int(s.lipsync_blend)
+                s.lipsync_segs.clear()
+                for fs9, fe9, v9, px9, py9 in (
+                        (st9x + 5, st9x + 12, '_A', 0.0, 1.0),
+                        (st9x + 13, st9x + 20, '_I', -1.0, 0.0)):
+                    g9 = s.lipsync_segs.add()
+                    g9.fs, g9.fe, g9.vowel = fs9, fe9, v9
+                    g9.px, g9.py = px9, py9
+                wa9 = MO.lip_pad_weights(it9x, 0.0, 1.0)
+                ka9 = max(wa9, key=wa9.get)
+
+                def va9x(f):
+                    bpy.context.scene.frame_set(f)
+                    return float(CO9x.PV(rig).get(MO.prop(it9x, ka9), 0.0))
+                res9x = {}
+                for b9 in (0, 4):
+                    s.lipsync_blend = b9
+                    bpy.ops.fskr.lipsync_apply(refresh=False)
+                    res9x[b9] = [va9x(st9x + d9) for d9 in range(9, 17)]
+                s.lipsync_blend = bl9x
+                s.lipsync_segs.clear()
+                for fs9, fe9, v9, px9, py9 in keep9x:
+                    g9 = s.lipsync_segs.add()
+                    g9.fs, g9.fe, g9.vowel = fs9, fe9, v9
+                    g9.px, g9.py = px9, py9
+                bpy.ops.fskr.lipsync_apply(refresh=False)
+                bpy.context.scene.frame_set(fb9x)
+                r0, r4 = res9x[0], res9x[4]
+                full9 = float(wa9[ka9])
+                check("lipsync: neighbouring segments blend over the Blending "
+                      "frames",
+                      abs(r0[3] - full9) < 0.02 and r0[4] < 0.02      # 0 = 바로
+                      and abs(r4[0] - full9) < 0.02 and r4[7] < 0.02  # 가운데 그대로
+                      and r4[2] > r4[3] > r4[4] > r4[5]
+                      and 0.55 * full9 < r4[3] < 0.8 * full9
+                      and 0.2 * full9 < r4[4] < 0.45 * full9,
+                      "blend 0 %s / blend 4 %s" % (
+                          ["%.2f" % q for q in r0], ["%.2f" % q for q in r4]))
+        except Exception as e9x:
+            check("lipsync: neighbouring segments blend over the Blending "
+                  "frames", False, str(e9x))
         # ---- 렉 원인 나누기: 재고 나면 끈 것을 전부 원래대로 ----
         try:
             from face_shapekey_rig import layer_vp as LV9s

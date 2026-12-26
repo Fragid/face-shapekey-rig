@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.429
+
+- Sprite lipsync bake: where two segments touch, the shape now blends from
+  the first to the second over the "Blending" frames (half on each side of
+  the boundary, S-curve), never more than half of either segment, so the
+  middle of a segment keeps its exact value. Blending 0 = hard cut. Since
+  1.0.425 pinned hand-set segments, touching hand-set segments switched in
+  one frame. Closed-mouth segments are not blended.
+- The editor's pointer estimate uses the same curve.
+- tests: segment cross-fade (64 checks).
+
 ## v1.0.428
 
 - Sprite lipsync bake: the phrase-end fade now runs from the last value down

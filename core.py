@@ -9398,9 +9398,28 @@ function halfBaseW(fr){  // 구워질 값: 앞뒤 한 프레임 다듬기 + 고�
  if(halfPin(fr))for(const k in b)w[k]=b[k];  // 손으로 잡은 자리 그대로
  if(halfShut(fr))for(const k in w)w[k]=0;  // 입 다묾: 닫힘 자리에 딱
  return w;}
+function halfXfade(fr,w){  // 맞닿은 구간 사이: 블렌딩 프레임에 걸쳐 넘어감 (굽기와 같은 식)
+ const hb=Math.floor(((D.blend===undefined?2:D.blend)+1)/2);
+ if(hb<1)return w;
+ const S=D.segs.find(sg=>sg.fs<=fr&&fr<=sg.fe);
+ if(!S||halfShut(S.fs))return w;
+ const len=g=>g.fe-g.fs+1;
+ const P=D.segs.find(g=>g.fe===S.fs-1&&!halfShut(g.fs));
+ const N=D.segs.find(g=>g.fs===S.fe+1&&!halfShut(g.fs));
+ const own=halfWAt(fr);
+ let out=w;
+ if(N){const h=Math.min(hb,Math.floor(len(S)/2),Math.floor(len(N)/2));
+  const d=S.fe-fr;
+  if(h>=1&&d<h){const u=(-(d+0.5)+h)/(2*h),q=u*u*(3-2*u),vb=halfWAt(N.fs);
+   out={};for(const k in own)out[k]=own[k]*(1-q)+vb[k]*q;}}
+ if(P){const h=Math.min(hb,Math.floor(len(P)/2),Math.floor(len(S)/2));
+  const d=fr-S.fs;
+  if(h>=1&&d<h){const u=((d+0.5)+h)/(2*h),q=u*u*(3-2*u),va=halfWAt(P.fe);
+   out={};for(const k in own)out[k]=va[k]*(1-q)+own[k]*q;}}
+ return out;}
 function bakedPos(fr){
  if(D&&D.half){  // 모음 슬라이더 방식: 구워질 값에서 역산
-  const w=halfBaseW(fr);
+  const w=halfXfade(fr,halfBaseW(fr));
   // 말끝: 구간 뒤의 빈 프레임은 '블렌딩 + 2' 프레임에 걸쳐 스르륵 닫힘
   const bl9=(D.blend===undefined?2:D.blend),rel=bl9>0?bl9+2:0;
   if(rel>0&&!halfCover(fr)){
