@@ -2342,34 +2342,44 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
         for f in range(max(0, int(sg.fs) - start),
                        min(n - 1, int(sg.fe) - start) + 1):
             cover.add(f)
+    # 베지어 핸들을 구간 밖으로 뺀 길이 (ko = 왼쪽, 오른쪽 프레임 수; 0 = 안 뺌):
+    # 그 가장자리의 블렌딩 · 열림 · 닫힘 길이를 이 값으로 바꾼다.
+    over_l, over_r = {}, {}
+    for sg in s.lipsync_segs:
+        ko9 = tuple(getattr(sg, "ko", ()) or ())
+        if len(ko9) >= 2:
+            if int(ko9[0]) > 0:
+                over_l[int(sg.fs) - start] = min(24, int(ko9[0]))
+            if int(ko9[1]) > 0:
+                over_r[int(sg.fe) - start] = min(24, int(ko9[1]))
     rel = lip_release(s)
-    tails = []       # (마지막 프레임, [뒤따르는 빈 프레임 …])
-    if rel > 0:
-        for f in sorted(cover):
-            if f in shut or f + 1 >= n or (f + 1) in cover:
-                continue
-            run = []
-            for t9 in range(1, rel + 1):
-                g = f + t9
-                if g >= n or g in cover:
-                    break
-                run.append(g)
-            if run:
-                tails.append((f, run))
+    tails = []       # (마지막 프레임, [뒤따르는 빈 프레임 …], 길이)
+    for f in sorted(cover):
+        if f in shut or f + 1 >= n or (f + 1) in cover:
+            continue
+        r9 = over_r.get(f, 0) or rel
+        run = []
+        for t9 in range(1, r9 + 1):
+            g = f + t9
+            if g >= n or g in cover:
+                break
+            run.append(g)
+        if run:
+            tails.append((f, run, r9))
     att = lip_attack(s)
-    heads = []       # (첫 프레임, [그 앞의 빈 프레임 …, 가까운 것부터])
-    if att > 0:
-        for f in sorted(cover):
-            if f in shut or f - 1 < 0 or (f - 1) in cover:
-                continue
-            run = []
-            for t9 in range(1, att + 1):
-                g = f - t9
-                if g < 1 or g in cover:     # (범위의 첫 프레임은 0 으로 둔다:
-                    break                   #  그 앞은 첫 키 값이 그대로 이어짐)
-                run.append(g)
-            if run:
-                heads.append((f, run))
+    heads = []       # (첫 프레임, [그 앞의 빈 프레임 …, 가까운 것부터], 길이)
+    for f in sorted(cover):
+        if f in shut or f - 1 < 0 or (f - 1) in cover:
+            continue
+        r9 = over_l.get(f, 0) or att
+        run = []
+        for t9 in range(1, r9 + 1):
+            g = f - t9
+            if g < 1 or g in cover:     # (범위의 첫 프레임은 0 으로 둔다:
+                break                   #  그 앞은 첫 키 값이 그대로 이어짐)
+            run.append(g)
+        if run:
+            heads.append((f, run, r9))
     # 추가 입 벌림: 어느 모음이든 가장 큰 값 (추가 입도 같이 뻐끔거리게)
     arr[OPEN] = [max(arr[k][i] for k in VOWELS) for i in range(n)]
     open_ensure(rig, it)
@@ -2402,18 +2412,23 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
     for (a0, b0), (a1, b1) in zip(vs[:-1], vs[1:]):
         if a1 != b0 + 1:
             continue
-        h = min(hb, (b0 - a0 + 1) // 2, (b1 - a1 + 1) // 2)
-        if h < 1:
+        la, lb = b0 - a0 + 1, b1 - a1 + 1
+        h = min(hb, la // 2, lb // 2)
+        # 핸들을 옆 구간 안으로 뺐으면 그쪽은 그 길이만큼 (옆 구간의 반대쪽
+        # 블렌딩 자리는 남겨 둠), 아니면 기본 길이
+        hl = min(over_l[a1], la - min(hb, la // 2)) if a1 in over_l else h
+        hr = min(over_r[b0], lb - min(hb, lb // 2)) if b0 in over_r else h
+        if hl < 1 and hr < 1:
             continue
         for k in SM:
             va, vb = arr[k][b0], arr[k][a1]
-            for d in range(h):
-                for f, x in ((b0 - d, -(d + 0.5)), (a1 + d, d + 0.5)):
-                    u = (x + h) / (2.0 * h)
-                    w = u * u * (3.0 - 2.0 * u)
-                    own = arr[k][f]
-                    SM[k][f] = (own * (1.0 - w) + vb * w) if x < 0 else \
-                        (va * (1.0 - w) + own * w)
+            for f, x in [(b0 - d, -(d + 0.5)) for d in range(hl)] + \
+                    [(a1 + d, d + 0.5) for d in range(hr)]:
+                u = (x + hl) / float(hl + hr)
+                w = u * u * (3.0 - 2.0 * u)
+                own = arr[k][f]
+                SM[k][f] = (own * (1.0 - w) + vb * w) if x < 0 else \
+                    (va * (1.0 - w) + own * w)
     # 말끝: 마지막 값에서 '입 열림 시작' 까지 S자 곡선으로 줄인 뒤 닫는다.
     # 입 그림은 가장 큰 모음 값이 '입 열림 시작' 을 넘는 동안에만 그 모음 그림이고
     # (값에 따라 크기가 줄어듦), 그 아래로 내려가면 바로 닫힌 입 그림으로 바뀐다.
@@ -2423,8 +2438,8 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
     # 말의 시작도 같은 식으로: 첫 값에 이르기까지 그 앞의 빈 프레임에서 열린다
     # (소리보다 살짝 먼저 열리기 시작하는 쪽이 자연스럽다).
     base = {k: list(SM[k]) for k in SM}      # 서로의 결과를 다시 늘이지 않게
-    for ends, span in ((tails, rel), (heads, att)):
-        for f, run in ends:
+    for ends in (tails, heads):
+        for f, run, span in ends:
             best = max(base[k][f] for k in VOWELS)
             if best <= thr:
                 continue          # 이미 닫힌 그림이 나오는 크기

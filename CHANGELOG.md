@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.438
+
+- Lipsync editor: a bezier handle can be dragged past its segment's edge.
+  The overhang (`ko` = left, right frames, 0 = none) replaces the blend
+  length at that boundary: into a touching segment it is the cross-fade
+  width on that side; into empty frames it is the ease-in / ease-out length
+  for that edge. Boundaries without an overhang bake as before.
+- Pulling a handle only outward leaves the curve inside the segment alone.
+- Both handles are always shown, also when the peak sits on the first or
+  last frame.
+- tests: handle past the segment edge (67 checks).
+
 ## v1.0.437
 
 - Lipsync editor: range-select mode now starts off (the choice is

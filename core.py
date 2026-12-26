@@ -2982,13 +2982,16 @@ class FSKR_LipSegItem(bpy.types.PropertyGroup):
     ka: bpy.props.FloatProperty(default=999.0)
     # 손잡이 양쪽의 베지어 핸들: (왼쪽 길이, 왼쪽 높이, 오른쪽 길이, 오른쪽 높이)
     kh: bpy.props.FloatVectorProperty(size=4, default=(999.0,) * 4)
+    # 핸들을 구간 밖으로 뺀 길이 (왼쪽, 오른쪽 프레임 수; 0 = 안 뺌)
+    ko: bpy.props.IntVectorProperty(size=2, default=(0, 0))
 
 
 def _seg_x(it):
     """구간의 덧붙은 값 (kt, ka). 튜플로 옮길 때 px, py 뒤에 붙인다."""
     return (float(getattr(it, "kt", 999.0)),
             float(getattr(it, "ka", 999.0))) + tuple(
-        float(q) for q in (getattr(it, "kh", None) or (999.0,) * 4))
+        float(q) for q in (getattr(it, "kh", None) or (999.0,) * 4)) + tuple(
+        float(q) for q in (getattr(it, "ko", None) or (0, 0)))
 
 
 def _seg_x_put(it, x):
@@ -2997,6 +3000,17 @@ def _seg_x_put(it, x):
     it.kt = float(x[0]) if len(x) > 0 else 999.0
     it.ka = float(x[1]) if len(x) > 1 else 999.0
     it.kh = [float(q) for q in x[2:6]] if len(x) >= 6 else (999.0,) * 4
+    it.ko = [int(round(q)) for q in x[6:8]] if len(x) >= 8 else (0, 0)
+
+
+def _seg_ko(e):
+    """페이지에서 온 구간의 '핸들을 밖으로 뺀 길이' (없으면 0, 0)."""
+    try:
+        ko = [max(0, min(24, int(round(float(q or 0)))))
+              for q in (e.get("ko") or ())]
+    except (TypeError, ValueError, AttributeError):
+        ko = []
+    return ko if len(ko) == 2 else [0, 0]
 
 
 def _seg_kh(e):
@@ -6751,7 +6765,7 @@ def _lipsync_trim(s, a, b):
         init9["opens"] = opens
         init9["segs"] = [{"fs": int(it.fs), "fe": int(it.fe),
                           "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka), "kh": list(it.kh),
+                          "ka": float(it.ka), "kh": list(it.kh), "ko": list(it.ko),
                           "py": float(it.py)}
                          for it in s.lipsync_segs]
         init9["has_audio"] = bool(_LIPSRV.get("audio"))
@@ -6879,7 +6893,7 @@ def _lipsync_move(s, a, b, d):
         init9["opens"] = opens
         init9["segs"] = [{"fs": int(it.fs), "fe": int(it.fe),
                           "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka), "kh": list(it.kh),
+                          "ka": float(it.ka), "kh": list(it.kh), "ko": list(it.ko),
                           "py": float(it.py)}
                          for it in s.lipsync_segs]
         init9["has_audio"] = bool(_LIPSRV.get("audio"))
@@ -7034,7 +7048,7 @@ def _lipsync_silence(s, a, b):
         init9["opens"] = opens
         init9["segs"] = [{"fs": int(it.fs), "fe": int(it.fe),
                           "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka), "kh": list(it.kh),
+                          "ka": float(it.ka), "kh": list(it.kh), "ko": list(it.ko),
                           "py": float(it.py)}
                          for it in s.lipsync_segs]
         init9["has_audio"] = bool(_LIPSRV.get("audio"))
@@ -7232,7 +7246,7 @@ def _lipsync_volume(s, a, b, g, rc=True):
         init9["opens"] = opens
         init9["segs"] = [{"fs": int(it.fs), "fe": int(it.fe),
                           "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka), "kh": list(it.kh),
+                          "ka": float(it.ka), "kh": list(it.kh), "ko": list(it.ko),
                           "py": float(it.py)}
                          for it in s.lipsync_segs]
         init9["has_audio"] = bool(_LIPSRV.get("audio"))
@@ -7302,7 +7316,7 @@ def _lipsync_restore(s, snap):
         init9["opens"] = opens9
         init9["segs"] = [{"fs": int(it.fs), "fe": int(it.fe),
                           "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka), "kh": list(it.kh),
+                          "ka": float(it.ka), "kh": list(it.kh), "ko": list(it.ko),
                           "py": float(it.py)}
                          for it in s.lipsync_segs]
         init9["has_audio"] = bool(_LIPSRV.get("audio"))
@@ -8455,7 +8469,7 @@ def _lipsrv_tick():
                     init9a["segs"] = [
                         {"fs": int(it.fs), "fe": int(it.fe),
                          "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka), "kh": list(it.kh),
+                          "ka": float(it.ka), "kh": list(it.kh), "ko": list(it.ko),
                          "py": float(it.py)} for it in s.lipsync_segs]
                     init9a["clus"] = json.loads(s.lipsync_clus or "[]")
                     with _LIPSRV["lock"]:
@@ -8517,6 +8531,7 @@ def _lipsrv_tick():
                         it.ka = float(e.get("ka", 999.0)
                                       if e.get("ka") is not None else 999.0)
                         it.kh = _seg_kh(e)
+                        it.ko = _seg_ko(e)
                     except (TypeError, ValueError):
                         _quiet()
                     try:
@@ -8529,7 +8544,7 @@ def _lipsrv_tick():
                         {"fs": int(it.fs), "fe": int(it.fe),
                          "v": it.vowel, "px": float(it.px),
                          "py": float(it.py), "kt": float(it.kt),
-                         "ka": float(it.ka), "kh": list(it.kh)}
+                         "ka": float(it.ka), "kh": list(it.kh), "ko": list(it.ko)}
                         for it in s.lipsync_segs]
                     with _LIPSRV["lock"]:
                         _LIPSRV["init"] = json.dumps(init9g)
@@ -8609,7 +8624,7 @@ def _lipsrv_tick():
                         init9t["segs"] = [
                             {"fs": int(it.fs), "fe": int(it.fe),
                              "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka), "kh": list(it.kh),
+                          "ka": float(it.ka), "kh": list(it.kh), "ko": list(it.ko),
                              "py": float(it.py)}
                             for it in s.lipsync_segs]
                         with _LIPSRV["lock"]:
@@ -8648,7 +8663,7 @@ def _lipsrv_tick():
                 init9r["segs"] = [
                     {"fs": int(it.fs), "fe": int(it.fe),
                      "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka), "kh": list(it.kh),
+                          "ka": float(it.ka), "kh": list(it.kh), "ko": list(it.ko),
                      "py": float(it.py)} for it in s.lipsync_segs]
                 with _LIPSRV["lock"]:
                     _LIPSRV["init"] = json.dumps(init9r)
@@ -8711,7 +8726,7 @@ def _lipsrv_tick():
                     init9s["segs"] = [
                         {"fs": int(it.fs), "fe": int(it.fe),
                          "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
-                          "ka": float(it.ka), "kh": list(it.kh),
+                          "ka": float(it.ka), "kh": list(it.kh), "ko": list(it.ko),
                          "py": float(it.py)}
                         for it in s.lipsync_segs]
                     with _LIPSRV["lock"]:
@@ -9555,24 +9570,34 @@ function halfBaseW(fr){  // 구워질 값: 앞뒤 한 프레임 다듬기 + 고�
  if(halfPin(fr))for(const k in b)w[k]=b[k];  // 손으로 잡은 자리 그대로
  if(halfShut(fr))for(const k in w)w[k]=0;  // 입 다묾: 닫힘 자리에 딱
  return w;}
+// 핸들을 구간 밖으로 뺀 길이 (ko = [왼쪽, 오른쪽] 프레임 수; 0 = 안 뺌)
+function koGet(sg,i){const v=sg&&sg.ko?(sg.ko[i]||0):0;
+ return Math.max(0,Math.min(24,Math.round(v)));}
+function hbNow(){return Math.floor(((D.blend===undefined?2:D.blend)+1)/2);}
+function segLen(g){return g.fe-g.fs+1;}
+function koCap(g){  // 옆 구간 안으로 들어갈 수 있는 길이 (반대쪽 블렌딩 자리는 남김)
+ return segLen(g)-Math.min(hbNow(),Math.floor(segLen(g)/2));}
 function halfXfade(fr,w){  // 맞닿은 구간 사이: 블렌딩 프레임에 걸쳐 넘어감 (굽기와 같은 식)
- const hb=Math.floor(((D.blend===undefined?2:D.blend)+1)/2);
- if(hb<1)return w;
+ const hb=hbNow();
  const S=D.segs.find(sg=>sg.fs<=fr&&fr<=sg.fe);
  if(!S||halfShut(S.fs))return w;
- const len=g=>g.fe-g.fs+1;
+ const len=segLen;
  const P=D.segs.find(g=>g.fe===S.fs-1&&!halfShut(g.fs));
  const N=D.segs.find(g=>g.fs===S.fe+1&&!halfShut(g.fs));
  const own=halfWAt(fr);
  let out=w;
- if(N){const h=Math.min(hb,Math.floor(len(S)/2),Math.floor(len(N)/2));
-  const d=S.fe-fr;
-  if(h>=1&&d<h){const u=(-(d+0.5)+h)/(2*h),q=u*u*(3-2*u),vb=halfWAt(N.fs);
-   out={};for(const k in own)out[k]=own[k]*(1-q)+vb[k]*q;}}
  if(P){const h=Math.min(hb,Math.floor(len(P)/2),Math.floor(len(S)/2));
+  const hl=koGet(S,0)>0?Math.min(koGet(S,0),koCap(P)):h;
+  const hr=koGet(P,1)>0?Math.min(koGet(P,1),koCap(S)):h;
   const d=fr-S.fs;
-  if(h>=1&&d<h){const u=((d+0.5)+h)/(2*h),q=u*u*(3-2*u),va=halfWAt(P.fe);
+  if(d<hr){const u=((d+0.5)+hl)/(hl+hr),q=u*u*(3-2*u),va=halfWAt(P.fe);
    out={};for(const k in own)out[k]=va[k]*(1-q)+own[k]*q;}}
+ if(N){const h=Math.min(hb,Math.floor(len(S)/2),Math.floor(len(N)/2));
+  const hl=koGet(N,0)>0?Math.min(koGet(N,0),koCap(S)):h;
+  const hr=koGet(S,1)>0?Math.min(koGet(S,1),koCap(N)):h;
+  const d=S.fe-fr;
+  if(d<hl){const u=(-(d+0.5)+hl)/(hl+hr),q=u*u*(3-2*u),vb=halfWAt(N.fs);
+   out={};for(const k in own)out[k]=own[k]*(1-q)+vb[k]*q;}}
  return out;}
 function bakedW(fr){  // 모음 슬라이더 방식: 그 프레임에 구워질 값
   const w=halfXfade(fr,halfBaseW(fr));
@@ -9580,10 +9605,14 @@ function bakedW(fr){  // 모음 슬라이더 방식: 그 프레임에 구워질 
   // (보이는 범위 = '입 열림 시작' 위에서만 움직임: 굽기와 같은 식)
   if(!halfCover(fr)){
    const thr=(D.mthr===undefined?0.15:D.mthr)+0.01;
-   const ease=(n,dir)=>{
-    for(let t9=1;t9<=n;t9++){const f0=fr-dir*t9;
+   const ease=(nDef,dir)=>{
+    for(let t9=1;t9<=24;t9++){const f0=fr-dir*t9;
      if(!halfCover(f0))continue;
      if(halfShut(f0))return;
+     // 그 가장자리의 핸들을 밖으로 뺐으면 그 길이, 아니면 열림 · 닫힘 값
+     const S0=D.segs.find(q=>(dir>0?q.fe:q.fs)===f0);
+     const n=koGet(S0,dir>0?1:0)||nDef;
+     if(t9>n)return;
      const w0=halfXfade(f0,halfBaseW(f0)),
       g=0.5*(1+Math.cos(Math.PI*t9/(n+1)));
      let best=0;for(const k in w0)best=Math.max(best,w0[k]);
@@ -9618,41 +9647,64 @@ function bzPts(L,sg){  // [[x,y,'l'],[x,y,'r']] + 가운데 [x,y]
  const [lx,ly,rx,ry]=khGet(sg),ppf=L.wave.w/span();
  const out=[];
  const y9=v=>L.seg.y+L.seg.h-4-Math.max(-0.15,Math.min(1.15,v))*(L.seg.h-8);
- if(h.f>sg.fs)out.push([cx-Math.max(14,lx*(h.f-sg.fs)*ppf),
-  y9(h.v*(1+ly)),'l']);
- if(h.f<sg.fe)out.push([cx+Math.max(14,rx*(sg.fe-h.f)*ppf),
-  y9(h.v*(1+ry)),'r']);
+ // (구간 밖으로 뺀 길이 ko 까지 더한 자리. ◆ 가 구간 끝에 있어도 늘 양쪽에 있음)
+ // (구간 밖으로 뺐으면 구간 가장자리에서 그 칸 수만큼 바깥)
+ const kl=koGet(sg,0),kr=koGet(sg,1);
+ out.push([kl>0?Math.min(cx-14,f2x(sg.fs-kl,L.wave))
+  :cx-Math.max(14,lx*(h.f-sg.fs)*ppf),y9(h.v*(1+ly)),'l']);
+ out.push([kr>0?Math.max(cx+14,f2x(sg.fe+1+kr,L.wave))
+  :cx+Math.max(14,rx*(sg.fe-h.f)*ppf),y9(h.v*(1+ry)),'r']);
  return {c:[cx,cy],h:out,f:h.f,v:h.v};}
 function bzHit(L,x,y){const sg=D.segs[sel];
  if(!D.half||!pkOk(L,sg))return null;
  for(const q of bzPts(L,sg).h)
   if(Math.abs(x-q[0])<=6&&Math.abs(y-q[1])<=6)return q[2];
  return null;}
-let bzAmp=1,bzF=0,liveT=0;
+let bzAmp=1,bzF=0,liveT=0,bz0=null;
+function koMax(sg,side){  // 그쪽으로 구간 밖에 뺄 수 있는 프레임 수
+ const dir=side==='l'?-1:1,edge=side==='l'?sg.fs:sg.fe;
+ const nb=D.segs.find(g=>g!==sg&&(side==='l'?g.fe===sg.fs-1:g.fs===sg.fe+1));
+ if(nb)return halfShut(nb.fs)?0:Math.max(0,Math.min(24,koCap(nb)));
+ let n=0;   // 빈 자리: 다음 구간이나 범위 끝까지
+ for(let t=1;t<=24;t++){const f=edge+dir*t;
+  if(f<=D.start||f>=D.start+D.opens.length||halfCover(f))break;n=t;}
+ return n;}
 function liveShow(f){  // 끄는 동안: 재생 헤드를 그 자리로, 입을 얼굴에 바로
  frame=f;postFrame(f);
  const now=performance.now();
  if(now-liveT>50){liveT=now;post('/live',{w:bakedW(f)});}}
 function bzStart(L,side){const sg=D.segs[sel];const h=pkHandle(sg);
  pushHist();
- if(!pkSet(sg.kt))sg.kt=(sg.fe>sg.fs)?(h.f-sg.fs)/(sg.fe-sg.fs):0;
- sg.kh=khGet(sg);
+ // 끌기 전 상태: 구간 밖으로만 빼면 구간 안의 곡선은 건드리지 않음
+ bz0={kt:sg.kt,kh:sg.kh?sg.kh.slice():undefined,has:khHas(sg),
+  ktNew:(sg.fe>sg.fs)?(h.f-sg.fs)/(sg.fe-sg.fs):0};
+ sg.ko=[koGet(sg,0),koGet(sg,1)];
  bzAmp=Math.max(0.05,h.v);bzF=h.f;
  dragMode='bez';dragIdx=sel;dragSide=side;dragMoved=false;draw();}
 function bzDrag(L,x,y){const sg=D.segs[dragIdx];if(!sg)return;
  const cx=f2x(bzF+0.5,L.wave),ppf=L.wave.w/span();
+ // 늘 끌기 전 상태에서 다시 계산 (지나온 길이 아니라 지금 자리만으로 정해짐)
+ sg.kt=bz0.kt;sg.kh=bz0.kh?bz0.kh.slice():undefined;
  const k=khGet(sg);
  const v=(L.seg.y+L.seg.h-4-y)/(L.seg.h-8);
  const hy=Math.max(-1,Math.min(0.5,v/bzAmp-1));
  let fx=bzF;
- if(dragSide==='l'){const sp=(bzF-sg.fs)*ppf;
-  k[0]=sp>0?Math.max(0,Math.min(1,(cx-x)/sp)):0.5;k[1]=hy;
-  fx=Math.round(bzF-k[0]*(bzF-sg.fs)/2);}
- else{const sp=(sg.fe-bzF)*ppf;
-  k[2]=sp>0?Math.max(0,Math.min(1,(x-cx)/sp)):0.5;k[3]=hy;
-  fx=Math.round(bzF+k[2]*(sg.fe-bzF)/2);}
- sg.kh=k;dragMoved=true;
- liveShow(Math.max(sg.fs,Math.min(sg.fe,fx)));draw();}
+ // 구간 안 = 곡선 길이, 구간 밖으로 넘기면 = 그 경계의 블렌딩이 거기까지
+ const ko=[koGet(sg,0),koGet(sg,1)];let out9=false;
+ if(dragSide==='l'){const sp=bzF-sg.fs,d=(cx-x)/ppf;
+  k[0]=sp>0?Math.max(0,Math.min(1,d/sp)):1;k[1]=hy;
+  ko[0]=Math.max(0,Math.min(koMax(sg,'l'),Math.round(d-sp-0.5)));
+  out9=d>sp+0.5;
+  fx=Math.round(bzF-(k[0]*sp+ko[0])/2);}
+ else{const sp=sg.fe-bzF,d=(x-cx)/ppf;
+  k[2]=sp>0?Math.max(0,Math.min(1,d/sp)):1;k[3]=hy;
+  ko[1]=Math.max(0,Math.min(koMax(sg,'r'),Math.round(d-sp-0.5)));
+  out9=d>sp+0.5;
+  fx=Math.round(bzF+(k[2]*sp+ko[1])/2);}
+ // 구간 밖에 있고 원래 베지어를 안 쓰던 구간이면: 밖으로 뺀 길이만 바꿈
+ if(!(out9&&!bz0.has)){sg.kh=k;if(!pkSet(sg.kt))sg.kt=bz0.ktNew;}
+ sg.ko=ko;dragMoved=true;
+ liveShow(Math.max(D.start,Math.min(D.start+D.opens.length-1,fx)));draw();}
 function drawBez(L){const sg=D.segs[sel];
  if(!pkOk(L,sg))return;
  const b=bzPts(L,sg);
@@ -10432,12 +10484,12 @@ window.addEventListener('pointerdown',()=>scrubInit(),{once:true});
 cv.addEventListener('dblclick',e=>{if(!D||!D.half)return;  // 손잡이 더블클릭 = 자동으로
  const L=layout();
  if(bzHit(L,e.offsetX,e.offsetY)){const sg=D.segs[sel];  // 핸들만 기본으로
-  if(!khHas(sg))return;
-  pushHist();sg.kh=[999,999,999,999];draw();pushSegs();return;}
+  if(!khHas(sg)&&!koGet(sg,0)&&!koGet(sg,1))return;
+  pushHist();sg.kh=[999,999,999,999];sg.ko=[0,0];draw();pushSegs();return;}
  const i=pkHit(L,e.offsetX,e.offsetY);
- if(i<0||!pkHas(D.segs[i]))return;
+ if(i<0||!(pkHas(D.segs[i])||koGet(D.segs[i],0)||koGet(D.segs[i],1)))return;
  pushHist();D.segs[i].kt=999;D.segs[i].ka=999;
- D.segs[i].kh=[999,999,999,999];draw();pushSegs();});
+ D.segs[i].kh=[999,999,999,999];D.segs[i].ko=[0,0];draw();pushSegs();});
 cv.addEventListener('mousedown',e=>{if(!D)return;
  const L=layout(),x=e.offsetX,y=e.offsetY;
  if(e.button===1){e.preventDefault();

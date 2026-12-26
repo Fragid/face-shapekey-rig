@@ -1176,6 +1176,74 @@ def run():
         except Exception as e9x:
             check("lipsync: neighbouring segments blend over the Blending "
                   "frames", False, str(e9x))
+        # ---- 핸들을 구간 밖으로 뺌 (ko): 그 경계의 블렌딩 · 닫힘 길이 ----
+        try:
+            it9o = MO.lip_item(s)
+            n9o = len(json.loads(s.lipsync_open or "[]"))
+            if it9o is None or n9o < 40:
+                print("  (handle past the segment edge check skipped)")
+            else:
+                from face_shapekey_rig import core as CO9o
+                keep9o = [(int(g.fs), int(g.fe), str(g.vowel), float(g.px),
+                           float(g.py)) for g in s.lipsync_segs]
+                st9o = int(s.lipsync_start)
+                fb9o = bpy.context.scene.frame_current
+                bl9o = int(s.lipsync_blend)
+                wa9o = MO.lip_pad_weights(it9o, 0.0, 1.0)
+                ka9o = max(wa9o, key=wa9o.get)
+
+                def run9o(ko_b, ko_a):
+                    s.lipsync_segs.clear()
+                    for fs9, fe9, v9, px9, py9, ko9 in (
+                            (st9o + 5, st9o + 12, '_A', 0.0, 1.0, ko_a),
+                            (st9o + 13, st9o + 20, '_I', -1.0, 0.0, ko_b)):
+                        g9 = s.lipsync_segs.add()
+                        g9.fs, g9.fe, g9.vowel = fs9, fe9, v9
+                        g9.px, g9.py = px9, py9
+                        g9.ko = ko9
+                    bpy.ops.fskr.lipsync_apply(refresh=False)
+                    out = []
+                    for f in range(st9o + 5, st9o + 31):
+                        bpy.context.scene.frame_set(f)
+                        out.append((
+                            float(CO9o.PV(rig).get(MO.prop(it9o, ka9o), 0.0)),
+                            max(float(CO9o.PV(rig).get(MO.prop(it9o, k9), 0.0))
+                                for k9 in MO.VOWELS)))
+                    return out
+                s.lipsync_blend = 0
+                r0 = run9o((0, 0), (0, 0))
+                r1 = run9o((4, 0), (0, 0))      # 뒤 구간의 왼쪽 핸들을 4칸 앞으로
+                r2 = run9o((0, 9), (0, 0))      # 뒤 구간의 오른쪽 핸들을 빈 자리로 9칸
+                s.lipsync_blend = bl9o
+                s.lipsync_segs.clear()
+                for fs9, fe9, v9, px9, py9 in keep9o:
+                    g9 = s.lipsync_segs.add()
+                    g9.fs, g9.fe, g9.vowel = fs9, fe9, v9
+                    g9.px, g9.py = px9, py9
+                bpy.ops.fskr.lipsync_apply(refresh=False)
+                bpy.context.scene.frame_set(fb9o)
+                full9o = float(wa9o[ka9o])
+                a0 = [q[0] for q in r0]
+                a1 = [q[0] for q in r1]
+                rel9o = MO.lip_release(s)
+                check("lipsync: a handle pulled past the segment edge sets "
+                      "that edge's blend length",
+                      abs(a0[7] - full9o) < 0.02 and a0[8] < 0.02
+                      and abs(a1[3] - full9o) < 0.02          # 4칸 밖은 그대로
+                      and a1[4] > a1[5] > a1[6] > a1[7]       # 4칸에 걸쳐 줄어듦
+                      and a1[7] < 0.35 * full9o and a1[8] < 0.02
+                      and all(abs(r1[i9][1] - r0[i9][1]) < 0.03
+                              for i9 in range(9, 16))         # 뒤 구간 안은 그대로
+                      and r0[16 + rel9o][1] < 0.02            # 기본: 닫힘 프레임 뒤 0
+                      and r2[16 + 6][1] > float(it9o.mthr)    # 9칸에 걸쳐 닫힘
+                      and r2[16 + 9][1] < 0.02,
+                      "none %s / left 4 %s / right 9 tail %s" % (
+                          ["%.2f" % q for q in a0[:10]],
+                          ["%.2f" % q for q in a1[:10]],
+                          ["%.2f" % q[1] for q in r2[14:26]]))
+        except Exception as e9o:
+            check("lipsync: a handle pulled past the segment edge sets that "
+                  "edge's blend length", False, str(e9o))
         # ---- 구간의 손잡이: 가장 크게 벌어지는 시점 · 정도 (kt, ka) ----
         try:
             it9k = MO.lip_item(s)
