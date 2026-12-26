@@ -927,8 +927,9 @@ def run():
             cs9 = CO9._lipsync_lip_close(
                 [(10, 19, '_A', 999.0, 999.0), (20, 22, '_N', 999.0, 999.0),
                  (23, 30, '_O', 999.0, 999.0)], [14, 21, 23, 40])
+            # (1.0.423: 빈 프레임에도 적고, 이어진 입 다묾은 한 구간으로 합침)
             want9 = [(10, 13, '_A'), (14, 14, '_N'), (15, 19, '_A'),
-                     (20, 22, '_N'), (23, 23, '_N'), (24, 30, '_O')]
+                     (20, 23, '_N'), (24, 30, '_O'), (40, 40, '_N')]
             okl = (flags9 == [(False, False), (True, False), (True, True)]
                    and [q[:3] for q in cs9] == want9)
             det9 = "flags %s, carve %s" % (flags9, [q[:3] for q in cs9])
@@ -1008,6 +1009,26 @@ def run():
         except Exception as e9q:
             check("quiet errors: one line per place, repeats cost nothing",
                   False, str(e9q))
+        # ---- 입술소리의 닫힘: 꺼진(빈) 프레임에도 적고, '~' 는 길게 끄는 소리 ----
+        try:
+            from face_shapekey_rig import lipsync_an as LA9c
+            from face_shapekey_rig import core as CO9c
+            sy9c = LA9c.script_syllables("어빵~ 노")
+            fl9c = [(q["ch"], bool(q.get("stop")), bool(q.get("long")),
+                     q["brk"]) for q in sy9c]
+            cs9c = CO9c._lipsync_lip_close(
+                [(10, 13, '_A', 999.0, 999.0), (16, 20, '_O', 999.0, 999.0)],
+                [14, 15, 18])
+            check("lipsync: closure on quiet frames, '~' marks a long syllable",
+                  fl9c == [("어", False, False, 2), ("빵", True, True, 0),
+                           ("노", False, False, 1)]
+                  and [q[:3] for q in cs9c] == [
+                      (10, 13, '_A'), (14, 15, '_N'), (16, 17, '_O'),
+                      (18, 18, '_N'), (19, 20, '_O')],
+                  "%s / %s" % (fl9c, [q[:3] for q in cs9c]))
+        except Exception as e9c:
+            check("lipsync: closure on quiet frames, '~' marks a long syllable",
+                  False, str(e9c))
         # ---- 편집기의 입꼬리 슬라이더: 그 프레임에 키, 미리 보기는 놓으면 꺼짐 ----
         try:
             it9b = MO.lip_item(s)

@@ -399,6 +399,8 @@ def _ac(spec):
 
 
 _CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+# 입을 막았다 터뜨리는 첫소리: 그 앞에서 소리가 잠깐 꺼진다 (닫힘 구간)
+_STOPS = "ㄱㄲㄷㄸㅂㅃㅈㅉㅊㅋㅌㅍ"
 _JONG = [""] + list("ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ")
 _LIPS = set("ㅁㅂㅃㅍ")                 # 입술이 닫히는 자음
 _KANA_ROWS = {
@@ -439,6 +441,8 @@ def script_syllables(text):
                 _JONG[k % 28]
             out.append({"v": _JUNG_V[jung], "ac": _ac(_JUNG_AC[jung]),
                         "on": cho in _LIPS,
+                        "stop": cho in _STOPS,
+                        "open0": cho == "ㅇ",
                         "off": jong in ("ㅁ", "ㅂ", "ㅍ", "ㄻ", "ㄼ", "ㅄ",
                                         "ㄿ"),
                         "brk": brk if out else 2, "ch": ch})
@@ -458,6 +462,8 @@ def script_syllables(text):
             out.append({"v": None, "on": False, "off": False,
                         "brk": brk if out else 2, "ch": ch})
             brk = 0
+        elif ch in "~〜∼" and out:          # 길게 끄는 소리 (빵~)
+            out[-1]["long"] = True
         elif ch == "っ":                    # 촉음: 짧은 끊김
             brk = max(brk, 1)
         elif ch in _STRONG:
@@ -465,6 +471,12 @@ def script_syllables(text):
         elif ch.isspace():
             brk = max(brk, 1)
     return out
+
+
+# 소리로 본 모음 점수의 무게. 실제 목소리에서는 모음 분석이 자주 틀리므로
+# (열에 여섯쯤 맞음), 대본이 있을 때는 소리의 꺼짐 · 쉼 · 길이를 더 믿는다.
+_AC_W = 0.45
+_AC_FLOOR = 0.4
 
 
 def _align(syl, em, runs, dip, gaps=None, hz=96.0):
@@ -483,6 +495,9 @@ def _align(syl, em, runs, dip, gaps=None, hz=96.0):
     # 원래 길게 끄는 일이 많다.
     dur_mid = -0.5 * (lr / np.where(lr > 0, 0.45, 0.7)) ** 2
     dur_end = -0.5 * (lr / np.where(lr > 0, 0.9, 0.7)) ** 2
+    # '~' 를 붙인 음절: 평균보다 꽤 길게 끄는 것이 보통
+    dur_long = -0.5 * ((lr - 0.6) / np.where(lr > 0.6, 0.9, 0.6)) ** 2
+    dur_long[Ls < 3] -= 4.0
     dur_mid[Ls < 3] -= 4.0                  # 30ms 보다 짧은 음절은 거의 없음
     dur_end[Ls < 3] -= 4.0
     run_start = np.zeros(T + 1, dtype=np.int64)     # 끝 t 의 덩어리 시작
@@ -498,11 +513,17 @@ def _align(syl, em, runs, dip, gaps=None, hz=96.0):
     # 쉼 길이에 따른 점수: 문장부호 자리는 길게 쉴수록 좋고, 낱말 안에서는
     # 짧은 끊김(ㄲ ㅊ ㅌ 같은 소리의 닫힘)만 괜찮다
     e_punct = np.where(is_edge, np.minimum(5.0, 1.0 + 14.0 * gsec), -2.5)
-    e_space = np.where(is_edge & (gsec >= 0.13) & (gsec <= 0.6), 1.0, 0.0)
+    e_space = np.where(is_edge & (gsec >= 0.10) & (gsec <= 0.6), 1.0, 0.0)
     e_word = np.where(is_edge, np.where(gsec < 0.13, -0.5,
                                         np.where(gsec < 0.3, -3.5, -9.0)),
                       0.0)
     dipx = np.concatenate([dip, [0.0]])
+    # 음절 안쪽에 뚜렷한 꺼짐이 있으면 감점 (꺼짐은 대개 음절의 경계)
+    dcum = np.concatenate([[0.0], np.cumsum(np.maximum(0.0, dipx - 0.25))])
+    # 막았다 터뜨리는 첫소리 앞의 짧은 끊김은 자연스러움 (닫힘 구간)
+    e_stop = np.where(is_edge, np.where(gsec < 0.13, 0.5,
+                                        np.where(gsec < 0.3, -2.0, -9.0)),
+                      0.0)
     # 음절별 '소리로 본' 점수: 그 모음이 낼 법한 소리들의 섞음. 한 조각이 아주
     # 안 맞아도 조금만 깎이게 바닥을 둔다 (소리 분석이 틀릴 수 있으므로).
     nk = em.shape[1]
@@ -519,9 +540,9 @@ def _align(syl, em, runs, dip, gaps=None, hz=96.0):
                 continue
         key = tuple(np.round(ac, 3))
         if key not in cums:
-            p = 0.7 * (em @ ac) + 0.3 / nk
+            p = (1.0 - _AC_FLOOR) * (em @ ac) + _AC_FLOOR / nk
             cums[key] = np.concatenate([[0.0], np.cumsum(
-                0.7 * np.log(p * nk))])
+                _AC_W * np.log(p * nk))])
         vi.append(key)
     D = np.full((m + 1, T + 1), NEG)
     D[0, 0] = 0.0
@@ -544,18 +565,29 @@ def _align(syl, em, runs, dip, gaps=None, hz=96.0):
             bs = np.zeros(T + 1)
         else:
             b = s["brk"]
-            bs = (e_punct if b == 2 else e_space if b == 1 else e_word) \
-                + 1.5 * dipx
+            # 띄어 쓴 자리는 소리가 꺼진 곳(짧은 쉼)에 오는 일이 많다
+            wd = 3.0 * dipx if b == 1 else 0.0
+            if s.get("stop"):       # ㅂ ㅃ ㅍ ㄷ ㄱ …: 꺼진 자리에서 시작
+                bs = (e_punct if b == 2 else e_space if b == 1 else e_stop) \
+                    + 4.0 * dipx - 0.6 + wd
+            elif s.get("open0"):    # 모음으로 시작: 앞 음절과 이어지는 편
+                bs = (e_punct if b == 2 else e_space if b == 1 else e_word) \
+                    + 1.0 * dipx + wd
+            else:
+                bs = (e_punct if b == 2 else e_space if b == 1 else e_word) \
+                    + 1.5 * dipx + wd
         prev = D[j - 1] + bs
         col = cums[vi[j - 1]] if vi[j - 1] is not None else np.zeros(T + 1)
-        dur = dur_end if (j == m or syl[j]["brk"] == 2) else dur_mid
+        dur = dur_long if s.get("long") else \
+            dur_end if (j == m or syl[j]["brk"] == 2) else dur_mid
         best = np.full(T + 1, NEG)
         arg = np.zeros(T + 1, dtype=np.int32)
         for n9, L in enumerate(Ls):
             # 끝 t, 시작 a = t - L (같은 덩어리 안이어야 함)
             a_idx = tt[L:] - L
             ok = a_idx >= run_start[L:]
-            cand = prev[:-L] + (col[L:] - col[:-L]) + dur[n9]
+            cand = prev[:-L] + (col[L:] - col[:-L]) + dur[n9] \
+                - 1.2 * (dcum[L:T + 1] - dcum[1:T + 2 - L])
             cand = np.where(ok, cand, NEG)
             upd = cand > best[L:]
             best[L:] = np.where(upd, cand, best[L:])
@@ -678,6 +710,7 @@ def analyze_script(data, sr, fps, gain, sil, smooth, text, info=None):
         fr_owner.append(j)
     lips = []
     raw = []
+    started9 = set()
     for i in range(n_out):
         wv = {k9: 0.0 for k9 in KEYS}
         j = fr_owner[i]
@@ -685,21 +718,58 @@ def analyze_script(data, sr, fps, gain, sil, smooth, text, info=None):
             openv = min(1.0, (rms[i] - sil) / 0.4) * gain
             openv = max(openv, 0.12 * gain)
             s = syl[j]
-            first = i == 0 or fr_owner[i - 1] != j
+            # (음절의 머리가 꺼진 구간에 걸리면 그 프레임들은 위에서 걸러진다:
+            #  소리가 나는 첫 프레임을 음절의 시작으로 본다)
+            first = j not in started9
+            started9.add(j)
             last = i == n_out - 1 or fr_owner[i + 1] != j
             n_fr = sum(1 for q in fr_owner[max(0, i - 6):i + 7] if q == j)
             # 입술소리(ㅁ ㅂ ㅃ ㅍ): 입술이 붙는 프레임을 적어 둠
             # (첫소리 = 그 음절의 첫 프레임, 받침 = 마지막 프레임).
             # 값을 줄이는 것만으로는 굽기의 다듬기에 묻혀서, 호출한 쪽이
             # 그 프레임에 '입 다묾' 구간을 넣는다.
-            if ((first and s["on"] and n_fr >= 2 and i > 0
-                 and fr_owner[i - 1] >= 0)
+            shut9 = []
+            show9 = s
+            if first and s["on"] and i > 0:
+                # 입술을 붙이고 있는 동안은 소리가 꺼진다 (ㅃ ㅍ 은 특히 길게).
+                # 음절 바로 앞의 꺼진 프레임이 그 닫힘이다: 거기를 닫는다.
+                pk9 = max(rms[i:i + 5])
+                for q9 in (i, i + 1):       # 경계가 꺼진 구간 안에 잡혔을 때
+                    if q9 >= n_out or rms[q9] >= 0.2 * pk9:
+                        break
+                    shut9.append(q9)
+                for b9 in (1, 2, 3):
+                    q9 = i - b9
+                    if q9 < 1 or rms[q9] >= 0.35 * pk9:
+                        break
+                    shut9.append(q9)
+                if shut9 and not any(fr_owner[q] >= 0 and rms[q] >= sil
+                                     for q in range(max(0, i - 6),
+                                                    min(shut9))):
+                    shut9 = []      # 말 시작 전의 쉼: 이미 닫혀 있음
+            if shut9:
+                lips.extend(shut9)
+            elif ((first and s["on"] and n_fr >= 2 and i > 0
+                   and fr_owner[i - 1] >= 0)
                     or (last and s["off"]
                         and n_fr >= (4 if s["on"] else 3))):
                 # (첫소리 · 받침이 둘 다 입술소리인 짧은 음절 — '밥' — 은
                 #  양끝을 다 닫으면 모음이 한 프레임도 제대로 안 보인다)
-                lips.append(i)
-            wv[s["v"]] = openv
+                q9 = i
+                if first and s["on"]:
+                    # 경계가 한두 프레임 어긋났을 수 있다: 바로 근처에서 소리가
+                    # 가장 작은 프레임 (입술이 붙는 순간) 을 닫는다
+                    for c9 in (i + 1, i + 2, i - 1):
+                        if 0 < c9 < n_out and rms[c9] < 0.7 * rms[q9] \
+                                and fr_owner[c9] in (j, j - 1):
+                            q9 = c9
+                lips.append(q9)
+                if q9 > i and j > 0 and syl[j - 1]["v"] in KEYS:
+                    # 닫히기 전까지는 아직 앞 음절의 입 모양
+                    for c9 in range(i + 1, q9):
+                        fr_owner[c9] = j - 1
+                    show9 = syl[j - 1]
+            wv[show9["v"]] = openv
         raw.append(wv)
     if info is not None:
         info["lips"] = lips

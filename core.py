@@ -7847,7 +7847,7 @@ def _lipsync_lip_close(segs, frames):
     """입술소리(ㅁ ㅂ ㅃ ㅍ) 프레임에 한 프레임짜리 '입 다묾' 구간을 끼움.
 
     segs = [(fs, fe, vowel, px, py)]. 모음 구간 안에 있는 프레임만 (이미
-    닫혀 있는 곳에는 넣지 않음)."""
+    닫혀 있는 곳에는 넣지 않음). 구간이 없는 빈 프레임에도 넣는다."""
     for f in sorted(set(int(f9) for f9 in frames)):
         out, hit = [], False
         for fs9, fe9, v9, px9, py9 in segs:
@@ -7859,11 +7859,22 @@ def _lipsync_lip_close(segs, frames):
                 out.append((fs9, f - 1, v9, px9, py9))
             if fe9 > f:
                 out.append((f + 1, fe9, v9, px9, py9))
-        if hit:
+        if hit or not any(fs9 <= f <= fe9 for fs9, fe9, *_r in segs):
+            # (구간 사이의 빈 프레임도 적어 둔다: 그냥 비워 두면 굽기의 다듬기로
+            #  양옆 모음이 번져 들어와 입이 반쯤 열린 채 지나간다)
             out.append((f, f, '_N', 999.0, 999.0))
             out.sort()
             segs = out
-    return segs
+    # 이어진 입 다묾 프레임은 한 구간으로
+    mer = []
+    for g9 in segs:
+        if (mer and g9[2] == '_N' and mer[-1][2] == '_N'
+                and g9[0] == mer[-1][1] + 1
+                and g9[3] > 900.0 and mer[-1][3] > 900.0):
+            mer[-1] = (mer[-1][0], g9[1], '_N', 999.0, 999.0)
+        else:
+            mer.append(g9)
+    return mer
 
 
 def _mk_names(ab9, i9):

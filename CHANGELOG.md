@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.0.423
+
+- Script alignment now catches lip sounds whose closure is a short drop in
+  loudness (e.g. the ㅃ of "붕어빵").
+  - The quiet frames right before a lip-sound syllable (up to 3) become a
+    closed-mouth segment, also where no segment existed, so the bake is
+    exactly 0 there instead of being smeared half open by the neighbours.
+  - Stop-initial syllables (ㄱ ㄷ ㅂ ㅈ families) are aligned to start at a
+    dip; word spaces prefer dips; a dip inside a syllable is penalised.
+  - "~" after a syllable marks it as drawn out.
+  - The acoustic vowel evidence weighs less when a script is given (it is
+    often wrong on real voices); dips, pauses and durations weigh more.
+  - Synthetic script benchmark unchanged (98.8% frames, 17 ms onset error).
+- tests: closure on quiet frames and "~" (60 checks).
+
 ## v1.0.422
 
 - Lipsync analysis: the mouth no longer opens about a frame after the sound.
