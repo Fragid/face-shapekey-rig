@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.420
+
+- Lipsync editor: dragging a cluster edge (the box edge on the waveform or
+  its marker) now scales the vowel segments inside the cluster by the same
+  ratio, like a horizontal free transform. Order, count and hand-set shapes
+  are kept; a cluster cannot get shorter than one frame per segment, and
+  cannot grow over outside segments or neighbouring clusters. One undo step.
+
 ## v1.0.419
 
 - Internal: one place in core (`_vals_fc_remove`, legacy-action attempt before

@@ -9715,6 +9715,38 @@ function snapPos(x,y){const r=D.snap||0;if(r<=0)return [x,y];
   const d=Math.hypot(x-c[0],y-c[1]);
   if(d<bd){bd=d;bx=c[0];by=c[1];}}
  return [bx,by];}
+// 클러스터 가장자리를 끌면 안의 모음 구간도 같은 비율로 늘고 줄어든다
+// (포토샵의 자유 변형에서 가로만 당기는 것과 같음).
+let ce0=null;
+function ceStart(i,side){
+ const c=D.clus[i];
+ dragMode='cedge';dragIdx=i;dragSide=side;clSel=i;dragMoved=false;
+ pushHist();
+ const end=D.start+D.opens.length-1;
+ const inn=D.segs.filter(sg=>sg.fs>=c.a&&sg.fe<=c.b);
+ let lo=D.start,hi=end;  // 바깥 구간 · 옆 클러스터를 넘지 않게
+ for(const sg of D.segs){if(inn.indexOf(sg)>=0)continue;
+  if(sg.fe<c.b&&sg.fe+1>lo&&sg.fs<c.a)lo=sg.fe+1;
+  if(sg.fs>c.a&&sg.fs-1<hi&&sg.fe>c.b)hi=sg.fs-1;}
+ for(const q of D.clus){if(q===c)continue;
+  if(q.b<c.a&&q.b+1>lo)lo=q.b+1;
+  if(q.a>c.b&&q.a-1<hi)hi=q.a-1;}
+ ce0={a:c.a,b:c.b,lo:lo,hi:hi,need:Math.max(2,inn.length),
+  segs:inn.map(sg=>({sg:sg,fs:sg.fs,fe:sg.fe}))};
+ clusNames();draw();}
+function ceScale(c){  // 처음 위치를 기준으로 다시 계산 (끄는 동안 오차가 안 쌓임)
+ if(!ce0||!ce0.segs.length)return;
+ const l0=ce0.b+1-ce0.a,l1=c.b+1-c.a;
+ if(l0<=0||l1<=0)return;
+ const m=e=>c.a+(e-ce0.a)*l1/l0;
+ let prev=c.a-1;
+ const n=ce0.segs.length;
+ ce0.segs.forEach((o,k)=>{
+  let fs=Math.max(Math.round(m(o.fs)),prev+1);
+  let fe=Math.max(fs,Math.round(m(o.fe+1))-1);
+  const room=c.b-(n-1-k);  // 뒤 구간들이 한 프레임씩은 남게
+  if(fe>room)fe=room;if(fs>fe)fs=fe;
+  o.sg.fs=fs;o.sg.fe=fe;prev=fe;});}
 function clusNames(){  // 선택 상태에 맞춰 이름칸 갱신
  const h=document.getElementById('clnmh');
  const ia=document.getElementById('cna');
@@ -10043,10 +10075,8 @@ cv.addEventListener('mousedown',e=>{if(!D)return;
  if(D.clus&&D.clus.length&&y>=mky-9&&y<=mky+10){
   for(let i=0;i<D.clus.length;i++){const c=D.clus[i];
    const x0=f2x(c.a,L.wave),x1=f2x(c.b+1,L.wave);
-   if(Math.abs(x-x0)<8){dragMode='cedge';dragIdx=i;dragSide='a';
-    clSel=i;dragMoved=false;pushHist();clusNames();draw();return;}
-   if(Math.abs(x-x1)<8){dragMode='cedge';dragIdx=i;dragSide='b';
-    clSel=i;dragMoved=false;pushHist();clusNames();draw();return;}}}
+   if(Math.abs(x-x0)<8){ceStart(i,'a');return;}
+   if(Math.abs(x-x1)<8){ceStart(i,'b');return;}}}
  if(y>=L.seg.y&&y<=L.seg.y+L.seg.h){
   const f=x2fi(x,L.wave);
   for(let i=0;i<D.segs.length;i++){const sg=D.segs[i];
@@ -10064,10 +10094,8 @@ cv.addEventListener('mousedown',e=>{if(!D)return;
   if(D.clus&&D.clus.length){
    for(let i=0;i<D.clus.length;i++){const c=D.clus[i];
     const x0=f2x(c.a,L.wave),x1=f2x(c.b+1,L.wave);
-    if(Math.abs(x-x0)<6){dragMode='cedge';dragIdx=i;
-     dragSide='a';clSel=i;dragMoved=false;pushHist();clusNames();draw();return;}
-    if(Math.abs(x-x1)<6){dragMode='cedge';dragIdx=i;
-     dragSide='b';clSel=i;dragMoved=false;pushHist();clusNames();draw();return;}}
+    if(Math.abs(x-x0)<6){ceStart(i,'a');return;}
+    if(Math.abs(x-x1)<6){ceStart(i,'b');return;}}
    if(y<=L.wave.y+14){
     const f9=x2fi(x,L.wave);let hit=null;
     for(let i=0;i<D.clus.length;i++)
@@ -10118,9 +10146,13 @@ cv.addEventListener('mousemove',e=>{if(!D)return;
    selA=dragAnchor;selB=f;dragMoved=true;}
   draw();}
  else if(dragMode==='cedge'){const c=D.clus[dragIdx];
-  if(c){const f9=x2fi(x,L.wave);dragMoved=true;
+  if(c){let f9=x2fi(x,L.wave);dragMoved=true;
+   if(ce0){  // 안의 구간이 다 들어갈 만큼은 남기고, 바깥 구간은 넘지 않음
+    if(dragSide==='a')f9=Math.max(ce0.lo,Math.min(f9,c.b-ce0.need+1));
+    else f9=Math.min(ce0.hi,Math.max(f9,c.a+ce0.need-1));}
    if(dragSide==='a')c.a=Math.min(f9,c.b);
    else c.b=Math.max(f9,c.a);
+   ceScale(c);
    // 드래그 중에도 블렌더 마커를 따라오게 (과도한 요청 방지)
    const t9=performance.now();
    if(t9-(window._clT||0)>120){window._clT=t9;clusPush(true);}
@@ -10179,9 +10211,10 @@ window.addEventListener('mouseup',()=>{
  if(dragMode==='cedge'&&D){
   if(dragMoved){const c=D.clus[dragIdx];
    D.clus.sort((p,q)=>p.a-q.a);
-   clSel=D.clus.indexOf(c);clusPush(true);clusNames();}
+   clSel=D.clus.indexOf(c);clusPush(true);clusNames();
+   if(ce0&&ce0.segs.length)pushSegs();}
   else hist.pop();
-  dragMode=null;draw();}
+  ce0=null;dragMode=null;draw();}
  if(dragMode==='selmk'&&D){
   if(!dragMoved||(selA!==null&&Math.abs(selB-selA)<2)){
    selA=null;selB=null;seek(dragAnchor);draw();}}
