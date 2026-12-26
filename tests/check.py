@@ -1209,6 +1209,8 @@ def run():
                 r_c, _n = run9k(0.75, 0.6)              # 12번째
                 # 베지어 핸들: 왼쪽을 길게 수평으로 = 일찍부터 천천히 올라감
                 r_d, _n = run9k(0.75, 0.9, (1.0, 0.0, 0.5, 0.0))
+                # 오른쪽 핸들을 바닥까지 내림 = 구간 끝까지 계속 내려감
+                r_e, _n = run9k(0.5, 0.9, (0.5, 0.0, 0.6, -1.0))
                 s.lipsync_segs.clear()
                 for fs9, fe9, v9, px9, py9 in keep9k:
                     g9 = s.lipsync_segs.add()
@@ -1222,6 +1224,10 @@ def run():
                 check("lipsync: segment handle and its bezier handles shape "
                       "the opening",
                       new9k == (999.0,) * 6
+                      and all(r_e[i9] >= r_e[i9 + 1] - 0.02
+                              for i9 in range(8, 16))
+                      and r_e[16] < lo9k + 0.04 and r_e[16] > float(it9k.mthr)
+                      and abs(r_e[0] - 0.9 * MO.PEAK_PRE) < 0.04
                       and abs(r_d.index(max(r_d)) - 12) <= 1    # (키 줄이기 오차 0.02)
                       and abs(r_d[12] - 0.9) < 0.03
                       and all(r_d[i9] <= r_d[i9 + 1] + 0.02
@@ -1239,7 +1245,8 @@ def run():
                       "none %s / 0.25,0.9 %s / 0.75,0.6 %s / bezier %s" % (
                           ["%.2f" % q for q in r_a], ["%.2f" % q for q in r_b],
                           ["%.2f" % q for q in r_c],
-                          ["%.2f" % q for q in r_d]))
+                          ["%.2f" % q for q in r_d])
+                      + " / right handle down %s" % ["%.2f" % q for q in r_e])
         except Exception as e9k:
             check("lipsync: segment handle and its bezier handles shape the "
                   "opening", False, str(e9k))

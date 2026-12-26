@@ -9437,11 +9437,13 @@ function pkBez(f,sg){const [lx,ly,rx,ry]=khGet(sg);
  const p=sg.fs+Math.round(Math.max(0,Math.min(1,kt))*(sg.fe-sg.fs));
  if(f===p)return 1;
  if(f<p){const sp=p-sg.fs;
-  return Math.max(0,bezAt(f,sg.fs,PK.pre,sg.fs+sp/3,PK.pre,
+  const e0=Math.max(0,Math.min(PK.pre,1+ly));  // 핸들을 내리면 끝도 따라 내려감
+  return Math.max(0,bezAt(f,sg.fs,e0,sg.fs+sp/3,e0,
    p-lx*sp,1+ly,p,1));}
  const sp=sg.fe-p;
- return Math.max(0,bezAt(f,p,1,p+rx*sp,1+ry,sg.fe-sp/3,PK.post,
-  sg.fe,PK.post));}
+ const e1=Math.max(0,Math.min(PK.post,1+ry));
+ return Math.max(0,bezAt(f,p,1,p+rx*sp,1+ry,sg.fe-sp/3,e1,
+  sg.fe,e1));}
 function segEnv(f,sg){if(khHas(sg))return pkBez(f,sg);
  return pkSet(sg.kt)?pkEnv(f,sg):1;}
 function pkHas(sg){return pkSet(sg.kt)||pkSet(sg.ka)||khHas(sg);}

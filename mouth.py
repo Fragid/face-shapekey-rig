@@ -2233,7 +2233,9 @@ def _bez(f, x0, y0, x1, y1, x2, y2, x3, y3):
 def peak_bez(f, fs, fe, kt, kh):
     """손잡이 양쪽의 베지어 핸들로 다듬은 벌림 배율 (가장 큰 곳 = 1).
     kh = (왼쪽 길이 0~1, 왼쪽 높이, 오른쪽 길이 0~1, 오른쪽 높이); 높이는
-    가장 큰 값에 대한 차이 (0 = 수평). 999 = 기본 (길이 0.5, 높이 0)."""
+    가장 큰 값에 대한 차이 (0 = 수평). 999 = 기본 (길이 0.5, 높이 0).
+    핸들을 구간 끝의 기본 높이(앞 0.6배 · 뒤 0.75배)보다 아래로 내리면 구간
+    끝도 그 높이까지 따라 내려간다 (핸들을 내리면 끝까지 내려가게)."""
     def g(i, d):
         v = float(kh[i]) if i < len(kh) else 999.0
         return d if v > 900.0 else v
@@ -2244,11 +2246,13 @@ def peak_bez(f, fs, fe, kt, kh):
         return 1.0
     if f < p:
         sp = float(p - fs)
-        return max(0.0, _bez(f, fs, PEAK_PRE, fs + sp / 3.0, PEAK_PRE,
+        e0 = max(0.0, min(PEAK_PRE, 1.0 + ly))
+        return max(0.0, _bez(f, fs, e0, fs + sp / 3.0, e0,
                              p - lx * sp, 1.0 + ly, p, 1.0))
     sp = float(fe - p)
+    e1 = max(0.0, min(PEAK_POST, 1.0 + ry))
     return max(0.0, _bez(f, p, 1.0, p + rx * sp, 1.0 + ry,
-                         fe - sp / 3.0, PEAK_POST, fe, PEAK_POST))
+                         fe - sp / 3.0, e1, fe, e1))
 
 
 def seg_env(f, sg, kt):

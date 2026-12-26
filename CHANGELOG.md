@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.434
+
+- Lipsync bezier handles: the segment's end level was fixed (0.6x / 0.75x
+  of the peak), so pulling a handle down made the curve dip and come back
+  up at the end. The end level now follows the handle when the handle is
+  below that default (`min(default, handle height)`), on both sides.
+- tests: right handle at the bottom falls all the way to the segment end.
+
 ## v1.0.433
 
 - Lipsync editor: dragging a segment handle now previews the mouth live in
