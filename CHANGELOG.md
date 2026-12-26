@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.436
+
+- Lipsync editor window: opened at 1180x660 while the page is taller, so
+  the help line at the bottom was cut off. Now opens at 1180x790 and, right
+  after loading, grows to fit the content if it is still taller (capped to
+  the screen). Only on open; later manual sizes are left alone.
+
 ## v1.0.435
 
 - Lipsync editor, segment edge drag: snapping to sound on/off boundaries

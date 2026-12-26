@@ -10678,6 +10678,22 @@ window.addEventListener('keydown',e=>{
   else{au.pause();post('/wpause',{f:Math.round(frame)});
    bl.playing=false;}}});
 window.addEventListener('resize',()=>draw());
+// 처음 열렸을 때 창이 내용보다 낮으면 (아래 도움말이 잘리면) 창을 내용에 맞춤.
+// 한 번만: 그 뒤에 사용자가 줄인 크기는 건드리지 않음.
+let fitN=0;
+function fitWin(){try{
+ if(fitN>=3)return;fitN++;
+ const need=Math.ceil(document.documentElement.scrollHeight)+6;
+ if(need<=window.innerHeight)return;
+ const oh=Math.max(0,window.outerHeight-window.innerHeight);
+ const top=screen.availTop||0;
+ const h=Math.min(screen.availHeight,need+oh);
+ window.resizeTo(window.outerWidth,h);
+ if(window.screenY+h>top+screen.availHeight)
+  window.moveTo(window.screenX,Math.max(top,top+screen.availHeight-h));
+ }catch(e){}}
+window.addEventListener('load',()=>{setTimeout(fitWin,150);
+ setTimeout(fitWin,600);setTimeout(fitWin,1500);});
 window.addEventListener('beforeunload',()=>{
  try{if(D&&D.has_audio&&!au.paused)
   navigator.sendBeacon('/wpause',
@@ -11122,7 +11138,7 @@ def _open_editor_window(url):
         try:
             subprocess.Popen([exe, "--app=" + url,
                               "--user-data-dir=" + prof,
-                              "--window-size=1180,660",
+                              "--window-size=1180,790",
                               "--window-position=120,120",
                               "--no-first-run"])
             return True
