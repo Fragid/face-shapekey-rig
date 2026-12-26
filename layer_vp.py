@@ -1358,6 +1358,238 @@ class FSKR_OT_perf_profile(bpy.types.Operator):
         return {'FINISHED'}
 
 
+# ------------------------------------------------------------------
+# 렉 원인 나누기: '캐릭터 자체' 와 '이 애드온' 이 각각 얼마나 쓰는지.
+# 위의 성능 측정은 파이썬 시간만 보는데, 렉의 대부분은 Blender 안쪽(드라이버
+# 계산 · 화면 그리기)에서 생긴다. 그래서 애드온 것을 잠깐 꺼 보고 차이를 잰다.
+#   A 지금 그대로   B 애드온 드라이버를 잠깐 끔   C 얼굴 캔버스도 숨김
+#   드라이버 몫 = A - B,  캔버스 몫 = B - C,  나머지 C = 캐릭터 · 화면 자체
+# 끝나면 전부 원래대로 돌린다 (파일은 바뀌지 않음).
+# ------------------------------------------------------------------
+
+_SPLIT = {"summary": [], "path": ""}
+
+
+def _split_addon_ids(s):
+    """(애드온 드라이버 [fcurve], 얼굴 캔버스 [object])."""
+    from . import warm as WM
+    rig = s.rig
+    hold = PV(rig) if rig is not None else None
+    mine = {x for x in (rig, hold) if x is not None}
+    pre = tuple(WM.PREFIXES)
+    canv = []
+    for ob in bpy.data.objects:
+        try:
+            if ob.type == 'MESH' and any(
+                    sl.material is not None and sl.material.name.startswith(pre)
+                    for sl in ob.material_slots):
+                canv.append(ob)
+        except Exception:
+            _quiet()
+    cset = set(canv)
+    drv = []
+
+    def scan(idb, owned):
+        ad = getattr(idb, "animation_data", None)
+        if ad is None:
+            return
+        for fc in ad.drivers:
+            ok = owned
+            if not ok:
+                try:
+                    # 리그 안의 이 애드온 조작 뼈 (FP_…): 값 표시 · 숨김용
+                    if 'pose.bones["FP_' in (fc.data_path or ""):
+                        ok = True
+                    for v in fc.driver.variables:
+                        for tg in v.targets:
+                            if tg.id in mine and (tg.data_path or "") \
+                                    .startswith('["'):
+                                ok = True
+                except Exception:
+                    _quiet()
+            if ok:
+                drv.append(fc)
+    for ob in bpy.data.objects:
+        scan(ob, ob in cset or ob is hold
+             or ob.name.startswith(("FSKR_", "FPLBL_", "FPSPR_")))
+    for m in bpy.data.materials:
+        own = m.name.startswith(pre)
+        scan(m, own)
+        if m.node_tree is not None:
+            scan(m.node_tree, own)
+    for ng in bpy.data.node_groups:
+        scan(ng, ng.name.startswith(pre))
+    for k in bpy.data.shape_keys:
+        scan(k, False)
+    return drv, canv
+
+
+def _split_draw(context):
+    """화면을 실제로 한 번 그림 (그릴 수 없는 환경이면 계산만)."""
+    try:
+        bpy.ops.wm.redraw_timer(type='DRAW_WIN_SWAP', iterations=1)
+    except Exception:
+        context.view_layer.update()
+
+
+def _split_measure(context, n, step, warm=3):
+    """한 번에 걸리는 시간의 가운데값 (ms). step = 프레임을 넘기며."""
+    import time
+    sc = context.scene
+    f0 = sc.frame_current
+    ts = []
+    for i in range(n + warm):
+        t0 = time.perf_counter()
+        if step:
+            sc.frame_set(f0 + 1 + i)
+        _split_draw(context)
+        ts.append(time.perf_counter() - t0)
+    if step:
+        sc.frame_set(f0)
+    ts = sorted(ts[warm:])
+    return ts[len(ts) // 2] * 1000.0
+
+
+def split_run(context, n=20):
+    """재서 {'step': (A, B, C), 'draw': (A, B, C), 'drivers', 'canvases'}.
+    무슨 일이 있어도 끈 것은 전부 원래대로 돌린다."""
+    s = context.scene.fskr
+    drv, canv = _split_addon_ids(s)
+    old_m = [(fc, bool(fc.mute)) for fc in drv]
+    old_h = [(ob, bool(ob.hide_viewport)) for ob in canv]
+    res = {"drivers": len(drv), "canvases": len(canv)}
+
+    def both():
+        return (_split_measure(context, n, True),
+                _split_measure(context, n, False))
+    try:
+        a = both()
+        for fc in drv:
+            fc.mute = True
+        context.view_layer.update()
+        b = both()
+        for ob in canv:
+            ob.hide_viewport = True
+        context.view_layer.update()
+        c = both()
+    finally:
+        for ob, h in old_h:
+            try:
+                ob.hide_viewport = h
+            except Exception:
+                _quiet()
+        for fc, m in old_m:
+            try:
+                fc.mute = m
+            except Exception:
+                _quiet()
+        try:
+            context.view_layer.update()
+            context.scene.frame_set(context.scene.frame_current)
+        except Exception:
+            _quiet()
+    res["step"] = (a[0], b[0], c[0])
+    res["draw"] = (a[1], b[1], c[1])
+    # 원래대로 돌린 뒤 처음 조건을 한 번 더: 두 값의 차이가 이 측정의 오차
+    try:
+        a2 = both()
+        res["noise"] = (abs(a2[0] - a[0]), abs(a2[1] - a[1]))
+    except Exception:
+        res["noise"] = (0.0, 0.0)
+    return res
+
+
+def _split_report(res):
+    def parts(t):
+        a, b, c = t
+        return a, max(0.0, c), max(0.0, a - b), max(0.0, b - c)
+    summ = []
+    for key, lab in (("step", _tr("프레임 넘기기")),
+                     ("draw", _tr("화면만 다시 그리기"))):
+        a, ch, dr, cv = parts(res[key])
+        summ.append(_tr("%s: 전체 %.0f ms = 캐릭터 %.0f + 애드온 드라이버 %.0f "
+                        "+ 얼굴 캔버스 %.0f") % (lab, a, ch, dr, cv))
+    summ.append(_tr("드라이버 %d개 · 캔버스 %d개를 잠깐 끄고 쟀습니다 "
+                    "(전부 원래대로 돌림)") % (res["drivers"], res["canvases"]))
+    nz = res.get("noise") or (0.0, 0.0)
+    summ.append(_tr("같은 조건을 다시 쟀을 때의 차이: %.0f ms / %.0f ms "
+                    "(이보다 작은 값은 오차)") % (nz[0], nz[1]))
+    out = ["Face Rig lag split  (median ms per step; everything restored)",
+           "  A = as is, B = add-on drivers muted, C = face canvases hidden "
+           "too", ""]
+    for key, lab in (("step", "frame step + redraw"),
+                     ("draw", "redraw only        ")):
+        a, b, c = res[key]
+        _a, ch, dr, cv = parts(res[key])
+        out.append("  %s  A %.1f  B %.1f  C %.1f   ->  character/viewport "
+                   "%.1f, add-on drivers %.1f, face canvases %.1f"
+                   % (lab, a, b, c, ch, dr, cv))
+    out.append("")
+    out.append("  add-on drivers muted: %d, face canvases hidden: %d"
+               % (res["drivers"], res["canvases"]))
+    out.append("  same state measured again differs by %.1f ms (frame step) "
+               "/ %.1f ms (redraw): smaller differences are noise"
+               % (res.get("noise") or (0.0, 0.0)))
+    out.append("")
+    out.append("==== state ====")
+    out.extend(diag_lines())
+    return summ, "\n".join(out) + "\n"
+
+
+class FSKR_OT_perf_split(bpy.types.Operator):
+    bl_idname = "fskr.perf_split"
+    bl_label = "렉 원인 나누기"
+    bl_description = ("렉이 캐릭터 자체 때문인지 이 애드온 때문인지 나눠서 잽니다. "
+                      "애드온의 드라이버와 얼굴 캔버스를 잠깐 꺼 보고 차이를 재며, "
+                      "끝나면 전부 원래대로 돌립니다 (10~30초 걸리고 그동안 화면이 "
+                      "멈춥니다). 렉이 나는 프레임에 재생 헤드를 두고 누르세요")
+    bl_options = {'REGISTER'}
+
+    count: bpy.props.IntProperty(name="횟수", default=20, min=5, max=100)
+
+    @classmethod
+    def poll(cls, context):
+        return getattr(context.scene, "fskr", None) is not None \
+            and context.scene.fskr.rig is not None
+
+    def execute(self, context):
+        win = context.window
+        try:
+            if win is not None:
+                win.cursor_set('WAIT')
+        except Exception:
+            _quiet()
+        try:
+            res = split_run(context, int(self.count))
+        finally:
+            try:
+                if win is not None:
+                    win.cursor_set('DEFAULT')
+            except Exception:
+                _quiet()
+        summ, txt = _split_report(res)
+        _SPLIT["summary"] = summ
+        _SPLIT["res"] = res
+        t = bpy.data.texts.get("FSKR_perf_split.txt") or bpy.data.texts.new(
+            "FSKR_perf_split.txt")
+        t.from_string(txt)
+        path = ""
+        try:
+            if bpy.data.filepath:
+                import os
+                path = os.path.join(os.path.dirname(bpy.data.filepath),
+                                    "fskr_perf_split.txt")
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(txt)
+        except Exception:
+            path = ""
+        _SPLIT["path"] = path
+        print(txt)
+        _redraw_ui(context)
+        self.report({'INFO'}, summ[0])
+        return {'FINISHED'}
+
+
 class FSKR_OT_vals_split(bpy.types.Operator):
     bl_idname = "fskr.vals_split"
     bl_label = "표정 키 분리 (스크러빙 빠르게)"
@@ -1458,10 +1690,23 @@ def draw_perf(layout):
             b.label(text=ln, icon='INFO' if i == 0 else 'BLANK1')
         if _PROF.get("path"):
             b.label(text=_PROF["path"], icon='FILE_TEXT')
+    row = layout.row(align=True)
+    row.scale_y = 0.9
+    row.enabled = not busy
+    row.operator("fskr.perf_split", text=_tr("렉 원인 나누기"),
+                 icon='VIEWZOOM')
+    summ = _SPLIT.get("summary") or []
+    if summ:
+        b = layout.box().column(align=True)
+        b.scale_y = 0.75
+        for i, ln in enumerate(summ):
+            b.label(text=ln, icon='INFO' if i == 0 else 'BLANK1')
+        if _SPLIT.get("path"):
+            b.label(text=_SPLIT["path"], icon='FILE_TEXT')
 
 
 lvp_classes = (FSKR_OT_sprite_vp, FSKR_OT_disable_copy, FSKR_OT_perf_profile,
-               FSKR_OT_vals_split)
+               FSKR_OT_perf_split, FSKR_OT_vals_split)
 
 
 def lvp_register():

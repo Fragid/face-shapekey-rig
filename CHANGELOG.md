@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.424
+
+- New diagnostic **Split the lag by cause** (Face Rig tab > Mode panel, under
+  "Profile performance"): times a frame step and a plain redraw in three
+  states (as is / add-on drivers muted / face canvases hidden too) and
+  reports character vs. add-on drivers vs. face canvases, plus the
+  measurement noise (same state measured twice). Everything is restored
+  afterwards, also on error; nothing is saved or keyed. Result in the panel,
+  in `fskr_perf_split.txt` next to the file and in the Text editor.
+- tests: lag split restores everything (61 checks).
+
 ## v1.0.423
 
 - Script alignment now catches lip sounds whose closure is a short drop in

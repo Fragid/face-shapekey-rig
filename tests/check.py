@@ -1009,6 +1009,28 @@ def run():
         except Exception as e9q:
             check("quiet errors: one line per place, repeats cost nothing",
                   False, str(e9q))
+        # ---- 렉 원인 나누기: 재고 나면 끈 것을 전부 원래대로 ----
+        try:
+            from face_shapekey_rig import layer_vp as LV9s
+            dv9, cv9 = LV9s._split_addon_ids(s)
+            m9s = [bool(fc.mute) for fc in dv9]
+            h9s = [bool(o.hide_viewport) for o in cv9]
+            f9s = bpy.context.scene.frame_current
+            r9s = LV9s.split_run(bpy.context, n=2)
+            sm9, tx9 = LV9s._split_report(r9s)
+            check("lag split: measures three states and restores everything",
+                  len(dv9) > 50 and len(cv9) >= 1
+                  and [bool(fc.mute) for fc in dv9] == m9s
+                  and [bool(o.hide_viewport) for o in cv9] == h9s
+                  and bpy.context.scene.frame_current == f9s
+                  and len(r9s["step"]) == 3 and min(r9s["step"]) > 0.0
+                  and len(sm9) == 4 and "A " in tx9 and "noise" in r9s,
+                  "drivers %d, canvases %d, step ms %s" % (
+                      len(dv9), len(cv9),
+                      ["%.0f" % q for q in r9s["step"]]))
+        except Exception as e9s:
+            check("lag split: measures three states and restores everything",
+                  False, str(e9s))
         # ---- 입술소리의 닫힘: 꺼진(빈) 프레임에도 적고, '~' 는 길게 끄는 소리 ----
         try:
             from face_shapekey_rig import lipsync_an as LA9c
