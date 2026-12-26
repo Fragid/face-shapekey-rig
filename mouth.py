@@ -14,6 +14,7 @@
 """
 import json
 
+import math
 import bpy
 
 from . import atlas as AT
@@ -2157,6 +2158,15 @@ def lip_bend_restore(s, keys, v=None):
     return True
 
 
+def lip_release(s):
+    """말끝에서 입이 닫히는 데 걸리는 프레임 수 (편집기의 '블렌딩' + 2, 0 이면 끔).
+
+    블렌딩 2 (기본) → 4프레임 (24fps 에서 약 0.17초: 사람이 말을 마치고 입을
+    다무는 데 걸리는 시간과 비슷)."""
+    b = max(0, min(12, int(getattr(s, "lipsync_blend", 2))))
+    return b + 2 if b > 0 else 0
+
+
 def lip_bake(s, rig, it, start, n, opens, prev=None):
     """립싱크 구간(모음)과 음량으로 모음 슬라이더 키를 굽는다."""
     ensure_props(rig, it)
@@ -2192,6 +2202,27 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
             o = float(opens[f]) if f < len(opens) else full
             arr[k][f] = max(0.35, min(1.0, o / full))
     done = False
+    # 말이 끝나는 자리 (구간 뒤가 비어 있는 곳): '블렌딩' 프레임에 걸쳐 스르륵 닫음.
+    # 그냥 두면 마지막 구간이 끝나는 순간 한 프레임 만에 뚝 닫힌다.
+    cover = set()
+    for sg in s.lipsync_segs:
+        for f in range(max(0, int(sg.fs) - start),
+                       min(n - 1, int(sg.fe) - start) + 1):
+            cover.add(f)
+    rel = lip_release(s)
+    tails = []       # (마지막 프레임, [뒤따르는 빈 프레임 …])
+    if rel > 0:
+        for f in sorted(cover):
+            if f in shut or f + 1 >= n or (f + 1) in cover:
+                continue
+            run = []
+            for t9 in range(1, rel + 1):
+                g = f + t9
+                if g >= n or g in cover:
+                    break
+                run.append(g)
+            if run:
+                tails.append((f, run))
     # 추가 입 벌림: 어느 모음이든 가장 큰 값 (추가 입도 같이 뻐끔거리게)
     arr[OPEN] = [max(arr[k][i] for k in VOWELS) for i in range(n)]
     open_ensure(rig, it)
@@ -2207,6 +2238,15 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
             sm[i] = v[i]      # 짜리 구간에서도 옆 모음에 끌려가지 않게)
         for i in shut:        # 입술소리 등: 양옆 값이 번져 들어오지 않게
             sm[i] = 0.0
+        for f, run in tails:  # 말끝: 마지막 값에서 0 까지 부드럽게 (S자 곡선)
+            v0 = sm[f]
+            if v0 <= 0.0:
+                continue
+            for j, g in enumerate(run):
+                w = 0.5 * (1.0 + math.cos(
+                    math.pi * (j + 1) / (rel + 1.0)))
+                if v0 * w > sm[g]:
+                    sm[g] = v0 * w
         path = '["%s"]' % prop(it, k)
         try:
             kfi(PV(rig), data_path=path, frame=start, group="Sprite Sheet")

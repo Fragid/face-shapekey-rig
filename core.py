@@ -9390,12 +9390,26 @@ function updVowels(p){
    +k.slice(1)+'</b> '+val.toFixed(3)+'</span>';
   if(D.vmap[k][0]<0)hl+=row;else hr+=row;}
  l9.innerHTML=hl;r9.innerHTML=hr;}
+function halfCover(f){for(const sg of D.segs)if(sg.fs<=f&&f<=sg.fe)return true;
+ return false;}
+function halfBaseW(fr){  // 구워질 값: 앞뒤 한 프레임 다듬기 + 고정 + 닫힘
+ const a=halfWAt(fr-1),b=halfWAt(fr),c=halfWAt(fr+1),w={};
+ for(const k in b)w[k]=0.25*a[k]+0.5*b[k]+0.25*c[k];
+ if(halfPin(fr))for(const k in b)w[k]=b[k];  // 손으로 잡은 자리 그대로
+ if(halfShut(fr))for(const k in w)w[k]=0;  // 입 다묾: 닫힘 자리에 딱
+ return w;}
 function bakedPos(fr){
- if(D&&D.half){  // 모음 슬라이더 방식: 구워질 값(앞뒤 한 프레임 다듬기)에서 역산
-  const a=halfWAt(fr-1),b=halfWAt(fr),c=halfWAt(fr+1),w={};
-  for(const k in b)w[k]=0.25*a[k]+0.5*b[k]+0.25*c[k];
-  if(halfPin(fr))for(const k in b)w[k]=b[k];  // 손으로 잡은 자리 그대로
-  if(halfShut(fr))for(const k in w)w[k]=0;  // 입 다묾: 닫힘 자리에 딱
+ if(D&&D.half){  // 모음 슬라이더 방식: 구워질 값에서 역산
+  const w=halfBaseW(fr);
+  // 말끝: 구간 뒤의 빈 프레임은 '블렌딩 + 2' 프레임에 걸쳐 스르륵 닫힘
+  const bl9=(D.blend===undefined?2:D.blend),rel=bl9>0?bl9+2:0;
+  if(rel>0&&!halfCover(fr)){
+   for(let t9=1;t9<=rel;t9++){const f0=fr-t9;
+    if(!halfCover(f0))continue;
+    if(halfShut(f0))break;
+    const w0=halfBaseW(f0),g=0.5*(1+Math.cos(Math.PI*t9/(rel+1)));
+    for(const k in w)w[k]=Math.max(w[k],w0[k]*g);
+    break;}}
   return padPosHalf(w);}
  // 현재 프레임의 패드 위치: 굽기 폴리라인 재현
  const bl=(D.blend===undefined?2:D.blend);

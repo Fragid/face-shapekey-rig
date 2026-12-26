@@ -1056,6 +1056,54 @@ def run():
         except Exception as e9k:
             check("lipsync: a hand-set one-frame shape is baked exactly",
                   False, str(e9k))
+        # ---- 말끝: 뚝 끊기지 않고 '블렌딩 + 2' 프레임에 걸쳐 닫힘 ----
+        try:
+            it9t = MO.lip_item(s)
+            n9t = len(json.loads(s.lipsync_open or "[]"))
+            if it9t is None or n9t < 24:
+                print("  (phrase-end release check skipped)")
+            else:
+                from face_shapekey_rig import core as CO9t
+                keep9t = [(int(g.fs), int(g.fe), str(g.vowel), float(g.px),
+                           float(g.py)) for g in s.lipsync_segs]
+                st9t = int(s.lipsync_start)
+                fe9t = st9t + 8
+                fb9t = bpy.context.scene.frame_current
+                bl9t = int(s.lipsync_blend)
+
+                def put9t(lst):
+                    s.lipsync_segs.clear()
+                    for fs9, fe9, v9, px9, py9 in lst:
+                        g9 = s.lipsync_segs.add()
+                        g9.fs, g9.fe, g9.vowel = fs9, fe9, v9
+                        g9.px, g9.py = px9, py9
+
+                def tot9t(f):
+                    bpy.context.scene.frame_set(f)
+                    return sum(float(CO9t.PV(rig).get(MO.prop(it9t, k9), 0.0))
+                               for k9 in MO.VOWELS)
+                # 손으로 잡은 구간 하나만 두고 그 뒤는 비움 (말끝)
+                put9t([(st9t + 5, fe9t, '_A', -0.6, 0.7)])
+                s.lipsync_blend = 0
+                bpy.ops.fskr.lipsync_apply(refresh=False)
+                off9t = [tot9t(fe9t + d9) for d9 in range(0, 7)]
+                s.lipsync_blend = 2
+                bpy.ops.fskr.lipsync_apply(refresh=False)
+                on9t = [tot9t(fe9t + d9) for d9 in range(0, 7)]
+                s.lipsync_blend = bl9t
+                put9t(keep9t)
+                bpy.ops.fskr.lipsync_apply(refresh=False)
+                bpy.context.scene.frame_set(fb9t)
+                check("lipsync: the mouth eases shut at the end of a phrase",
+                      off9t[0] > 0.3 and off9t[2] < 0.05
+                      and on9t[1] > on9t[2] > on9t[3] > on9t[4] > 0.02
+                      and on9t[2] > 0.4 * on9t[0]
+                      and on9t[6] < 0.05 and abs(on9t[0] - off9t[0]) < 0.03,
+                      "off %s / on %s" % (["%.2f" % q for q in off9t],
+                                          ["%.2f" % q for q in on9t]))
+        except Exception as e9t:
+            check("lipsync: the mouth eases shut at the end of a phrase",
+                  False, str(e9t))
         # ---- 렉 원인 나누기: 재고 나면 끈 것을 전부 원래대로 ----
         try:
             from face_shapekey_rig import layer_vp as LV9s

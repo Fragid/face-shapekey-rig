@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.427
+
+- Sprite lipsync bake: the mouth eases shut at the end of a phrase instead of
+  snapping closed in one frame. After a segment that is followed by empty
+  frames, the last value fades to 0 over "Blending + 2" frames with an
+  S-curve (Blending 0 turns it off; default 2 = 4 frames). A following
+  segment takes over, and closed-mouth segments stay sharp. The editor's
+  "Blending" field was only used by the driver mode until now.
+- tests: phrase-end easing (63 checks).
+
 ## v1.0.426
 
 - Lipsync editor: with Auto Key on, dragging the pad now splits the segment
