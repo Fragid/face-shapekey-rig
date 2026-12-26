@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.439
+
+- Lipsync editor: the openness curve is drawn as a monotone cubic through
+  the per-frame values instead of straight segments, so only real kinks
+  look like kinks. Drawing only; baked values are unchanged.
+
 ## v1.0.438
 
 - Lipsync editor: a bezier handle can be dragged past its segment's edge.

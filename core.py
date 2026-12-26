@@ -9737,9 +9737,27 @@ function drawPeaks(L){
  const f0=Math.max(D.start,Math.floor(v0)-1),
   f1=Math.min(D.start+D.opens.length-1,Math.ceil(v1)+1);
  if((f1-f0)<=600){  // (아주 많이 축소했을 때는 그리지 않음)
-  ctx.beginPath();let first=true;
-  for(let f=f0;f<=f1;f++){const x=f2x(f+0.5,L.wave),y=pkY(L,bakedBest(f));
-   if(first){ctx.moveTo(x,y);first=false;}else ctx.lineTo(x,y);}
+  // 프레임마다의 값을 직선으로 이으면 칸마다 각이 져서 진짜 꺾인 곳과 구별이
+  // 안 됨: 값을 넘지 않는 부드러운 곡선(단조 3차)으로 이음. 프레임 자리의 값은
+  // 그대로 지나가고, 값이 실제로 꺾이는 곳만 꺾여 보임.
+  const xs=[],ys=[];
+  for(let f=f0;f<=f1;f++){xs.push(f2x(f+0.5,L.wave));
+   ys.push(pkY(L,bakedBest(f)));}
+  const n9=xs.length,dl=[],m9=[];
+  for(let i=0;i<n9-1;i++)dl.push((ys[i+1]-ys[i])/(xs[i+1]-xs[i]));
+  for(let i=0;i<n9;i++){
+   if(i===0)m9.push(dl[0]||0);
+   else if(i===n9-1)m9.push(dl[n9-2]||0);
+   else m9.push(dl[i-1]*dl[i]<=0?0:(dl[i-1]+dl[i])/2);}
+  for(let i=0;i<n9-1;i++){   // 넘치지 않게 기울기 제한 (Fritsch-Carlson)
+   if(Math.abs(dl[i])<1e-9){m9[i]=0;m9[i+1]=0;continue;}
+   const a=m9[i]/dl[i],b=m9[i+1]/dl[i],q=a*a+b*b;
+   if(q>9){const k=3/Math.sqrt(q);m9[i]=k*a*dl[i];m9[i+1]=k*b*dl[i];}}
+  ctx.beginPath();
+  if(n9)ctx.moveTo(xs[0],ys[0]);
+  for(let i=0;i<n9-1;i++){const h=(xs[i+1]-xs[i])/3;
+   ctx.bezierCurveTo(xs[i]+h,ys[i]+m9[i]*h,xs[i+1]-h,ys[i+1]-m9[i+1]*h,
+    xs[i+1],ys[i+1]);}
   ctx.lineJoin='round';   // 어느 색 구간 위에서도 보이게: 어두운 테두리 + 흰 선
   ctx.strokeStyle='rgba(15,15,20,0.85)';ctx.lineWidth=4;ctx.stroke();
   ctx.strokeStyle='#fff';ctx.lineWidth=1.75;ctx.stroke();ctx.lineWidth=1;
