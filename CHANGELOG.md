@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.0.432
+
+- Lipsync editor: the segment row now shows the baked openness as a curve,
+  and every segment has a diamond handle at its widest point. Drag it
+  left/right to choose when the mouth is widest, up/down for how wide;
+  double-click returns the segment to automatic. Stored per segment as
+  `kt` (0-1 position) and `ka` (peak value), 999 = unset.
+- Bake: a segment with a handle uses `mouth.peak_env` (0.6x before the
+  peak, 3-frame rise, 3-frame fall to 0.75x, held) instead of loudness, and
+  never drops below the open threshold inside the segment. Segments without
+  a handle bake exactly as before.
+- Fix: `/segs` now refreshes the cached page data, so reloading the editor
+  with Auto Key off no longer shows the segments from before the edit.
+- tests: segment handle (66 checks).
+
 ## v1.0.431
 
 - Mouth shader: new setting **Flatten when closing** (default 0.85, under

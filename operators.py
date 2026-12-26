@@ -3644,7 +3644,8 @@ class FSKR_OT_lipsync_edit(bpy.types.Operator):
                 "vmap": {k9: [round(v9[0], 4), round(v9[1], 4)]
                          for k9, v9 in vmap9.items()},
                 "segs": [{"fs": int(it.fs), "fe": int(it.fe),
-                          "v": it.vowel, "px": float(it.px),
+                          "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
+                          "ka": float(it.ka),
                           "py": float(it.py)} for it in s.lipsync_segs]}
         with _LIPSRV["lock"]:
             _LIPSRV["init"] = json.dumps(init)

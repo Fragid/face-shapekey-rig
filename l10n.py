@@ -3,6 +3,10 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('◆ = 입이 가장 크게 벌어지는 시점 (좌우) · 벌림 정도 (위아래) · 더블클릭 = 자동으로',
+     '◆ = when the mouth is widest (left/right) · how wide (up/down) · double-click = back to automatic',
+     '◆ = 口が最も大きく開く時点（左右）· 開き具合（上下）· ダブルクリック = 自動に戻す',
+     '◆ = 嘴张得最大的时刻（左右）· 张开程度（上下）· 双击 = 恢复自动'),
     ('닫힐 때 납작하게', 'Flatten when closing', '閉じるとき平たく', '闭合时压扁'),
     ("모음 값이 '입 열림 시작' 가까이로 내려오면 입 그림을 세로로 눌러서 닫힌 입으로 자연스럽게 이어지게 합니다. 0 = 누르지 않음 (닫힐 때 그림이 한 번에 바뀜)",
      'As the vowel value comes down toward "Open from", the mouth picture is squashed vertically so it leads into the closed mouth. 0 = no squash (the picture switches at once when closing)',

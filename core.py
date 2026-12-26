@@ -2976,6 +2976,22 @@ class FSKR_LipSegItem(bpy.types.PropertyGroup):
     vowel: bpy.props.EnumProperty(name="모음", items=VOWEL5_ITEMS)
     px: bpy.props.FloatProperty(default=999.0)  # 패드 X (-1~1, 999=미지정)
     py: bpy.props.FloatProperty(default=999.0)  # 패드 Y
+    # 가장 크게 벌어지는 시점 (구간 안의 위치 0~1, 999 = 정하지 않음: 소리 크기대로)
+    kt: bpy.props.FloatProperty(default=999.0)
+    # 그때의 벌림 정도 (0~1.5, 999 = 정하지 않음)
+    ka: bpy.props.FloatProperty(default=999.0)
+
+
+def _seg_x(it):
+    """구간의 덧붙은 값 (kt, ka). 튜플로 옮길 때 px, py 뒤에 붙인다."""
+    return (float(getattr(it, "kt", 999.0)), float(getattr(it, "ka", 999.0)))
+
+
+def _seg_x_put(it, x):
+    """_seg_x 로 꺼낸 값을 다시 넣음 (없거나 모자라면 '정하지 않음')."""
+    x = list(x or ())
+    it.kt = float(x[0]) if len(x) > 0 else 999.0
+    it.ka = float(x[1]) if len(x) > 1 else 999.0
 
 
 class FSKR_MocapMapItem(bpy.types.PropertyGroup):
@@ -6639,9 +6655,9 @@ def _lipsync_trim(s, a, b):
     s.lipsync_open = json.dumps(opens)
     # 세그먼트: 범위 제거 + 뒤 당기기
     olds = [(int(it.fs), int(it.fe), str(it.vowel),
-             float(it.px), float(it.py)) for it in s.lipsync_segs]
+             float(it.px), float(it.py)) + _seg_x(it) for it in s.lipsync_segs]
     s.lipsync_segs.clear()
-    for fs9, fe9, vw9, px9t, py9t in olds:
+    for fs9, fe9, vw9, px9t, py9t, *x9t in olds:
         parts = []
         if fe9 < a:
             parts.append((fs9, fe9))
@@ -6664,6 +6680,7 @@ def _lipsync_trim(s, a, b):
                 _quiet()
             it.px = px9t
             it.py = py9t
+            _seg_x_put(it, x9t)
     # 오디오 자르기 → 임시 WAV
     ap = str(getattr(s, "lipsync_audio", ""))
     ap = bpy.path.abspath(ap) if ap else ""
@@ -6719,7 +6736,8 @@ def _lipsync_trim(s, a, b):
         init9 = json.loads(_LIPSRV.get("init") or "{}")
         init9["opens"] = opens
         init9["segs"] = [{"fs": int(it.fs), "fe": int(it.fe),
-                          "v": it.vowel, "px": float(it.px),
+                          "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
+                          "ka": float(it.ka),
                           "py": float(it.py)}
                          for it in s.lipsync_segs]
         init9["has_audio"] = bool(_LIPSRV.get("audio"))
@@ -6765,19 +6783,19 @@ def _lipsync_move(s, a, b, d):
     s.lipsync_open = json.dumps(opens)
     # 세그먼트 재배치 (프레임 단위 재매핑 후 연속 구간 재조립)
     olds = [(int(it.fs), int(it.fe), str(it.vowel),
-             float(it.px), float(it.py)) for it in s.lipsync_segs]
+             float(it.px), float(it.py)) + _seg_x(it) for it in s.lipsync_segs]
     s.lipsync_segs.clear()
     news = []
-    for fs9, fe9, vw9, px9t, py9t in olds:
+    for fs9, fe9, vw9, px9t, py9t, *x9t in olds:
         fr9 = sorted(remap9(f9) for f9 in range(fs9, fe9 + 1))
         r0 = pr = fr9[0]
         for f9 in fr9[1:]:
             if f9 != pr + 1:
-                news.append((r0, pr, vw9, px9t, py9t))
+                news.append((r0, pr, vw9, px9t, py9t) + tuple(x9t))
                 r0 = f9
             pr = f9
-        news.append((r0, pr, vw9, px9t, py9t))
-    for fs9, fe9, vw9, px9t, py9t in sorted(news):
+        news.append((r0, pr, vw9, px9t, py9t) + tuple(x9t))
+    for fs9, fe9, vw9, px9t, py9t, *x9t in sorted(news):
         it = s.lipsync_segs.add()
         it.fs = fs9
         it.fe = fe9
@@ -6787,6 +6805,7 @@ def _lipsync_move(s, a, b, d):
             _quiet()
         it.px = px9t
         it.py = py9t
+        _seg_x_put(it, x9t)
     # 오디오 재배치 → 임시 WAV
     ap = str(getattr(s, "lipsync_audio", ""))
     ap = bpy.path.abspath(ap) if ap else ""
@@ -6845,7 +6864,8 @@ def _lipsync_move(s, a, b, d):
         init9 = json.loads(_LIPSRV.get("init") or "{}")
         init9["opens"] = opens
         init9["segs"] = [{"fs": int(it.fs), "fe": int(it.fe),
-                          "v": it.vowel, "px": float(it.px),
+                          "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
+                          "ka": float(it.ka),
                           "py": float(it.py)}
                          for it in s.lipsync_segs]
         init9["has_audio"] = bool(_LIPSRV.get("audio"))
@@ -6862,7 +6882,7 @@ def _lipsync_state_snap(s, op9):
     return {"open": s.lipsync_open,
             "audio": str(getattr(s, "lipsync_audio", "")),
             "segs": [(int(it.fs), int(it.fe), str(it.vowel),
-                      float(it.px), float(it.py))
+                      float(it.px), float(it.py)) + _seg_x(it)
                      for it in s.lipsync_segs],
             "op": op9, "t": _t9.strftime("%H:%M:%S")}
 
@@ -6920,9 +6940,9 @@ def _lipsync_silence(s, a, b):
     s.lipsync_open = json.dumps(opens)
     # 범위 내 구간 제거 (경계는 분할)
     olds = [(int(it.fs), int(it.fe), str(it.vowel),
-             float(it.px), float(it.py)) for it in s.lipsync_segs]
+             float(it.px), float(it.py)) + _seg_x(it) for it in s.lipsync_segs]
     s.lipsync_segs.clear()
-    for fs9, fe9, vw9, px9t, py9t in olds:
+    for fs9, fe9, vw9, px9t, py9t, *x9t in olds:
         parts = []
         if fe9 < a or fs9 > b:
             parts.append((fs9, fe9))
@@ -6943,6 +6963,7 @@ def _lipsync_silence(s, a, b):
                 _quiet()
             it.px = px9t
             it.py = py9t
+            _seg_x_put(it, x9t)
     # 오디오 무음화
     ap = str(getattr(s, "lipsync_audio", ""))
     ap = bpy.path.abspath(ap) if ap else ""
@@ -6998,7 +7019,8 @@ def _lipsync_silence(s, a, b):
         init9 = json.loads(_LIPSRV.get("init") or "{}")
         init9["opens"] = opens
         init9["segs"] = [{"fs": int(it.fs), "fe": int(it.fe),
-                          "v": it.vowel, "px": float(it.px),
+                          "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
+                          "ka": float(it.ka),
                           "py": float(it.py)}
                          for it in s.lipsync_segs]
         init9["has_audio"] = bool(_LIPSRV.get("audio"))
@@ -7093,16 +7115,16 @@ def _lipsync_volume(s, a, b, g, rc=True):
         if rc:
             # 기존 범위 내 구간 제거 (경계 분할)
             olds = [(int(it.fs), int(it.fe), str(it.vowel),
-                     float(it.px), float(it.py)) for it in s.lipsync_segs]
+                     float(it.px), float(it.py)) + _seg_x(it) for it in s.lipsync_segs]
             keep9 = []
-            for fs9, fe9, vw9, px9t, py9t in olds:
+            for fs9, fe9, vw9, px9t, py9t, *x9t in olds:
                 if fe9 < a or fs9 > b:
-                    keep9.append((fs9, fe9, vw9, px9t, py9t))
+                    keep9.append((fs9, fe9, vw9, px9t, py9t) + tuple(x9t))
                 else:
                     if fs9 < a:
-                        keep9.append((fs9, a - 1, vw9, px9t, py9t))
+                        keep9.append((fs9, a - 1, vw9, px9t, py9t) + tuple(x9t))
                     if fe9 > b:
-                        keep9.append((b + 1, fe9, vw9, px9t, py9t))
+                        keep9.append((b + 1, fe9, vw9, px9t, py9t) + tuple(x9t))
             # 범위를 새로 자동 분석해 구간 생성
             _pb9, vmap9 = _lipsync_padinfo(s, s.rig)
             news9 = []
@@ -7171,7 +7193,7 @@ def _lipsync_volume(s, a, b, g, rc=True):
                         i9 += 1
                     flushv(a2, i9 - 1)
             s.lipsync_segs.clear()
-            for fs9, fe9, vw9, px9t, py9t in sorted(keep9 + news9):
+            for fs9, fe9, vw9, px9t, py9t, *x9t in sorted(keep9 + news9):
                 it = s.lipsync_segs.add()
                 it.fs = fs9
                 it.fe = fe9
@@ -7181,6 +7203,7 @@ def _lipsync_volume(s, a, b, g, rc=True):
                     _quiet()
                 it.px = px9t
                 it.py = py9t
+                _seg_x_put(it, x9t)
     except Exception as e9v:
         _LIPSRV["err"] = "volume: " + repr(e9v)
     if rc:
@@ -7194,7 +7217,8 @@ def _lipsync_volume(s, a, b, g, rc=True):
         init9 = json.loads(_LIPSRV.get("init") or "{}")
         init9["opens"] = opens
         init9["segs"] = [{"fs": int(it.fs), "fe": int(it.fe),
-                          "v": it.vowel, "px": float(it.px),
+                          "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
+                          "ka": float(it.ka),
                           "py": float(it.py)}
                          for it in s.lipsync_segs]
         init9["has_audio"] = bool(_LIPSRV.get("audio"))
@@ -7211,7 +7235,7 @@ def _lipsync_restore(s, snap):
     scene = bpy.context.scene
     s.lipsync_open = str(snap.get("open", "[]"))
     s.lipsync_segs.clear()
-    for fs9, fe9, vw9, px9t, py9t in snap.get("segs", []):
+    for fs9, fe9, vw9, px9t, py9t, *x9t in snap.get("segs", []):
         it = s.lipsync_segs.add()
         it.fs = int(fs9)
         it.fe = int(fe9)
@@ -7221,6 +7245,7 @@ def _lipsync_restore(s, snap):
             _quiet()
         it.px = float(px9t)
         it.py = float(py9t)
+        _seg_x_put(it, x9t)
     ap = str(snap.get("audio", ""))
     apf = bpy.path.abspath(ap) if ap else ""
     if apf and _os.path.exists(apf):
@@ -7262,7 +7287,8 @@ def _lipsync_restore(s, snap):
         init9 = json.loads(_LIPSRV.get("init") or "{}")
         init9["opens"] = opens9
         init9["segs"] = [{"fs": int(it.fs), "fe": int(it.fe),
-                          "v": it.vowel, "px": float(it.px),
+                          "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
+                          "ka": float(it.ka),
                           "py": float(it.py)}
                          for it in s.lipsync_segs]
         init9["has_audio"] = bool(_LIPSRV.get("audio"))
@@ -7780,7 +7806,7 @@ def _lipsync_align_clusters(s, items):
             "idx": int(s.lipsync_idx),
             "fps": float(getattr(s, "lipsync_fps", fps))}
     segs = [(int(it.fs), int(it.fe), str(it.vowel), float(it.px),
-             float(it.py)) for it in s.lipsync_segs]
+             float(it.py)) + _seg_x(it) for it in s.lipsync_segs]
     done, bad = 0, []
     for a, b, tx in items:
         a, b = int(a), int(b)
@@ -7811,7 +7837,7 @@ def _lipsync_align_clusters(s, items):
         try:
             _lipsync_build_segs(s, fr, a0)
             new = [(int(it.fs), int(it.fe), str(it.vowel), float(it.px),
-                    float(it.py)) for it in s.lipsync_segs]
+                    float(it.py)) + _seg_x(it) for it in s.lipsync_segs]
             if getattr(s, "lipsync_lips", True):
                 new = _lipsync_lip_close(
                     new, [a0 + int(i9) for i9 in (inf9.get("lips") or [])])
@@ -7824,23 +7850,23 @@ def _lipsync_align_clusters(s, items):
             except Exception:
                 _quiet()
         out = []
-        for fs9, fe9, v9, px9, py9 in segs:     # 이 범위 밖의 것만 남김
+        for fs9, fe9, v9, px9, py9, *x9 in segs:     # 이 범위 밖의 것만 남김
             if fe9 < a or fs9 > b:
-                out.append((fs9, fe9, v9, px9, py9))
+                out.append((fs9, fe9, v9, px9, py9) + tuple(x9))
                 continue
             if fs9 < a:
-                out.append((fs9, a - 1, v9, px9, py9))
+                out.append((fs9, a - 1, v9, px9, py9) + tuple(x9))
             if fe9 > b:
-                out.append((b + 1, fe9, v9, px9, py9))
-        for fs9, fe9, v9, px9, py9 in new:
+                out.append((b + 1, fe9, v9, px9, py9) + tuple(x9))
+        for fs9, fe9, v9, px9, py9, *x9 in new:
             fs9, fe9 = max(a, fs9), min(b, fe9)
             if fe9 >= fs9:
-                out.append((fs9, fe9, v9, px9, py9))
+                out.append((fs9, fe9, v9, px9, py9) + tuple(x9))
         out.sort()
         segs = out
         done += 1
     s.lipsync_segs.clear()
-    for fs9, fe9, v9, px9, py9 in segs:
+    for fs9, fe9, v9, px9, py9, *x9 in segs:
         it = s.lipsync_segs.add()
         it.fs, it.fe = fs9, fe9
         try:
@@ -7848,6 +7874,7 @@ def _lipsync_align_clusters(s, items):
         except TypeError:
             _quiet()
         it.px, it.py = px9, py9
+        _seg_x_put(it, x9)
     return done, bad
 
 
@@ -7858,15 +7885,15 @@ def _lipsync_lip_close(segs, frames):
     닫혀 있는 곳에는 넣지 않음). 구간이 없는 빈 프레임에도 넣는다."""
     for f in sorted(set(int(f9) for f9 in frames)):
         out, hit = [], False
-        for fs9, fe9, v9, px9, py9 in segs:
+        for fs9, fe9, v9, px9, py9, *x9 in segs:
             if fe9 < f or fs9 > f or v9 == '_N':
-                out.append((fs9, fe9, v9, px9, py9))
+                out.append((fs9, fe9, v9, px9, py9) + tuple(x9))
                 continue
             hit = True
             if fs9 < f:
-                out.append((fs9, f - 1, v9, px9, py9))
+                out.append((fs9, f - 1, v9, px9, py9) + tuple(x9))
             if fe9 > f:
-                out.append((f + 1, fe9, v9, px9, py9))
+                out.append((f + 1, fe9, v9, px9, py9) + tuple(x9))
         if hit or not any(fs9 <= f <= fe9 for fs9, fe9, *_r in segs):
             # (구간 사이의 빈 프레임도 적어 둔다: 그냥 비워 두면 굽기의 다듬기로
             #  양옆 모음이 번져 들어와 입이 반쯤 열린 채 지나간다)
@@ -8399,7 +8426,8 @@ def _lipsrv_tick():
                     init9a = json.loads(_LIPSRV.get("init") or "{}")
                     init9a["segs"] = [
                         {"fs": int(it.fs), "fe": int(it.fe),
-                         "v": it.vowel, "px": float(it.px),
+                         "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
+                          "ka": float(it.ka),
                          "py": float(it.py)} for it in s.lipsync_segs]
                     init9a["clus"] = json.loads(s.lipsync_clus or "[]")
                     with _LIPSRV["lock"]:
@@ -8456,12 +8484,28 @@ def _lipsrv_tick():
                     try:
                         it.px = float(e.get("px", 999.0))
                         it.py = float(e.get("py", 999.0))
+                        it.kt = float(e.get("kt", 999.0)
+                                      if e.get("kt") is not None else 999.0)
+                        it.ka = float(e.get("ka", 999.0)
+                                      if e.get("ka") is not None else 999.0)
                     except (TypeError, ValueError):
                         _quiet()
                     try:
                         it.vowel = str(e.get("v", "_A"))
                     except TypeError:
                         _quiet()
+                try:    # 페이지를 새로 열어도 방금 고친 구간이 그대로 나오게
+                    init9g = json.loads(_LIPSRV.get("init") or "{}")
+                    init9g["segs"] = [
+                        {"fs": int(it.fs), "fe": int(it.fe),
+                         "v": it.vowel, "px": float(it.px),
+                         "py": float(it.py), "kt": float(it.kt),
+                         "ka": float(it.ka)}
+                        for it in s.lipsync_segs]
+                    with _LIPSRV["lock"]:
+                        _LIPSRV["init"] = json.dumps(init9g)
+                except Exception:
+                    _quiet()
                 if path == "/apply":
                     try:
                         bpy.ops.fskr.lipsync_apply(refresh=False)
@@ -8535,7 +8579,8 @@ def _lipsrv_tick():
                         init9t["start"] = int(s.lipsync_start)
                         init9t["segs"] = [
                             {"fs": int(it.fs), "fe": int(it.fe),
-                             "v": it.vowel, "px": float(it.px),
+                             "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
+                          "ka": float(it.ka),
                              "py": float(it.py)}
                             for it in s.lipsync_segs]
                         with _LIPSRV["lock"]:
@@ -8573,7 +8618,8 @@ def _lipsrv_tick():
                 init9r["start"] = int(s.lipsync_start)
                 init9r["segs"] = [
                     {"fs": int(it.fs), "fe": int(it.fe),
-                     "v": it.vowel, "px": float(it.px),
+                     "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
+                          "ka": float(it.ka),
                      "py": float(it.py)} for it in s.lipsync_segs]
                 with _LIPSRV["lock"]:
                     _LIPSRV["init"] = json.dumps(init9r)
@@ -8635,7 +8681,8 @@ def _lipsrv_tick():
                     init9s = json.loads(_LIPSRV.get("init") or "{}")
                     init9s["segs"] = [
                         {"fs": int(it.fs), "fe": int(it.fe),
-                         "v": it.vowel, "px": float(it.px),
+                         "v": it.vowel, "px": float(it.px), "kt": float(it.kt),
+                          "ka": float(it.ka),
                          "py": float(it.py)}
                         for it in s.lipsync_segs]
                     with _LIPSRV["lock"]:
@@ -9340,20 +9387,45 @@ function padPosHalf(w){  // {모음: 값} → 패드 위치
   th=ring[i][0]+sign*span*(b/(a+b));}
  if((((th%360)+360)%360)>180+1e-6){th=ring[i][0];r=Math.min(1,a);}
  const q=padSq(th);return [q[0]*r,Math.max(0,q[1]*r)];}
+// ---- 구간의 손잡이: 가장 크게 벌어지는 시점 (kt) 과 그때의 벌림 (ka) ----
+// (굽기 mouth.peak_env 와 같은 식: 그 시점 = 1, 앞 0.6 배, 뒤 0.75 배, 3프레임씩)
+const PK={pre:0.6,post:0.75,rise:3,fall:3};
+function pkSet(v){return v!==undefined&&v!==null&&v<900;}
+function pkHas(sg){return pkSet(sg.kt)||pkSet(sg.ka);}
+function pkFrame(sg){return sg.fs+Math.round(Math.max(0,Math.min(1,sg.kt))
+ *(sg.fe-sg.fs));}
+function pkEnv(f,sg){
+ const p=pkFrame(sg);
+ if(f<=p){const d=p-f;if(d>=PK.rise)return PK.pre;
+  const u=1-d/PK.rise;return PK.pre+(1-PK.pre)*u*u*(3-2*u);}
+ const d=f-p;if(d>=PK.fall)return PK.post;
+ const u=d/PK.fall;return 1+(PK.post-1)*u*u*(3-2*u);}
+function segAutoAmp(sg,f){const full=D.mfull||1,i=f-D.start;
+ const op=(i>=0&&i<D.opens.length)?D.opens[i]:full;
+ return Math.max(0.35,Math.min(1,op/full));}
+function segAutoMax(sg){let m=0;
+ for(let f=sg.fs;f<=sg.fe;f++)m=Math.max(m,segAutoAmp(sg,f));return m||1;}
 function halfWAt(f){  // 굽기와 같은 규칙으로 그 프레임의 모음 값 (다듬기 전)
  const o={};(D.ring||[]).forEach(r=>{o[r[1]]=0;});
- const full=D.mfull||1;
+ const lo=(D.mthr===undefined?0.15:D.mthr)+0.03;
  for(const sg of D.segs){if(f<sg.fs||f>sg.fe)continue;
+  const pk=pkHas(sg);
   if(sg.px!==undefined&&sg.px!==null&&sg.px<900){
    const w=padWHalf(sg.px,sg.py);
-   for(const k in w)o[k]=Math.max(o[k],Math.min(1,w[k]));}
-  else if(o[sg.v]!==undefined){const i=f-D.start;
-   const op=(i>=0&&i<D.opens.length)?D.opens[i]:full;
-   o[sg.v]=Math.max(o[sg.v],Math.max(0.35,Math.min(1,op/full)));}}
+   let g=1;
+   if(pk){let top=0;for(const k in w)top=Math.max(top,w[k]);
+    g=(pkSet(sg.ka)?sg.ka:1)*(pkSet(sg.kt)?pkEnv(f,sg):1);
+    g=Math.max(g,lo/Math.max(top,1e-6));}
+   for(const k in w)o[k]=Math.max(o[k],pk?w[k]*g:Math.min(1,w[k]));}
+  else if(o[sg.v]!==undefined){
+   if(pk){const amp=pkSet(sg.ka)?sg.ka:segAutoMax(sg);
+    o[sg.v]=Math.max(o[sg.v],Math.max(lo,amp*(pkSet(sg.kt)?pkEnv(f,sg):1)));}
+   else o[sg.v]=Math.max(o[sg.v],segAutoAmp(sg,f));}}
  return o;}
-function halfPin(f){  // 굽기에서 다듬지 않는 프레임 (패드에서 잡은 구간)
+function halfPin(f){  // 굽기에서 다듬지 않는 프레임 (패드 · 손잡이로 잡은 구간)
  for(const sg of D.segs){if(f<sg.fs||f>sg.fe)continue;
-  if(sg.px!==undefined&&sg.px!==null&&sg.px<900)return true;}
+  if(sg.px!==undefined&&sg.px!==null&&sg.px<900)return true;
+  if(pkHas(sg)&&sg.v!=='_N')return true;}
  return false;}
 function halfShut(f){  // 굽기에서 꼭 닫는 프레임 (입 다묾 · 닫힘 자리의 구간)
  for(const sg of D.segs){if(f<sg.fs||f>sg.fe)continue;
@@ -9441,8 +9513,7 @@ function halfXfade(fr,w){  // 맞닿은 구간 사이: 블렌딩 프레임에 �
   if(h>=1&&d<h){const u=((d+0.5)+h)/(2*h),q=u*u*(3-2*u),va=halfWAt(P.fe);
    out={};for(const k in own)out[k]=va[k]*(1-q)+own[k]*q;}}
  return out;}
-function bakedPos(fr){
- if(D&&D.half){  // 모음 슬라이더 방식: 구워질 값에서 역산
+function bakedW(fr){  // 모음 슬라이더 방식: 그 프레임에 구워질 값
   const w=halfXfade(fr,halfBaseW(fr));
   // 말의 시작 · 끝: 빈 프레임에서 '열림 · 닫힘 블렌딩' 프레임에 걸쳐 열리고 닫힘
   // (보이는 범위 = '입 열림 시작' 위에서만 움직임: 굽기와 같은 식)
@@ -9460,6 +9531,66 @@ function bakedPos(fr){
      return;}};
    ease(D.eout===undefined?4:D.eout,1);    // 닫힘: 앞쪽의 마지막 프레임에서
    ease(D.ein===undefined?2:D.ein,-1);}    // 열림: 뒤쪽의 첫 프레임으로
+  return w;}
+function bakedBest(fr){const w=bakedW(fr);let m=0;
+ for(const k in w)m=Math.max(m,w[k]);return m;}
+// ---- 구간 위의 곡선과 손잡이: 입이 언제 얼마나 벌어지는지 보고 고침 ----
+function pkY(L,v){return L.seg.y+L.seg.h-4-Math.max(0,Math.min(1,v))*(L.seg.h-8);}
+function pkHandle(sg){  // 손잡이 자리: 정해 둔 시점, 없으면 지금 가장 큰 프레임
+ let p=sg.fs;
+ if(pkSet(sg.kt))p=pkFrame(sg);
+ else{let m=-1;for(let f=sg.fs;f<=sg.fe;f++){const v=bakedBest(f);
+   if(v>m+1e-6){m=v;p=f;}}}
+ return {f:p,v:bakedBest(p),set:pkHas(sg)};}
+function pkHit(L,x,y){
+ for(let i=0;i<D.segs.length;i++){const sg=D.segs[i];
+  if(sg.v==='_N'||halfShut(sg.fs))continue;
+  if(f2x(sg.fe+1,L.wave)-f2x(sg.fs,L.wave)<12)continue;
+  const h=pkHandle(sg),hx=f2x(h.f+0.5,L.wave),hy=pkY(L,h.v);
+  if(Math.abs(x-hx)<=7&&Math.abs(y-hy)<=7)return i;}
+ return -1;}
+function pkDrag(L,x,y){  // 좌우 = 시점, 위아래 = 벌림 정도
+ const sg=D.segs[dragIdx];if(!sg)return;
+ const f=Math.max(sg.fs,Math.min(sg.fe,
+  Math.floor(v0+(x-L.wave.x)/L.wave.w*span())));
+ sg.kt=(sg.fe>sg.fs)?(f-sg.fs)/(sg.fe-sg.fs):0;
+ const lo=(D.mthr===undefined?0.15:D.mthr)+0.03;
+ const want=Math.max(lo,Math.min(1,
+  (L.seg.y+L.seg.h-4-y)/(L.seg.h-8)));
+ if(pkSet(sg.px)){const w=padWHalf(sg.px,sg.py);let top=0;
+  for(const k in w)top=Math.max(top,w[k]);
+  sg.ka=Math.min(1.5,want/Math.max(top,1e-6));}
+ else sg.ka=want;
+ dragMoved=true;draw();}
+function drawPeaks(L){
+ if(!D.half)return;
+ ctx.save();
+ ctx.beginPath();ctx.rect(L.wave.x,L.seg.y,L.wave.w,L.seg.h);ctx.clip();
+ const f0=Math.max(D.start,Math.floor(v0)-1),
+  f1=Math.min(D.start+D.opens.length-1,Math.ceil(v1)+1);
+ if((f1-f0)<=600){  // (아주 많이 축소했을 때는 그리지 않음)
+  ctx.beginPath();let first=true;
+  for(let f=f0;f<=f1;f++){const x=f2x(f+0.5,L.wave),y=pkY(L,bakedBest(f));
+   if(first){ctx.moveTo(x,y);first=false;}else ctx.lineTo(x,y);}
+  ctx.lineJoin='round';   // 어느 색 구간 위에서도 보이게: 어두운 테두리 + 흰 선
+  ctx.strokeStyle='rgba(15,15,20,0.85)';ctx.lineWidth=4;ctx.stroke();
+  ctx.strokeStyle='#fff';ctx.lineWidth=1.75;ctx.stroke();ctx.lineWidth=1;
+  D.segs.forEach((sg,i)=>{
+   if(sg.v==='_N'||halfShut(sg.fs))return;
+   const xa=f2x(sg.fs,L.wave),xb=f2x(sg.fe+1,L.wave);
+   if(xb-xa<12||xb<L.wave.x||xa>L.wave.x+L.wave.w)return;
+   const h=pkHandle(sg),x=f2x(h.f+0.5,L.wave),y=pkY(L,h.v);
+   ctx.beginPath();ctx.moveTo(x,y-6.5);ctx.lineTo(x+6.5,y);
+   ctx.lineTo(x,y+6.5);ctx.lineTo(x-6.5,y);ctx.closePath();
+   // 손으로 정한 것 = 속이 찬 흰색, 자동 = 속이 빈 것
+   ctx.fillStyle=h.set?'#fff':'rgba(15,15,20,0.9)';ctx.fill();
+   ctx.strokeStyle='rgba(15,15,20,0.95)';ctx.lineWidth=3.5;ctx.stroke();
+   ctx.strokeStyle=(dragMode==='peak'&&dragIdx===i)?'#4fd1ff':'#fff';
+   ctx.lineWidth=1.5;ctx.stroke();ctx.lineWidth=1;});}
+ ctx.restore();}
+function bakedPos(fr){
+ if(D&&D.half){
+  const w=bakedW(fr);
   return padPosHalf(w);}
  // 현재 프레임의 패드 위치: 굽기 폴리라인 재현
  const bl=(D.blend===undefined?2:D.blend);
@@ -9714,6 +9845,7 @@ function draw(){if(!D)return;const L=layout();
     ctx.fillStyle=on?'#fff':'#d9a8a2';
     ctx.fillText(sfx,xx+7,my-1);});});}
  drawBend(L);
+ drawPeaks(L);
  // 대사 줄: 모음 구간 줄 아래에 클러스터마다 칸 하나 (누르면 대사 입력)
  ctx.fillStyle='#1c1c22';
  ctx.fillRect(L.txl.x,L.txl.y,L.txl.w,L.txl.h);
@@ -10180,6 +10312,10 @@ function seek(f){frame=f;seekT=performance.now();
  au.currentTime=Math.max(0,f2t(f));
  postFrame(f,true);draw();}
 window.addEventListener('pointerdown',()=>scrubInit(),{once:true});
+cv.addEventListener('dblclick',e=>{if(!D||!D.half)return;  // 손잡이 더블클릭 = 자동으로
+ const L=layout(),i=pkHit(L,e.offsetX,e.offsetY);
+ if(i<0||!pkHas(D.segs[i]))return;
+ pushHist();D.segs[i].kt=999;D.segs[i].ka=999;draw();pushSegs();});
 cv.addEventListener('mousedown',e=>{if(!D)return;
  const L=layout(),x=e.offsetX,y=e.offsetY;
  if(e.button===1){e.preventDefault();
@@ -10207,6 +10343,9 @@ cv.addEventListener('mousedown',e=>{if(!D)return;
    if(Math.abs(x-x1)<8){ceStart(i,'b');return;}}}
  if(y>=L.seg.y&&y<=L.seg.y+L.seg.h){
   const f=x2fi(x,L.wave);
+  if(D.half){const ph=pkHit(L,x,y);  // 손잡이: 가장 크게 벌어지는 시점 · 정도
+   if(ph>=0){dragMode='peak';dragIdx=ph;dragMoved=false;sel=ph;
+    pushHist();draw();return;}}
   for(let i=0;i<D.segs.length;i++){const sg=D.segs[i];
    const x0=f2x(sg.fs,L.wave),x1=f2x(sg.fe+1,L.wave);
    if(Math.abs(x-x0)<5){dragMode='edge';dragIdx=i;dragSide='fs';
@@ -10260,7 +10399,8 @@ cv.addEventListener('mousemove',e=>{if(!D)return;
   if(y>=L.seg.y&&y<=L.seg.y+L.seg.h){
    for(const sg of D.segs){
     const x0=f2x(sg.fs,L.wave),x1=f2x(sg.fe+1,L.wave);
-    if(Math.abs(x-x0)<5||Math.abs(x-x1)<5){cur='ew-resize';break;}}}
+    if(Math.abs(x-x0)<5||Math.abs(x-x1)<5){cur='ew-resize';break;}}
+   if(D.half&&pkHit(L,x,y)>=0)cur='move';}
   cv.style.cursor=cur;return;}
  const f=x2fi(x,L.wave);
  if(dragMode==='scrub'){frame=f;
@@ -10275,6 +10415,7 @@ cv.addEventListener('mousemove',e=>{if(!D)return;
     scrubT=setTimeout(()=>{if(dragMode!=='scrub')return;
      au.pause();},140);}}
   postFrame(f);draw();}
+ else if(dragMode==='peak'){pkDrag(L,x,y);}
  else if(dragMode==='selmk'){
   if(Math.abs(x-selPx0)>4&&f!==dragAnchor){
    selA=dragAnchor;selB=f;dragMoved=true;}
@@ -10353,6 +10494,9 @@ window.addEventListener('mouseup',()=>{
   if(!dragMoved||(selA!==null&&Math.abs(selB-selA)<2)){
    selA=null;selB=null;seek(dragAnchor);draw();}}
  if(dragMode==='scrub'&&D&&D.has_audio){au.pause();}
+ if(dragMode==='peak'&&D){
+  if(dragMoved)pushSegs();else hist.pop();
+  dragMode=null;draw();return;}
  if((dragMode==='edge'||dragMode==='segmove')&&D){
   if(!dragMoved)hist.pop();
   if(dragMoved){const sg=D.segs[dragIdx];
@@ -10601,7 +10745,10 @@ def _lipsync_html():
                       "✂ = 잘라내기 · 패드 = 입모양 (범위를 골랐으면 그 범위만) · "
                       "★ = 즐겨찾기 (우클릭 편집) · Ctrl+Z = 실행취소 · "
                       "Ctrl+C/V = 복사/붙여넣기 · Del = 삭제 · "
-                      "Space = 재생 · 휠 = 줌 · 휠 클릭 = 패닝")))
+                      "Space = 재생 · 휠 = 줌 · 휠 클릭 = 패닝"))
+                  + " · " + _tr(_tr(
+                      "◆ = 입이 가장 크게 벌어지는 시점 (좌우) · "
+                      "벌림 정도 (위아래) · 더블클릭 = 자동으로")))
     h = h.replace("{FV_ASK}", _tr(_tr("즐겨찾기 이름:")))
     h = h.replace("{LV_T}", _tr("입 벌림 (선택한 구간):"))
     h = h.replace("{SQ_T}", _tr("시퀀스:"))

@@ -2188,6 +2188,28 @@ def lip_bend_restore(s, keys, v=None):
     return True
 
 
+# 구간 안의 '가장 크게 벌어지는 시점' (편집기에서 구간 위의 손잡이로 정함)
+#   그 시점에 가장 크게 (손잡이 높이), 그 앞은 PRE 배, 그 뒤는 POST 배로 유지.
+#   올라가는 데 RISE 프레임, 내려오는 데 FALL 프레임 (S자 곡선).
+PEAK_PRE, PEAK_POST, PEAK_RISE, PEAK_FALL = 0.6, 0.75, 3, 3
+
+
+def peak_env(f, fs, fe, kt):
+    """구간 [fs, fe] 의 프레임 f 에서의 벌림 배율 (가장 큰 곳 = 1)."""
+    p = fs + int(round(max(0.0, min(1.0, kt)) * (fe - fs)))
+    if f <= p:
+        d = p - f
+        if d >= PEAK_RISE:
+            return PEAK_PRE
+        u = 1.0 - d / float(PEAK_RISE)
+        return PEAK_PRE + (1.0 - PEAK_PRE) * u * u * (3.0 - 2.0 * u)
+    d = f - p
+    if d >= PEAK_FALL:
+        return PEAK_POST
+    u = d / float(PEAK_FALL)
+    return 1.0 + (PEAK_POST - 1.0) * u * u * (3.0 - 2.0 * u)
+
+
 def lip_release(s):
     """말끝에서 입이 닫히는 데 걸리는 프레임 수 (편집기의 '닫힘', 0 이면 끔).
 
@@ -2208,7 +2230,11 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
     arr = {k: [0.0] * n for k in VOWELS}
     shut = set()     # 입 다묾 구간의 프레임: 다듬은 뒤에도 꼭 닫음
     pin = set()      # 손으로 정한 입 모양의 프레임: 다듬은 뒤에도 그 값 그대로
+    lo = float(getattr(it, "mthr", 0.15)) + 0.03    # 구간 안에서는 닫히지 않게
     for sg in s.lipsync_segs:
+        kt9 = float(getattr(sg, "kt", 999.0))
+        ka9 = float(getattr(sg, "ka", 999.0))
+        peak = kt9 < 900.0 or ka9 < 900.0
         if float(sg.px) < 900.0 and float(sg.py) < 900.0:
             # 편집기 패드에서 손으로 정한 입 모양: 그 위치의 값을 그대로
             ws = lip_pad_weights(it, sg.px, sg.py)
@@ -2218,12 +2244,19 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
                                min(n - 1, int(sg.fe) - start) + 1):
                     shut.add(f)
                 continue
+            top = max(list(ws.values()) or [1.0])
             for f in range(max(0, int(sg.fs) - start),
                            min(n - 1, int(sg.fe) - start) + 1):
                 pin.add(f)
+                g9 = 1.0
+                if peak:    # 손잡이: 그 시점에 가장 크게 (높이 = 벌림 정도)
+                    g9 = (ka9 if ka9 < 900.0 else 1.0) * (
+                        peak_env(f + start, int(sg.fs), int(sg.fe), kt9)
+                        if kt9 < 900.0 else 1.0)
+                    g9 = max(g9, lo / max(top, 1e-6))
                 for k9, w9 in ws.items():
-                    if w9 > arr[k9][f]:
-                        arr[k9][f] = w9
+                    if w9 * g9 > arr[k9][f]:
+                        arr[k9][f] = w9 * g9
             continue
         k = str(sg.vowel)[-1:]
         if k not in arr:                   # '_N' = 입 다묾
@@ -2231,8 +2264,21 @@ def lip_bake(s, rig, it, start, n, opens, prev=None):
                            min(n - 1, int(sg.fe) - start) + 1):
                 shut.add(f)
             continue
-        for f in range(max(0, int(sg.fs) - start),
-                       min(n - 1, int(sg.fe) - start) + 1):
+        a9, b9 = max(0, int(sg.fs) - start), min(n - 1, int(sg.fe) - start)
+        if peak:
+            # 손잡이를 둔 구간: 소리 크기 대신 손잡이가 정한 모양으로
+            # (높이를 안 정했으면 그 구간에서 소리가 가장 클 때의 값)
+            amp = ka9 if ka9 < 900.0 else max(
+                [max(0.35, min(1.0, (float(opens[f]) if f < len(opens)
+                                     else full) / full))
+                 for f in range(a9, b9 + 1)] or [1.0])
+            for f in range(a9, b9 + 1):
+                pin.add(f)
+                e9 = peak_env(f + start, int(sg.fs), int(sg.fe), kt9) \
+                    if kt9 < 900.0 else 1.0
+                arr[k][f] = max(lo, amp * e9)
+            continue
+        for f in range(a9, b9 + 1):
             o = float(opens[f]) if f < len(opens) else full
             arr[k][f] = max(0.35, min(1.0, o / full))
     done = False

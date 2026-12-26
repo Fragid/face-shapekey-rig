@@ -1176,6 +1176,61 @@ def run():
         except Exception as e9x:
             check("lipsync: neighbouring segments blend over the Blending "
                   "frames", False, str(e9x))
+        # ---- 구간의 손잡이: 가장 크게 벌어지는 시점 · 정도 (kt, ka) ----
+        try:
+            it9k = MO.lip_item(s)
+            n9k = len(json.loads(s.lipsync_open or "[]"))
+            if it9k is None or n9k < 30:
+                print("  (segment peak handle check skipped)")
+            else:
+                from face_shapekey_rig import core as CO9k
+                keep9k = [(int(g.fs), int(g.fe), str(g.vowel), float(g.px),
+                           float(g.py)) for g in s.lipsync_segs]
+                st9k = int(s.lipsync_start)
+                fb9k = bpy.context.scene.frame_current
+
+                def run9k(kt, ka):
+                    s.lipsync_segs.clear()
+                    g9 = s.lipsync_segs.add()
+                    g9.fs, g9.fe, g9.vowel = st9k + 5, st9k + 21, '_A'
+                    new9 = (float(g9.kt), float(g9.ka))
+                    g9.kt, g9.ka = kt, ka
+                    bpy.ops.fskr.lipsync_apply(refresh=False)
+                    out = []
+                    for f in range(st9k + 5, st9k + 22):
+                        bpy.context.scene.frame_set(f)
+                        out.append(float(CO9k.PV(rig).get(
+                            MO.prop(it9k, 'A'), 0.0)))
+                    return out, new9
+                r_a, new9k = run9k(999.0, 999.0)        # 손잡이 없음 = 예전대로
+                r_b, _n = run9k(0.25, 0.9)              # 16칸의 1/4 = 4번째
+                r_c, _n = run9k(0.75, 0.6)              # 12번째
+                s.lipsync_segs.clear()
+                for fs9, fe9, v9, px9, py9 in keep9k:
+                    g9 = s.lipsync_segs.add()
+                    g9.fs, g9.fe, g9.vowel = fs9, fe9, v9
+                    g9.px, g9.py = px9, py9
+                bpy.ops.fskr.lipsync_apply(refresh=False)
+                bpy.context.scene.frame_set(fb9k)
+                op9k = json.loads(s.lipsync_open or "[]")
+                fu9k = float(getattr(it9k, "mfull", 1.0) or 1.0)
+                lo9k = float(it9k.mthr) + 0.03
+                check("lipsync: segment handle sets when and how wide the "
+                      "mouth opens",
+                      new9k == (999.0, 999.0)
+                      and r_b.index(max(r_b)) == 4 and abs(r_b[4] - 0.9) < 0.03
+                      and abs(r_b[10] - 0.9 * MO.PEAK_POST) < 0.03
+                      and r_c.index(max(r_c)) == 12
+                      and abs(r_c[12] - 0.6) < 0.03
+                      and abs(r_c[5] - max(lo9k, 0.6 * MO.PEAK_PRE)) < 0.03
+                      and min(r_b) > float(it9k.mthr)
+                      and min(r_c) > float(it9k.mthr),
+                      "none %s / 0.25,0.9 %s / 0.75,0.6 %s" % (
+                          ["%.2f" % q for q in r_a], ["%.2f" % q for q in r_b],
+                          ["%.2f" % q for q in r_c]))
+        except Exception as e9k:
+            check("lipsync: segment handle sets when and how wide the mouth "
+                  "opens", False, str(e9k))
         # ---- 닫힐 때 납작하게: 노드가 있고, 값을 바꿔도 다시 만들지 않고 고쳐 씀 ----
         try:
             it9f = MO.lip_item(s)
