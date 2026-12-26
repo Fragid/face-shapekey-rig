@@ -1116,8 +1116,13 @@ def ex_place(it, idx):
     return (0.5 + px / 100.0, 0.5 + py / 100.0, 100.0 / sx, 100.0 / sy)
 
 
+# '닫힐 때 납작하게' 가 걸리는 폭: 입 열림 시작 ~ 입 열림 시작 + 이 값
+_FLAT_BAND = 0.15
+
+
 def _sig(s, it):
-    return json.dumps([15, consts(it), keys(it), float(it.mthr),
+    return json.dumps([16, consts(it), keys(it), float(it.mthr),
+                       float(getattr(it, "mflat", 0.85)),
                        [ex_place(it, i9) + ex_talk(it, i9)
                         for i9 in ex_allowed(it)], prop_bend(it),
                        prop_set(it), [prop(it, k) for k in keys(it)[1:]],
@@ -1173,6 +1178,12 @@ def _values_only(s, it, ng):
         return False
     if abs(t.outputs[0].default_value - float(it.mthr)) > 1e-9:
         t.outputs[0].default_value = float(it.mthr)
+    fl = N.get("Flat")
+    if fl is None:
+        return False
+    if abs(fl.outputs[0].default_value
+           - float(getattr(it, "mflat", 0.85))) > 1e-9:
+        fl.outputs[0].default_value = float(getattr(it, "mflat", 0.85))
     ng["fskr_sig"] = _sig(s, it)
     return True
 
@@ -1389,6 +1400,9 @@ def _group_build(s, it):
     thr = node("ShaderNodeValue")
     thr.name = thr.label = "Threshold"
     thr.outputs[0].default_value = float(it.mthr)
+    flat = node("ShaderNodeValue")
+    flat.name = flat.label = "Flat"
+    flat.outputs[0].default_value = float(getattr(it, "mflat", 0.85))
 
     if not W:
         best = None
@@ -1564,6 +1578,22 @@ def _group_build(s, it):
         ratio = vmath('DIVIDE', vmath('ADD', f_ss, one),
                       vmath('MAXIMUM', vmath('ADD', f_bs, one),
                             vec((1e-4, 1e-4, 1.0))))
+        # 닫힐 때 납작하게: 가장 큰 모음 값이 '입 열림 시작' 바로 위 (0.15 폭)
+        # 에 있는 동안 모음 그림을 세로로 눌러 간다. 값이 '입 열림 시작' 에
+        # 닿으면 거의 선처럼 얇아져 있어서, 닫힌 입 그림으로 바뀌는 순간이 눈에
+        # 띄지 않는다 (누르지 않으면 납작한 타원 → 가는 선으로 툭 바뀜).
+        tq = math('MINIMUM', math('MAXIMUM', math(
+            'DIVIDE', math('SUBTRACT', best, thr.outputs[0]), _FLAT_BAND),
+            0.0), 1.0)
+        sq = math('MULTIPLY', math('MULTIPLY', tq, tq),
+                  math('SUBTRACT', 3.0, math('MULTIPLY', tq, 2.0)))
+        qy = math('SUBTRACT', 1.0, math('MULTIPLY', math(
+            'MULTIPLY', flat.outputs[0], math('SUBTRACT', 1.0, sq)), talk))
+        qv = node("ShaderNodeCombineXYZ")
+        qv.inputs[0].default_value = 1.0
+        qv.inputs[2].default_value = 1.0
+        Lk.new(math('DIVIDE', 1.0, math('MAXIMUM', qy, 0.02)), qv.inputs[1])
+        ratio = vmath('MULTIPLY', ratio, qv.outputs[0])
         Lk.new(exmix(f_ofs, ex_cmb.outputs[0]), go.inputs["Ofs"])
         Lk.new(exmix(f_sc, ex_half), go.inputs["TopC"])
         Lk.new(exmix(f_bc, ex_bc), go.inputs["BoxC"])
@@ -3366,6 +3396,7 @@ def draw(col, context, s, rig, it, has_icons):
             op.uid, op.key = it.uid, e.key
     ob = col.column(align=True)
     ob.prop(it, "mthr", slider=True)
+    ob.prop(it, "mflat", slider=True)
     ob.operator("fskr.mouth_measure", icon='FULLSCREEN_ENTER').uid = it.uid
     # ---- 립싱크 ----
     lb = col.box().column(align=True)

@@ -3,6 +3,11 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('닫힐 때 납작하게', 'Flatten when closing', '閉じるとき平たく', '闭合时压扁'),
+    ("모음 값이 '입 열림 시작' 가까이로 내려오면 입 그림을 세로로 눌러서 닫힌 입으로 자연스럽게 이어지게 합니다. 0 = 누르지 않음 (닫힐 때 그림이 한 번에 바뀜)",
+     'As the vowel value comes down toward "Open from", the mouth picture is squashed vertically so it leads into the closed mouth. 0 = no squash (the picture switches at once when closing)',
+     '母音の値が「口が開き始める値」に近づくと、口の絵を縦に押しつぶして閉じた口へ自然につなげます。0 = 押しつぶさない（閉じるとき絵が一度に切り替わる）',
+     '元音值降到接近"开始张嘴"时，把嘴的图像纵向压扁，使其自然过渡到闭嘴。0 = 不压扁（闭合时图像一次切换）'),
     ('열림', 'Open', '開き', '张开'),
     ('닫힘', 'Close', '閉じ', '闭合'),
     ('열림 블렌딩', 'Opening blend', '開きブレンド', '张开过渡'),

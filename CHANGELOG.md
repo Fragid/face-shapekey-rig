@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.431
+
+- Mouth shader: new setting **Flatten when closing** (default 0.85, under
+  "Open from"). While the largest vowel value is within 0.15 above the
+  threshold, the vowel picture is squashed vertically; at the threshold it
+  is nearly a line, so the switch to the closed-mouth picture is no longer a
+  visible pop (before: a thick flat oval was replaced by a thin line in one
+  frame, whatever the blend lengths). 0 = old behaviour. Values above the
+  band are untouched. The mouth node group is rebuilt once on load.
+- tests: flatten value lives in the shader (65 checks).
+
 ## v1.0.430
 
 - Lipsync editor: two new fields next to "Blending", **Open** and **Close**:

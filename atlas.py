@@ -2187,6 +2187,12 @@ class FSKR_AtlasItem(bpy.types.PropertyGroup):
         subtype='FACTOR', update=_mo_update,
         description="슬라이더가 이 값을 넘으면 닫힌 입에서 그 모음 그림으로 "
                     "바뀝니다 (그 아래에서는 닫힌 입 그대로)")
+    mflat: bpy.props.FloatProperty(
+        name="닫힐 때 납작하게", default=0.85, min=0.0, max=0.95,
+        subtype='FACTOR', update=_mo_update,
+        description="모음 값이 '입 열림 시작' 가까이로 내려오면 입 그림을 세로로 "
+                    "눌러서 닫힌 입으로 자연스럽게 이어지게 합니다. 0 = 누르지 "
+                    "않음 (닫힐 때 그림이 한 번에 바뀜)")
     mver: bpy.props.IntProperty(default=0)     # 0 = 예전 시퀀스 방식에서 안 옮김
     uid: bpy.props.StringProperty(default="")
     pkey: bpy.props.StringProperty(default="")   # 리그 프로퍼티 이름 앞부분

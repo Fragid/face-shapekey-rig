@@ -1176,6 +1176,30 @@ def run():
         except Exception as e9x:
             check("lipsync: neighbouring segments blend over the Blending "
                   "frames", False, str(e9x))
+        # ---- 닫힐 때 납작하게: 노드가 있고, 값을 바꿔도 다시 만들지 않고 고쳐 씀 ----
+        try:
+            it9f = MO.lip_item(s)
+            if it9f is None:
+                print("  (flatten-when-closing check skipped)")
+            else:
+                ng9f = MO.group(s, it9f)
+                fl9f = ng9f.nodes.get("Flat")
+                old9f = float(it9f.mflat)
+                n9f = len(ng9f.nodes)
+                it9f.mflat = 0.4
+                ng9g = MO.group(s, it9f)
+                v9f = float(ng9g.nodes["Flat"].outputs[0].default_value)
+                it9f.mflat = old9f
+                MO.group(s, it9f)
+                check("mouth: flatten-when-closing value lives in the shader",
+                      fl9f is not None and ng9g == ng9f
+                      and len(ng9g.nodes) == n9f and abs(v9f - 0.4) < 1e-6
+                      and abs(float(ng9f.nodes["Flat"].outputs[0]
+                                    .default_value) - old9f) < 1e-6,
+                      "flat %.2f -> %.2f, nodes %d" % (old9f, v9f, n9f))
+        except Exception as e9f:
+            check("mouth: flatten-when-closing value lives in the shader",
+                  False, str(e9f))
         # ---- 렉 원인 나누기: 재고 나면 끈 것을 전부 원래대로 ----
         try:
             from face_shapekey_rig import layer_vp as LV9s
