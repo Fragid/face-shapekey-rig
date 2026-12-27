@@ -196,6 +196,13 @@ EY.FSKR_Settings.__annotations__["hsh_light"] = bpy.props.BoolProperty(
     description="섭디비전이 2단계 이상인 머리카락은 한 단계 낮춘 모양으로 그림자를 "
                 "계산합니다 (뷰포트만. 렌더는 원래 단계). 머리카락 자체의 모습은 "
                 "그대로이고 그림자 윤곽만 아주 조금 달라집니다. 끄면 원래대로")
+EY.FSKR_Settings.__annotations__["hsh_light_lv"] = bpy.props.EnumProperty(
+    name="뷰포트 그림자 속도", update=_hsh_light_cb, default='1',
+    items=[('1', "보통", "섭디비전을 한 단계 낮춘 모양으로 그림자를 계산합니다"),
+           ('2', "가장 빠름",
+            "섭디비전 없이 그림자를 계산합니다. 뷰포트의 그림자 윤곽이 조금 "
+            "각져 보이지만 계산할 점이 4분의 1 정도로 줄어듭니다. 렌더는 "
+            "원래 단계 그대로입니다")])
 EY.FSKR_Settings.__annotations__["show_hshadow"] = bpy.props.BoolProperty(
     name="앞머리 그림자", default=False)
 EY.FSKR_Settings.__annotations__["show_flatten"] = bpy.props.BoolProperty(
@@ -2182,6 +2189,9 @@ def _draw_hair_shadow(lay, context, s):
                     icon='ERROR')
     lr = fb.row(align=True)
     lr.prop(s, "hsh_light", text=_tr("그림자 가볍게 계산 (빠름)"))
+    if s.hsh_light:
+        lq = fb.row(align=True)
+        lq.prop(s, "hsh_light_lv", expand=True)
     if EY.hsh_light_stale(s):       # 머리카락 모디파이어가 바뀜: 잠시 뒤 다시 맞춤
         try:
             from . import puppet as PP9

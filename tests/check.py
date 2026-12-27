@@ -1176,6 +1176,52 @@ def run():
         except Exception as e9x:
             check("lipsync: neighbouring segments blend over the Blending "
                   "frames", False, str(e9x))
+        # ---- 앞머리 그림자: 뷰포트 '가장 빠름' = 섭디비전 없는 사본 (렌더는 그대로) ----
+        try:
+            from face_shapekey_rig import eye as EY9h
+            sh9h = EY9h.hsh_object()
+            src9h = [EY9h.hsh_src_of(h) for _m, h in EY9h._hsh_raw(sh9h)
+                     if h is not None] if sh9h is not None else []
+            sub9h = [h for h in src9h if any(
+                q.type == 'SUBSURF' and q.show_viewport and q.levels >= 2
+                for q in h.modifiers)]
+            if not sub9h:
+                print("  (hair shadow speed check skipped)")
+            else:
+                def lv9h():
+                    out = []
+                    for _m, h in EY9h._hsh_raw(sh9h):
+                        if h is not None and h.name.startswith(EY9h.HSH_SRC):
+                            out += [(int(q.levels), int(q.render_levels)
+                                     == int(q0.render_levels))
+                                    for q, q0 in zip(h.modifiers,
+                                                     EY9h.hsh_src_of(h).modifiers)
+                                    if q.type == 'SUBSURF']
+                    return out
+                k9h = (bool(s.hsh_light), str(s.hsh_light_lv))
+                s.hsh_light = True
+                s.hsh_light_lv = '1'
+                EY9h.hsh_light_sync(s)
+                a9h = lv9h()
+                s.hsh_light_lv = '2'
+                b9h = lv9h()
+                st9h = EY9h.hsh_light_stale(s)
+                s.hsh_light_lv = '1'
+                c9h = lv9h()
+                s.hsh_light_lv = k9h[1]
+                s.hsh_light = k9h[0]
+                EY9h.hsh_light_sync(s)
+                check("hair shadow: Fastest computes from unsubdivided copies "
+                      "in the viewport only",
+                      k9h[1] == '1' and len(a9h) >= len(sub9h)
+                      and all(l9 >= 1 and r9 for l9, r9 in a9h)
+                      and len(b9h) >= len(a9h)
+                      and all(l9 == 0 and r9 for l9, r9 in b9h)
+                      and not st9h and c9h == a9h,
+                      "normal %s fastest %s back %s" % (a9h, b9h, c9h))
+        except Exception as e9h:
+            check("hair shadow: Fastest computes from unsubdivided copies in "
+                  "the viewport only", False, str(e9h))
         # ---- 감정표현 Plane: Solid 모드에서 얼굴을 가리지 않음 ----
         try:
             from face_shapekey_rig import emote as EM9g, eye as EY9g

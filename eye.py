@@ -9034,15 +9034,27 @@ def helpers_tidy(s):
     return n
 
 
-def _hsh_light_wanted(h):
-    """가벼운 사본을 둘 만한 머리카락인가: 뷰포트 섭디비전이 2단계 이상."""
-    return any(m.type == 'SUBSURF' and m.show_viewport and m.levels >= 2
+def _hsh_light_drop(s):
+    """그림자용 사본의 뷰포트 섭디비전을 몇 단계 낮출지: 1 = 한 단계 (보통),
+    2 = 섭디비전 없이 (가장 빠름)."""
+    try:
+        return 2 if str(getattr(s, "hsh_light_lv", "1")) == "2" else 1
+    except Exception:
+        return 1
+
+
+def _hsh_light_wanted(h, drop=1):
+    """가벼운 사본을 둘 만한 머리카락인가: 뷰포트 섭디비전이 2단계 이상
+    ('가장 빠름'이면 1단계 이상)."""
+    need = 2 if drop <= 1 else 1
+    return any(m.type == 'SUBSURF' and m.show_viewport and m.levels >= need
                for m in h.modifiers)
 
 
-def _hsh_light_sig(h):
+def _hsh_light_sig(h, drop=1):
     import json
-    return json.dumps([[m.type, m.name, bool(m.show_viewport),
+    return json.dumps(([] if drop <= 1 else [["drop", drop]]) +
+                      [[m.type, m.name, bool(m.show_viewport),
                         int(getattr(m, "levels", 0)),
                         int(getattr(m, "render_levels", 0)),
                         getattr(getattr(m, "object", None), "name", ""),
@@ -9056,24 +9068,25 @@ def hsh_light_stale(s):
     """사본을 다시 맞춰야 하는가 (설정을 바꿨거나 머리카락의 모디파이어가 바뀜)."""
     try:
         on = bool(getattr(s, "hsh_light", True))
+        drop = _hsh_light_drop(s)
         for _m, cur in _hsh_raw():
             if cur is None:
                 continue
             src = hsh_src_of(cur)
             is_px = src is not cur
-            want = on and _hsh_light_wanted(src)
+            want = on and _hsh_light_wanted(src, drop)
             if want != is_px:
                 return True
-            if is_px and cur.get("fskr_sig", "") != _hsh_light_sig(src):
+            if is_px and cur.get("fskr_sig", "") != _hsh_light_sig(src, drop):
                 return True
     except Exception:
         _quiet()
     return False
 
 
-def _hsh_light_proxy(h):
+def _hsh_light_proxy(h, drop=1):
     name = HSH_SRC + h.name
-    sig = _hsh_light_sig(h)
+    sig = _hsh_light_sig(h, drop)
     px = bpy.data.objects.get(name)
     if px is not None and (px.get("fskr_sig", "") != sig
                            or px.get("fskr_hsh_of") != h
@@ -9086,7 +9099,11 @@ def _hsh_light_proxy(h):
         (h.users_collection[0] if h.users_collection
          else bpy.context.scene.collection).objects.link(px)
         for m in px.modifiers:
-            if m.type == 'SUBSURF' and m.levels >= 2:
+            if m.type != 'SUBSURF':
+                continue
+            if drop >= 2:
+                m.levels = 0                    # 뷰포트: 섭디비전 없이 (가장 빠름)
+            elif m.levels >= 2:
                 m.levels = m.levels - 1         # 뷰포트만 한 단계 낮춤
         px["fskr_hsh_of"] = h
         px["fskr_sig"] = sig
@@ -9110,6 +9127,7 @@ def hsh_light_sync(s):
     ng = bpy.data.node_groups.get(HSH_GROUP)
     ident = PP._sock_id(ng, "Hair")
     on = bool(getattr(s, "hsh_light", True))
+    drop = _hsh_light_drop(s)
     n = 0
     used = set()
     for m, cur in _hsh_raw(sh):
@@ -9117,8 +9135,8 @@ def hsh_light_sync(s):
             continue
         src = hsh_src_of(cur)
         tgt = src
-        if on and src is not None and _hsh_light_wanted(src):
-            tgt = _hsh_light_proxy(src)
+        if on and src is not None and _hsh_light_wanted(src, drop):
+            tgt = _hsh_light_proxy(src, drop)
             used.add(tgt.name)
         if tgt is not cur:
             PP._mod_set(m, ident, tgt)

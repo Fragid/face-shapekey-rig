@@ -3,6 +3,16 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('보통', 'Normal', '標準', '普通'),
+    ('뷰포트 그림자 속도', 'Viewport shadow speed', 'ビューポートの影の速さ', '视图阴影速度'),
+    ('가장 빠름', 'Fastest', '最速', '最快'),
+    ('섭디비전을 한 단계 낮춘 모양으로 그림자를 계산합니다',
+     'Computes the shadow from the hair one subdivision level lower',
+     'サブディビジョンを 1 段階下げた形で影を計算します', '用降低一级细分的头发形状计算阴影'),
+    ('섭디비전 없이 그림자를 계산합니다. 뷰포트의 그림자 윤곽이 조금 각져 보이지만 계산할 점이 4분의 1 정도로 줄어듭니다. 렌더는 원래 단계 그대로입니다',
+     'Computes the shadow without subdivision. The shadow outline looks slightly angular in the viewport, but about a quarter as many points are computed. Renders keep the original level',
+     'サブディビジョンなしで影を計算します。ビューポートでは影の輪郭が少し角ばって見えますが、計算する点は 4 分の 1 ほどになります。レンダリングは元の段階のままです',
+     '不使用细分计算阴影。视图中阴影轮廓会略显棱角，但需要计算的点约减少到四分之一。渲染仍使用原来的级别'),
     ('Solid · Wireframe 모드에서는 감정표현 Plane 을 뷰포트에서 숨깁니다. Material Preview · Rendered 로 바꾸면 다시 보이고, 렌더는 그대로입니다',
      'Hides the emote plane from the viewport in Solid and Wireframe mode. It comes back in Material Preview and Rendered, and renders are unchanged',
      'ソリッド · ワイヤーフレームモードでは感情表現 Plane をビューポートから隠します。マテリアルプレビュー · レンダーに切り替えると再び表示され、レンダリング結果はそのままです',

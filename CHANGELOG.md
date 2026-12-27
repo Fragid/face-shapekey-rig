@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.443
+
+- Hair shadow: new **Viewport shadow speed** setting under "Compute shadow
+  lightly" — Normal (as before: hair copies one subdivision level lower) or
+  Fastest (copies without subdivision, viewport only; render levels are
+  untouched). On the Ryuka test file: 5,094 -> 2,024 points per frame and
+  about 38 % less time in the shadow modifiers.
+- tests: hair shadow speed (70 checks).
+
 ## v1.0.442
 
 - Emote plane: 1.0.441 only made it transparent in Solid mode, so it still
