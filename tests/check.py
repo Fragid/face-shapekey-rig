@@ -1196,6 +1196,28 @@ def run():
                 s.emo_solid_hide = True
                 EY9g.eye_build(s, fx9g[0])
                 a_re = al9g()
+                # Solid · Wireframe 뷰뿐이면 뷰포트에서 숨김, 아니면 다시 보임
+                h9 = []
+                h9.append(EM9g.views_need_plane())          # 창 없음 = 안 숨김
+                EM9g.plane_autohide(s, need=False)
+                h9.append((bool(ob9g.hide_viewport), bool(ob9g.get(EM9g.AUTOHIDE)),
+                           EM9g.plane_hidden(fx9g[0]), bool(ob9g.hide_render)))
+                EM9g.plane_autohide(s, need=True)
+                h9.append((bool(ob9g.hide_viewport), bool(ob9g.get(EM9g.AUTOHIDE))))
+                EM9g.plane_autohide(s, need=False)
+                s.emo_solid_hide = False                    # 설정을 끄면 바로 보임
+                h9.append((bool(ob9g.hide_viewport), bool(ob9g.get(EM9g.AUTOHIDE))))
+                s.emo_solid_hide = True
+                ob9g.hide_viewport = True                   # 사용자가 직접 숨김
+                EM9g.plane_autohide(s, need=True)
+                h9.append((bool(ob9g.hide_viewport), EM9g.plane_hidden(fx9g[0])))
+                ob9g.hide_viewport = False
+                EM9g.plane_autohide(s)
+                h9.append(bool(ob9g.hide_viewport))
+                check("emote plane is hidden from the viewport when only "
+                      "Solid / Wireframe views are open",
+                      h9 == [True, (True, True, False, False), (False, False),
+                             (False, False), (True, True), False], str(h9))
                 check("emote plane is transparent in Solid mode (setting on "
                       "by default, kept after a rebuild)",
                       d9g and len(a_on) >= 2 and all(q == 0.0 for q in a_on)

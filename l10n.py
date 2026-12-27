@@ -3,6 +3,10 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('Solid · Wireframe 모드에서는 감정표현 Plane 을 뷰포트에서 숨깁니다. Material Preview · Rendered 로 바꾸면 다시 보이고, 렌더는 그대로입니다',
+     'Hides the emote plane from the viewport in Solid and Wireframe mode. It comes back in Material Preview and Rendered, and renders are unchanged',
+     'ソリッド · ワイヤーフレームモードでは感情表現 Plane をビューポートから隠します。マテリアルプレビュー · レンダーに切り替えると再び表示され、レンダリング結果はそのままです',
+     '在实体 · 线框模式下从视图中隐藏表情 Plane。切换到材质预览 · 渲染视图时会重新显示，最终渲染不变'),
     ('Solid 모드에서 Plane 숨기기', 'Hide the plane in Solid mode',
      'ソリッドモードで Plane を隠す', '在实体模式下隐藏 Plane'),
     ('Solid 모드에서 감정표현 Plane 이 얼굴 앞을 회색 판으로 가리지 않게 투명하게 표시합니다. Material Preview · Rendered 와 렌더는 그대로입니다',

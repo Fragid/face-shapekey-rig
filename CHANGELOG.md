@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.442
+
+- Emote plane: 1.0.441 only made it transparent in Solid mode, so it still
+  hid the wireframe behind it. It is now hidden from the viewport
+  (`hide_viewport`, marked with the object property `fskr_autohide`) while
+  every open 3D view is in Solid or Wireframe shading, and shown again as
+  soon as one view is in Material Preview or Rendered. A light persistent
+  timer (0.3 s) watches the shading type. Renders are unaffected; a plane
+  the user hid by hand is left alone.
+- tests: viewport auto-hide (69 checks).
+
 ## v1.0.441
 
 - Emote plane: transparent in Solid mode so it no longer covers the face as

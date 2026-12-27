@@ -432,7 +432,9 @@ def plane_hidden(est):
     H 키). 숨겨져 있으면 칸을 켜도 얼굴에 아무것도 안 나온다."""
     try:
         ob = EY._canvas_ob(est)
-        return ob is not None and (ob.hide_viewport or ob.hide_get())
+        if ob is None or ob.get(AUTOHIDE):  # (Solid 모드라 애드온이 숨긴 것은 아님)
+            return False
+        return ob.hide_viewport or ob.hide_get()
     except Exception:
         return False
 
@@ -441,7 +443,8 @@ def plane_show(est):
     """숨겨진 감정표현 Plane 을 다시 보이게. 보이게 했으면 True."""
     try:
         ob = EY._canvas_ob(est)
-        if ob is None or not (ob.hide_viewport or ob.hide_get()):
+        if ob is None or ob.get(AUTOHIDE) or \
+                not (ob.hide_viewport or ob.hide_get()):
             return False
         ob.hide_viewport = False
         ob.hide_set(False)
@@ -449,6 +452,89 @@ def plane_show(est):
     except Exception as e:
         print("FSKR emote plane show:", e)
         return False
+
+
+# Solid · Wireframe 모드에서 애드온이 Plane 을 숨겼다는 표시 (오브젝트 커스텀 속성)
+AUTOHIDE = "fskr_autohide"
+
+
+def views_need_plane():
+    """열려 있는 3D 뷰 중 하나라도 Material Preview · Rendered 면 True.
+    3D 뷰가 하나도 없으면 (백그라운드 등) True: 숨기지 않는다."""
+    n = 0
+    try:
+        for win in bpy.context.window_manager.windows:
+            for ar in win.screen.areas:
+                if ar.type != 'VIEW_3D':
+                    continue
+                for sp in ar.spaces:
+                    if sp.type != 'VIEW_3D':
+                        continue
+                    n += 1
+                    if sp.shading.type in {'MATERIAL', 'RENDERED'}:
+                        return True
+                    break
+    except Exception:
+        return True
+    return n == 0
+
+
+def plane_autohide(s, need=None):
+    """감정표현 Plane 을 Solid · Wireframe 모드에서는 뷰포트에서 아예 숨기고
+    (모니터 아이콘), Material Preview · Rendered 뷰가 하나라도 있으면 다시 보인다.
+    사용자가 직접 숨긴 것은 건드리지 않는다. 렌더에는 영향 없음. 바꾼 개수."""
+    on = bool(getattr(s, "emo_solid_hide", True))
+    if need is None:
+        need = views_need_plane()
+    n = 0
+    for est in fx_stacks(s):
+        try:
+            ob = EY._canvas_ob(est)
+            if ob is None:
+                continue
+            show = need or not on or bool(int(est.get("esp_edit", 0)))
+            if show:
+                if ob.get(AUTOHIDE):
+                    ob.hide_viewport = False
+                    del ob[AUTOHIDE]
+                    n += 1
+            elif not ob.hide_viewport:
+                ob.hide_viewport = True
+                ob[AUTOHIDE] = 1
+                n += 1
+        except Exception as e:
+            print("FSKR emote plane autohide:", e)
+    return n
+
+
+def _autohide_tick():
+    """3D 뷰의 표시 방식이 바뀌었는지 가끔 살핌 (창 몇 개를 훑는 것뿐이라 가벼움)."""
+    try:
+        if not bpy.app.is_job_running('RENDER'):
+            for sc in bpy.data.scenes:
+                s = getattr(sc, "fskr", None)
+                if s is not None and len(s.eyes):
+                    plane_autohide(s)
+    except Exception:
+        _quiet()
+    return 0.3
+
+
+def autohide_start():
+    try:
+        if not bpy.app.timers.is_registered(_autohide_tick):
+            bpy.app.timers.register(_autohide_tick, first_interval=0.5,
+                                    persistent=True)
+    except Exception:
+        _quiet()
+
+
+def autohide_stop():
+    try:
+        if bpy.app.timers.is_registered(_autohide_tick):
+            bpy.app.timers.unregister(_autohide_tick)
+    except Exception:
+        _quiet()
 
 
 def plane_ghost(s):

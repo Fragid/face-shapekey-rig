@@ -335,6 +335,11 @@ def register():
                                 first_interval=0.2)
     except Exception:
         _quiet()
+    try:        # 감정표현 Plane: Solid 모드에서는 뷰포트에서 숨김
+        from . import emote as _EM9
+        _EM9.autohide_start()
+    except Exception:
+        _quiet()
     try:
         app_handler_add(bpy.app.handlers.load_post, _fskr_on_load)
     except Exception:
@@ -352,6 +357,11 @@ def register():
 
 def unregister():
     from .core import draw_remove
+    try:
+        from . import emote as _EM9
+        _EM9.autohide_stop()
+    except Exception:
+        pass
     try:
         if _fskr_on_load in bpy.app.handlers.load_post:
             bpy.app.handlers.load_post.remove(_fskr_on_load)

@@ -2973,6 +2973,7 @@ def _emo_ghost_update(s):
     try:
         from . import emote as _EM9
         _EM9.plane_ghost(s)
+        _EM9.plane_autohide(s)
     except Exception:
         _quiet()
 
@@ -3495,9 +3496,9 @@ class FSKR_Settings(bpy.types.PropertyGroup):
     lipsync_audio: bpy.props.StringProperty(default="")  # 원본 오디오 경로
     emo_solid_hide: bpy.props.BoolProperty(
         name="Solid 모드에서 Plane 숨기기", default=True,
-        description="Solid 모드에서 감정표현 Plane 이 얼굴 앞을 회색 판으로 가리지 "
-                    "않게 투명하게 표시합니다. Material Preview · Rendered 와 렌더는 "
-                    "그대로입니다",
+        description="Solid · Wireframe 모드에서는 감정표현 Plane 을 뷰포트에서 "
+                    "숨깁니다. Material Preview · Rendered 로 바꾸면 다시 보이고, "
+                    "렌더는 그대로입니다",
         update=lambda self, ctx: _emo_ghost_update(self))
     lipsync_lips: bpy.props.BoolProperty(
         name="입술소리에서 입 닫기", default=True,
