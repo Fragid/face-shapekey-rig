@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.441
+
+- Emote plane: transparent in Solid mode so it no longer covers the face as
+  a grey board while editing other objects. Done with the viewport-display
+  alpha of the plane's own material and the object colour (Solid shading
+  only; Material Preview, Rendered and renders are unchanged). New setting
+  **Hide the plane in Solid mode** in the emote panel (on by default);
+  applied on load and after rebuilds.
+- tests: emote plane in Solid mode (68 checks).
+
 ## v1.0.440
 
 - Lipsync editor window opens at 1420x790 (was 1180x790): at the old width

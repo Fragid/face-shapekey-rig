@@ -451,6 +451,35 @@ def plane_show(est):
         return False
 
 
+def plane_ghost(s):
+    """Solid 모드에서 감정표현 Plane 이 얼굴 앞을 회색 판으로 가리지 않게.
+    Plane 재질의 '뷰포트 표시 색'과 오브젝트 색의 알파를 0 으로 (Solid 모드만
+    그 색을 씀: Material Preview · Rendered · 렌더는 그대로). 설정을 끄면 1 로.
+    바꾼 개수."""
+    hide = bool(getattr(s, "emo_solid_hide", True))
+    a = 0.0 if hide else 1.0
+    n = 0
+    for est in fx_stacks(s):
+        try:
+            ob = EY._canvas_ob(est)
+            if ob is None:
+                continue
+            if abs(ob.color[3] - a) > 1e-4:
+                ob.color = (ob.color[0], ob.color[1], ob.color[2], a)
+                n += 1
+            for sl in ob.material_slots:
+                m = sl.material
+                if m is None or m.users > 1:    # (다른 데서도 쓰는 재질은 안 건드림)
+                    continue
+                if abs(m.diffuse_color[3] - a) > 1e-4:
+                    c = m.diffuse_color
+                    m.diffuse_color = (c[0], c[1], c[2], a)
+                    n += 1
+        except Exception as e:
+            print("FSKR emote plane ghost:", e)
+    return n
+
+
 def plane_lock(s):
     """감정표현 Plane 을 뷰포트에서 선택되지 않게 잠금 (옆자리 편집 중인 것은 빼고).
     예전 버전으로 만든 Plane 용. 잠근 개수."""
@@ -941,6 +970,7 @@ def draw(lay, s):
         w.label(text=_tr("감정표현 Plane이 숨겨져 있어 얼굴에 나오지 않습니다"),
                 icon='ERROR')
         w.operator("fskr.emote_show", icon='HIDE_OFF')
+    col.prop(s, "emo_solid_hide")
     auto_request(est)
     gd = grid(est)
     if not gd:

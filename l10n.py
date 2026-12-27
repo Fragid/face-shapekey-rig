@@ -3,6 +3,12 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('Solid 모드에서 Plane 숨기기', 'Hide the plane in Solid mode',
+     'ソリッドモードで Plane を隠す', '在实体模式下隐藏 Plane'),
+    ('Solid 모드에서 감정표현 Plane 이 얼굴 앞을 회색 판으로 가리지 않게 투명하게 표시합니다. Material Preview · Rendered 와 렌더는 그대로입니다',
+     'Shows the emote plane transparent in Solid mode so it does not cover the face as a grey board. Material Preview, Rendered and renders are unchanged',
+     'ソリッドモードで感情表現 Plane が顔の前を灰色の板で隠さないよう透明に表示します。マテリアルプレビュー · レンダーとレンダリング結果はそのままです',
+     '在实体模式下将表情 Plane 显示为透明，避免它像灰色板一样挡住脸。材质预览 · 渲染视图和最终渲染不变'),
     ('◆ 를 누르면 양쪽에 ● 핸들 = 곡선 다듬기 (더블클릭 = 기본으로)',
      'Click a ◆ to get ● handles on both sides = shape the curve (double-click = default)',
      '◆ をクリックすると両側に ● ハンドル = カーブを整える（ダブルクリック = 既定に戻す）',

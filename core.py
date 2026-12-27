@@ -2969,6 +2969,14 @@ VOWEL5_ITEMS = (('_A', "A", ""), ('_I', "I", ""), ('_U', "U", ""),
                 ('_N', "-", "미지정 (입 다묾)"))
 
 
+def _emo_ghost_update(s):
+    try:
+        from . import emote as _EM9
+        _EM9.plane_ghost(s)
+    except Exception:
+        _quiet()
+
+
 class FSKR_LipSegItem(bpy.types.PropertyGroup):
     """립싱크 모음 구간 (편집용)."""
     fs: bpy.props.IntProperty()  # 시작 프레임
@@ -3485,6 +3493,12 @@ class FSKR_Settings(bpy.types.PropertyGroup):
     lipsync_open: bpy.props.StringProperty(default="")  # 프레임별 개방도 JSON
     lipsync_start: bpy.props.IntProperty(default=1)
     lipsync_audio: bpy.props.StringProperty(default="")  # 원본 오디오 경로
+    emo_solid_hide: bpy.props.BoolProperty(
+        name="Solid 모드에서 Plane 숨기기", default=True,
+        description="Solid 모드에서 감정표현 Plane 이 얼굴 앞을 회색 판으로 가리지 "
+                    "않게 투명하게 표시합니다. Material Preview · Rendered 와 렌더는 "
+                    "그대로입니다",
+        update=lambda self, ctx: _emo_ghost_update(self))
     lipsync_lips: bpy.props.BoolProperty(
         name="입술소리에서 입 닫기", default=True,
         description="대사로 맞출 때 ㅁ·ㅂ·ㅃ·ㅍ (첫소리와 받침) 자리에 한 프레임짜리 "

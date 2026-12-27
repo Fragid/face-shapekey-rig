@@ -1176,6 +1176,36 @@ def run():
         except Exception as e9x:
             check("lipsync: neighbouring segments blend over the Blending "
                   "frames", False, str(e9x))
+        # ---- 감정표현 Plane: Solid 모드에서 얼굴을 가리지 않음 ----
+        try:
+            from face_shapekey_rig import emote as EM9g, eye as EY9g
+            fx9g = EM9g.fx_stacks(s)
+            ob9g = EY9g._canvas_ob(fx9g[0]) if fx9g else None
+            if ob9g is None:
+                print("  (emote plane solid-mode check skipped)")
+            else:
+                def al9g():
+                    return [round(float(ob9g.color[3]), 3)] + [
+                        round(float(q.material.diffuse_color[3]), 3)
+                        for q in ob9g.material_slots if q.material]
+                d9g = bool(s.emo_solid_hide)
+                EM9g.plane_ghost(s)
+                a_on = al9g()
+                s.emo_solid_hide = False
+                a_off = al9g()
+                s.emo_solid_hide = True
+                EY9g.eye_build(s, fx9g[0])
+                a_re = al9g()
+                check("emote plane is transparent in Solid mode (setting on "
+                      "by default, kept after a rebuild)",
+                      d9g and len(a_on) >= 2 and all(q == 0.0 for q in a_on)
+                      and all(q == 1.0 for q in a_off)
+                      and all(q == 0.0 for q in a_re),
+                      "default %s on %s off %s rebuilt %s" % (
+                          d9g, a_on, a_off, a_re))
+        except Exception as e9g:
+            check("emote plane is transparent in Solid mode (setting on by "
+                  "default, kept after a rebuild)", False, str(e9g))
         # ---- 핸들을 구간 밖으로 뺌 (ko): 그 경계의 블렌딩 · 닫힘 길이 ----
         try:
             it9o = MO.lip_item(s)

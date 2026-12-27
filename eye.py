@@ -4648,6 +4648,12 @@ def eye_build(s, st):
     WM.hold()       # 만드는 도중의 반쯤 된 노드를 컴파일하지 않게
     try:
         err = _eye_build(s, st)
+        try:        # 감정표현 Plane: Solid 모드에서 얼굴을 가리지 않게
+            if st.get("fx"):
+                from . import emote as _EM9
+                _EM9.plane_ghost(s)
+        except Exception:
+            _quiet()
         defold_all()
         try:
             if "parts_dirty" in st.keys():      # 고른 파츠가 반영됨

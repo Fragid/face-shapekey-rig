@@ -2533,6 +2533,7 @@ def _brow_tick():
                     try:        # 감정표현 Plane: 눌러도 선택되지 않게
                         from . import emote as EM9
                         EM9.plane_lock(s)
+                        EM9.plane_ghost(s)      # Solid 모드에서 안 가리게
                     except Exception as e:
                         print("FSKR emote plane lock:", e)
                     try:        # 깜빡임 숫자 (기본값이 바뀌면 캔버스 값도 맞춤)
