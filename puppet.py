@@ -3170,17 +3170,47 @@ def _pin_len(arm, L):
     return max(b.length / 3.0, 0.002)
 
 
-def _to_source_side(arm, ob, L, hit):
-    """대칭 복사 쪽을 클릭했으면 원본 쪽 좌표로 (핀은 원본에 만들고 거울로)."""
-    if part_ob_r(L) is None or not len(ob.data.vertices):
-        return hit
+def _unpose(arm, name, x, y):
+    """화면에 보이는(포즈가 걸린) 자리 → 그 뼈의 레스트 기준 자리.
+    눈썹 컨트롤러 등으로 파츠가 옮겨져 있으면, 클릭한 곳은 '옮겨진 뒤'의 자리다.
+    핀 뼈는 레스트 자리로 만들어야 하므로 옮겨진 만큼을 되돌린다 (1.0.448:
+    안 되돌려서 핀이 눈썹이 옮겨진 만큼 어긋난 곳에 보였음)."""
+    pb = arm.pose.bones.get(name) if name else None
+    if pb is None:
+        return x, y
+    try:
+        m = pb.matrix @ pb.bone.matrix_local.inverted()
+        p = m.inverted() @ Vector((x, y, 0.0))
+        return p.x, p.y
+    except Exception:
+        _quiet()
+        return x, y
+
+
+def _mirror_bone(arm, name):
+    """원본 뼈의 대칭 복사 뼈 이름 (없으면 None)."""
+    for b in arm.data.bones:
+        if b.get("fskr_mirror_of") == name:
+            return b.name
+    nm = mirror_name(name)
+    return nm if nm in arm.data.bones else None
+
+
+def _to_source_side(arm, ob, L, hit, parent=None):
+    """클릭한 자리 (포즈가 걸린 화면 위치) → 원본 쪽 레스트 좌표.
+    대칭 복사 쪽을 클릭했으면 원본 쪽으로 옮긴다 (핀은 원본에 만들고 거울로)."""
     x, y = hit
-    mx, my = mirror_pt(arm, x, y)
+    ref = parent or L.get("pp_root", "")
+    sx, sy = _unpose(arm, ref, x, y)            # 원본 쪽을 클릭했다고 보면
+    if part_ob_r(L) is None or not len(ob.data.vertices):
+        return sx, sy
+    rx, ry = _unpose(arm, _mirror_bone(arm, ref), x, y)     # 복사 쪽이라고 보면
+    mx, my = mirror_pt(arm, rx, ry)
 
     def dmin(px, py):
         return min((v.co.x - px) ** 2 + (v.co.y - py) ** 2
                    for v in ob.data.vertices)
-    return (mx, my) if dmin(mx, my) < dmin(x, y) else hit
+    return (mx, my) if dmin(mx, my) < dmin(sx, sy) else (sx, sy)
 
 
 def add_pin(context, arm, ob, L, x, y, parent=None):
@@ -3303,9 +3333,10 @@ class FSKR_OT_mesh_pin(bpy.types.Operator):
         mw = arm.matrix_world
         pts = []
         for nm in pin_bones(arm, L):
-            b = arm.data.bones[nm]
+            pb9 = arm.pose.bones.get(nm)     # 지금 보이는 자리 (포즈 포함)
             p = view3d_utils.location_3d_to_region_2d(
-                reg, rv3d, mw @ b.head_local)
+                reg, rv3d, mw @ (pb9.head if pb9 is not None
+                                 else arm.data.bones[nm].head_local))
             if p is not None:
                 pts.append((nm, p))
         for nm, p in pts:
@@ -3431,8 +3462,8 @@ class FSKR_OT_mesh_pin(bpy.types.Operator):
             hit = _plane_hit(context, arm, mp)
             if hit is None:
                 return {'RUNNING_MODAL'}
-            hit = _to_source_side(arm, ob, L, hit)
             par = self.last if ev.shift else None
+            hit = _to_source_side(arm, ob, L, hit, par)
             nm = add_pin(context, arm, ob, L, hit[0], hit[1], par)
             self.added.append(nm)
             self.last = nm

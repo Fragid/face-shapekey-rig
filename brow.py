@@ -207,7 +207,9 @@ def remove(context, rig, st):
         print("FSKR brow root show:", e)
 
 
-LIFT = 3.6          # 메시 눈썹일 때 컨트롤러를 올리는 높이 (고리 반지름 u 의 배수)
+# 메시 눈썹일 때 컨트롤러를 올리는 높이 (고리 반지름 u 의 배수). 눈썹 위의 핀을
+# 가리지 않으려고 올린다. 1.0.448: 3.6 → 2.4 (너무 멀리 떠서 눈썹과 따로 놀아 보임)
+LIFT = 2.4
 
 
 def mesh_brow(st):

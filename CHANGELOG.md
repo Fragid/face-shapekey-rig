@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.0.448
+
+- Fix (mesh parts): a pin placed while the part was moved by its parent
+  (e.g. a mesh eyebrow offset by the eyebrow controller) appeared offset by
+  that same amount again. The click is a posed position, but the pin bone
+  was created at it as a rest position. Clicks are now un-posed through the
+  root (or the chain parent, or the mirrored root for the mirrored side)
+  before the bone is made. The dots drawn while placing use the posed head.
+- Mesh eyebrow: the eyebrow controller is lifted 2.4 ring radii above the
+  eyebrow instead of 3.6, so it stays clear of the pins without floating
+  far away.
+- tests: pin placement on a moved mesh eyebrow (skipped on files without a
+  plain eyebrow layer).
+
 ## v1.0.447
 
 - **Face Rig: On / Off** — a master toggle at the very top of the Face Rig

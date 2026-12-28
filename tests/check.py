@@ -1176,6 +1176,66 @@ def run():
         except Exception as e9x:
             check("lipsync: neighbouring segments blend over the Blending "
                   "frames", False, str(e9x))
+        # ---- 메시 눈썹: 눈썹이 옮겨져 있어도 핀은 클릭한 자리에 ----
+        try:
+            from face_shapekey_rig import eye as EY9p, puppet as PP9p
+            from face_shapekey_rig import core as CO9p, brow as BR9p
+            st9p = s.eyes[0] if len(s.eyes) else None
+            L9p = None
+            if st9p is not None:
+                for q in st9p.layers:
+                    if getattr(q, "brow", False) and q.kind != 'MOUTH' \
+                            and not PP9p.mesh_on(q):
+                        L9p = q
+                        break
+            if L9p is None or any(PP9p.mesh_on(q) for q in st9p.layers):
+                print("  (mesh eyebrow pin check skipped)")
+            else:
+                hold9p = CO9p.PV(rig)
+                pn9p = EY9p.brow_prop(s, st9p, "B", "y")
+                old9p = float(hold9p.get(pn9p, 0.0))
+                res9p = []
+                hold9p[pn9p] = -0.04
+                hold9p.update_tag()
+                bpy.context.scene.frame_set(bpy.context.scene.frame_current)
+                bpy.ops.fskr.mesh_make(uid=st9p.uid, lid=L9p.lid)
+                ob9p, arm9p = PP9p.part_ob(L9p), PP9p.puppet_arm(st9p)
+                bpy.context.view_layer.update()
+                dg9p = bpy.context.evaluated_depsgraph_get()
+                oe9p = ob9p.evaluated_get(dg9p)
+                mi9p = arm9p.matrix_world.inverted()
+                ps9p = [mi9p @ (oe9p.matrix_world @ v.co)
+                        for v in oe9p.data.vertices]
+                cx9p = sum(q.x for q in ps9p) / len(ps9p)
+                cy9p = sum(q.y for q in ps9p) / len(ps9p)
+                for click9p in ((cx9p, cy9p),
+                                PP9p.mirror_pt(arm9p, cx9p, cy9p)):
+                    h9p = PP9p._to_source_side(arm9p, ob9p, L9p, click9p)
+                    res9p.append(h9p)
+                nm9p = PP9p.add_pin(bpy.context, arm9p, ob9p, L9p,
+                                    res9p[0][0], res9p[0][1], None)
+                bpy.context.view_layer.update()
+                ph9p = arm9p.pose.bones[nm9p].head
+                err9p = ((ph9p.x - cx9p) ** 2 + (ph9p.y - cy9p) ** 2) ** 0.5
+                moved9p = abs(arm9p.pose.bones[L9p["pp_root"]].head.y
+                              - arm9p.data.bones[L9p["pp_root"]].head_local.y)
+                lift9p = BR9p.lift_wanted(st9p, 1.0)
+                bpy.ops.fskr.mesh_remove(uid=st9p.uid, lid=L9p.lid)
+                hold9p[pn9p] = old9p
+                hold9p.update_tag()
+                bpy.context.scene.frame_set(bpy.context.scene.frame_current)
+                check("mesh eyebrow: a pin lands where it was clicked even "
+                      "when the eyebrow is moved",
+                      moved9p > 0.01 and err9p < 1e-3
+                      and abs(res9p[0][0] - res9p[1][0]) < 2e-3
+                      and abs(res9p[0][1] - res9p[1][1]) < 2e-3
+                      and not PP9p.mesh_on(L9p),
+                      "brow moved %.4f pin error %.5f both sides %s lift %s"
+                      % (moved9p, err9p,
+                         [[round(q, 4) for q in r9] for r9 in res9p], lift9p))
+        except Exception as e9p:
+            check("mesh eyebrow: a pin lands where it was clicked even when "
+                  "the eyebrow is moved", False, str(e9p))
         # ---- 'Face Rig 켜기' 끔: 뷰포트에서 전부 숨기고, 켜면 그대로 되돌림 ----
         try:
             from face_shapekey_rig import layer_vp as LV9m, core as CO9m
