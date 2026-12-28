@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.447
+
+- **Face Rig: On / Off** — a master toggle at the very top of the Face Rig
+  tab (`addon_on`). Off hides everything the add-on made from the viewport
+  (`hide_viewport` on canvases, parts, hair shadow, emote plane, labels and
+  controller art; `hide` on the `FP_` controller bones) and stops the
+  add-on's overlay drawing, so none of it is evaluated. Renders are
+  unaffected. What was hidden is recorded on the scene and exactly restored
+  when turned back on. Test file: frame step 113 -> 15 ms.
+- The "Light viewport" toggle from 1.0.446 stays, below it.
+- tests: master toggle (72 checks).
+
 ## v1.0.446
 
 - The light canvas switch is now a large On/Off toggle at the very top of

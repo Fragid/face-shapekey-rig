@@ -1176,6 +1176,45 @@ def run():
         except Exception as e9x:
             check("lipsync: neighbouring segments blend over the Blending "
                   "frames", False, str(e9x))
+        # ---- 'Face Rig 켜기' 끔: 뷰포트에서 전부 숨기고, 켜면 그대로 되돌림 ----
+        try:
+            from face_shapekey_rig import layer_vp as LV9m, core as CO9m
+            sc9m = bpy.context.scene
+
+            def hs9m():
+                return ({o.name: (bool(o.hide_viewport), bool(o.hide_render))
+                         for o in bpy.data.objects},
+                        {q.name: (bool(getattr(q, "hide", False)),
+                                  bool(q.bone.hide))
+                         for q in rig.pose.bones})
+            d9m = bool(s.addon_on)
+            a9m = hs9m()
+            tg9m = [o for o in LV9m.master_objects(s) if not o.hide_viewport]
+            s.addon_on = False
+            b9m = hs9m()
+            off9m = (CO9m.addon_off(),
+                     CO9m.off_wrap(lambda: 7)(),
+                     all(b9m[0][o.name][0] for o in tg9m),
+                     all(b9m[0][n9][1] == a9m[0][n9][1] for n9 in a9m[0]),
+                     all(v9[0] or v9[1] for n9, v9 in b9m[1].items()
+                         if n9.startswith("FP_")),
+                     not any(o.type == 'CAMERA' and b9m[0][o.name][0]
+                             and not a9m[0][o.name][0]
+                             for o in bpy.data.objects))
+            s.addon_on = True
+            c9m = hs9m()
+            check("Face Rig on/off: off hides everything in the viewport only, "
+                  "on restores every hide state",
+                  d9m and len(tg9m) >= 1
+                  and off9m == (True, None, True, True, True, True)
+                  and c9m == a9m and not CO9m.addon_off()
+                  and CO9m.off_wrap(lambda: 7)() == 7
+                  and not [k for k in sc9m.keys() if k.startswith("fskr_off")],
+                  "default %s targets %d off %s restored %s" % (
+                      d9m, len(tg9m), off9m, c9m == a9m))
+        except Exception as e9m:
+            check("Face Rig on/off: off hides everything in the viewport only, "
+                  "on restores every hide state", False, str(e9m))
         # ---- 캔버스 가볍게: 구운 모양이 섭디비전 없는 얼굴 사본을 따라감 ----
         try:
             from face_shapekey_rig import eye as EY9c

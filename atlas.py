@@ -4161,7 +4161,21 @@ class FSKR_PT_mode(bpy.types.Panel):
     def draw(self, context):
         s = context.scene.fskr
         col = self.layout.column()
-        try:        # 맨 위: '캔버스 가볍게' 켬 / 끔 (스프라이트 캔버스가 있을 때)
+        try:        # 맨 위: 애드온 전체 켬 / 끔 (뷰포트에서만. 렌더는 그대로)
+            on8 = bool(s.addon_on)
+            mt = col.row(align=True)
+            mt.scale_y = 1.6
+            mt.alert = not on8
+            mt.prop(s, "addon_on", toggle=True,
+                    icon='HIDE_OFF' if on8 else 'HIDE_ON',
+                    text=_tr("Face Rig: 켜짐") if on8
+                    else _tr("Face Rig: 꺼짐 (뷰포트에서 숨김)"))
+            if not on8:
+                col.label(text=_tr("렌더(F12)에는 그대로 나옵니다"),
+                          icon='INFO')
+        except Exception:
+            _quiet()
+        try:        # 그 아래: '캔버스 가볍게' 켬 / 끔 (스프라이트 캔버스가 있을 때)
             if len(s.eyes):
                 on9 = bool(s.canvas_light)
                 tg = col.row(align=True)

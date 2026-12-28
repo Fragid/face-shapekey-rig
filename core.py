@@ -2969,6 +2969,32 @@ VOWEL5_ITEMS = (('_A', "A", ""), ('_I', "I", ""), ('_U', "U", ""),
                 ('_N', "-", "미지정 (입 다묾)"))
 
 
+def addon_off():
+    """맨 위의 'Face Rig 켜기'가 꺼져 있는가 (뷰포트에서 전부 숨김)."""
+    try:
+        return not bpy.context.scene.fskr.addon_on
+    except Exception:
+        return False
+
+
+def off_wrap(fn):
+    """뷰포트 그리기 함수: 'Face Rig 켜기'가 꺼져 있으면 그리지 않음."""
+    def draw9(*a, **k):
+        if addon_off():
+            return None
+        return fn(*a, **k)
+    draw9.__name__ = getattr(fn, "__name__", "draw9")
+    return draw9
+
+
+def _addon_on_update(s):
+    try:
+        from . import layer_vp as _LV9
+        _LV9.master_apply(s)
+    except Exception:
+        _quiet()
+
+
 def _emo_ghost_update(s):
     try:
         from . import emote as _EM9
@@ -3494,6 +3520,13 @@ class FSKR_Settings(bpy.types.PropertyGroup):
     lipsync_open: bpy.props.StringProperty(default="")  # 프레임별 개방도 JSON
     lipsync_start: bpy.props.IntProperty(default=1)
     lipsync_audio: bpy.props.StringProperty(default="")  # 원본 오디오 경로
+    addon_on: bpy.props.BoolProperty(
+        name="Face Rig 켜기", default=True,
+        description="끄면 이 애드온이 만든 것(얼굴 캔버스 · 파츠, 앞머리 그림자, "
+                    "감정표현, 뷰포트 컨트롤러)을 뷰포트에서 전부 숨겨 계산하지 "
+                    "않습니다. 몸 애니메이션 작업을 가볍게 할 때 끄세요. "
+                    "렌더(F12)에는 그대로 나옵니다",
+        update=lambda self, ctx: _addon_on_update(self))
     emo_solid_hide: bpy.props.BoolProperty(
         name="Solid 모드에서 Plane 숨기기", default=True,
         description="Solid · Wireframe 모드에서는 감정표현 Plane 을 뷰포트에서 "
@@ -11304,7 +11337,7 @@ def draw_add(space, fn, args, region, kind, key):
             old[0].draw_handler_remove(old[1], old[2])
         except Exception:
             pass
-    h = space.draw_handler_add(fn, args, region, kind)
+    h = space.draw_handler_add(off_wrap(fn), args, region, kind)
     ns[key] = (space, h, region)
     return h
 

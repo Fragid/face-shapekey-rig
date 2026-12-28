@@ -3810,14 +3810,19 @@ class FSKR_GGT_mouth_cells(bpy.types.GizmoGroup):
             print("FSKR mouth cell gizmo:", e)
 
 
+def _off_wrap9(fn):
+    from .core import off_wrap
+    return off_wrap(fn)
+
+
 def register():
     try:
         if _GUIDE[0] is None and not bpy.app.background:
             _GUIDE[0] = bpy.types.SpaceView3D.draw_handler_add(
-                _guide_draw, (), 'WINDOW', 'POST_VIEW')
+                _off_wrap9(_guide_draw), (), 'WINDOW', 'POST_VIEW')
         if _NOTE[0] is None and not bpy.app.background:
             _NOTE[0] = bpy.types.SpaceView3D.draw_handler_add(
-                _note_draw, (), 'WINDOW', 'POST_VIEW')
+                _off_wrap9(_note_draw), (), 'WINDOW', 'POST_VIEW')
     except Exception as e:
         print("FSKR guide overlay register:", e)
     try:        # 애드온을 새로 깐 직후: 열려 있는 파일의 입 노드 · 핀 색을 지금 것으로

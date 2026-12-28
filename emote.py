@@ -434,6 +434,8 @@ def plane_hidden(est):
         ob = EY._canvas_ob(est)
         if ob is None or ob.get(AUTOHIDE):  # (Solid 모드라 애드온이 숨긴 것은 아님)
             return False
+        if not getattr(bpy.context.scene.fskr, "addon_on", True):
+            return False                    # ('Face Rig 켜기'를 꺼서 숨긴 것)
         return ob.hide_viewport or ob.hide_get()
     except Exception:
         return False
@@ -444,6 +446,7 @@ def plane_show(est):
     try:
         ob = EY._canvas_ob(est)
         if ob is None or ob.get(AUTOHIDE) or \
+                not getattr(bpy.context.scene.fskr, "addon_on", True) or \
                 not (ob.hide_viewport or ob.hide_get()):
             return False
         ob.hide_viewport = False
@@ -483,6 +486,8 @@ def plane_autohide(s, need=None):
     """감정표현 Plane 을 Solid · Wireframe 모드에서는 뷰포트에서 아예 숨기고
     (모니터 아이콘), Material Preview · Rendered 뷰가 하나라도 있으면 다시 보인다.
     사용자가 직접 숨긴 것은 건드리지 않는다. 렌더에는 영향 없음. 바꾼 개수."""
+    if not getattr(s, "addon_on", True):
+        return 0        # ('Face Rig 켜기'가 꺼져 있음: 전부 숨긴 상태 그대로)
     on = bool(getattr(s, "emo_solid_hide", True))
     if need is None:
         need = views_need_plane()

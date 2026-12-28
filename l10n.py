@@ -3,6 +3,14 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('Face Rig 켜기', 'Face Rig on', 'Face Rig を有効', '启用 Face Rig'),
+    ('Face Rig: 켜짐', 'Face Rig: On', 'Face Rig: オン', 'Face Rig：开'),
+    ('Face Rig: 꺼짐 (뷰포트에서 숨김)', 'Face Rig: Off (hidden in viewport)', 'Face Rig: オフ（ビューポートで非表示）', 'Face Rig：关（视图中隐藏）'),
+    ('렌더(F12)에는 그대로 나옵니다', 'Still shows in renders (F12)', 'レンダリング（F12）にはそのまま出ます', '渲染（F12）中仍会显示'),
+    ('끄면 이 애드온이 만든 것(얼굴 캔버스 · 파츠, 앞머리 그림자, 감정표현, 뷰포트 컨트롤러)을 뷰포트에서 전부 숨겨 계산하지 않습니다. 몸 애니메이션 작업을 가볍게 할 때 끄세요. 렌더(F12)에는 그대로 나옵니다',
+     'When off, everything this add-on made (face canvas and parts, hair shadow, emotes, viewport controllers) is hidden from the viewport and not computed. Turn it off for light body animation work. Renders (F12) still show everything',
+     'オフにすると、このアドオンが作ったもの（顔キャンバス · パーツ、前髪の影、感情表現、ビューポートコントローラー）をビューポートからすべて隠し、計算しません。体のアニメーション作業を軽くしたいときにオフにしてください。レンダリング（F12）にはそのまま出ます',
+     '关闭后，本插件创建的所有内容（脸部画布与部件、刘海阴影、表情、视图控制器）都会从视图中隐藏且不再计算。做身体动画时关闭可减轻负担。渲染（F12）中仍会显示'),
     ('뷰포트 가볍게: 켜짐', 'Light viewport: On', 'ビューポートを軽く: オン', '轻量视图：开'),
     ('뷰포트 가볍게: 꺼짐', 'Light viewport: Off', 'ビューポートを軽く: オフ', '轻量视图：关'),
     ('뷰포트에서는 얼굴 캔버스를 매번 얼굴에 다시 붙이지 않고, 기본 자세에서 미리 구워 둔 모양이 얼굴을 따라가게 합니다. 리그를 움직이거나 재생할 때 훨씬 가볍습니다. 렌더에서는 지금처럼 실제 얼굴 표면에 딱 맞습니다. 캔버스나 띄우기 값을 바꾸면 잠시 뒤 자동으로 다시 굽습니다',

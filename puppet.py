@@ -3123,7 +3123,8 @@ def puppet_register():
         bpy.app.handlers.depsgraph_update_post.append(_msync_depsgraph)
     if _CHAIN["h"] is None:
         _CHAIN["h"] = bpy.types.SpaceView3D.draw_handler_add(
-            _chain_draw, (), 'WINDOW', 'POST_PIXEL')
+            __import__(__package__ + ".core", fromlist=["off_wrap"])
+            .off_wrap(_chain_draw), (), 'WINDOW', 'POST_PIXEL')
 
 
 def puppet_unregister():

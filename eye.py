@@ -7520,7 +7520,8 @@ def bake_tick():
             return
         for sc in bpy.data.scenes:
             s = getattr(sc, "fskr", None)
-            if s is None or not len(s.eyes) or not s.canvas_light:
+            if s is None or not len(s.eyes) or not s.canvas_light or \
+                    not getattr(s, "addon_on", True):
                 continue
             for st in s.eyes:
                 cv = bpy.data.objects.get(st.target)

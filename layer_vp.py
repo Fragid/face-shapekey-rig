@@ -1424,6 +1424,99 @@ def _split_addon_ids(s):
     return drv, canv
 
 
+# ----- 'Face Rig 켜기' (1.0.447): 끄면 뷰포트에서 애드온이 만든 것을 전부 숨김 -----
+_OFF_OBS, _OFF_BONES = "fskr_off_obs", "fskr_off_bones"
+_OFF_PRE = ("FSKR_", "FPLBL_", "FPSPR_")
+
+
+def master_objects(s):
+    """끌 때 숨길 오브젝트: 얼굴 캔버스 · 파츠 · 감정표현 Plane (이 애드온 재질이
+    붙은 메시) 와 이 애드온이 만든 도우미 (그림자, 글자, 컨트롤러 그림 …)."""
+    from . import warm as WM
+    pre = tuple(WM.PREFIXES)
+    out = []
+    for ob in bpy.data.objects:
+        try:
+            if ob.type == 'CAMERA':
+                continue
+            if ob.name.startswith(_OFF_PRE) or (ob.type == 'MESH' and any(
+                    sl.material is not None and sl.material.name.startswith(pre)
+                    for sl in ob.material_slots)):
+                out.append(ob)
+        except Exception:
+            _quiet()
+    for st in getattr(s, "eyes", ()):
+        ob = bpy.data.objects.get(st.target)
+        if ob is not None and ob not in out:
+            out.append(ob)
+    return out
+
+
+def master_apply(s):
+    """'Face Rig 켜기' 상태를 장면에 적용. 끄면: 숨기고 이름을 적어 둠 (이미
+    숨겨져 있던 것은 안 적음). 켜면: 적어 둔 것만 다시 보임. 바꾼 개수."""
+    import json
+    sc = s.id_data
+    rig = s.rig
+    n = 0
+    if not s.addon_on:
+        obs = json.loads(sc.get(_OFF_OBS, "[]") or "[]")
+        for ob in master_objects(s):
+            if not ob.hide_viewport:
+                ob.hide_viewport = True
+                obs.append(ob.name)
+                n += 1
+        sc[_OFF_OBS] = json.dumps(sorted(set(obs)))
+        bones = json.loads(sc.get(_OFF_BONES, "[]") or "[]")
+        if rig is not None and rig.type == 'ARMATURE':
+            for pb in rig.pose.bones:
+                if not pb.name.startswith("FP_"):
+                    continue
+                b = pb.bone
+                was = bool(getattr(pb, "hide", False)) or bool(
+                    getattr(b, "hide", False))
+                if was:
+                    continue
+                try:
+                    b.hide = True
+                    if hasattr(pb, "hide"):
+                        pb.hide = True
+                    bones.append(pb.name)
+                    n += 1
+                except Exception:
+                    _quiet()
+        sc[_OFF_BONES] = json.dumps(sorted(set(bones)))
+    else:
+        for nm in json.loads(sc.get(_OFF_OBS, "[]") or "[]"):
+            ob = bpy.data.objects.get(nm)
+            if ob is not None and ob.hide_viewport:
+                ob.hide_viewport = False
+                n += 1
+        if rig is not None and rig.type == 'ARMATURE':
+            for nm in json.loads(sc.get(_OFF_BONES, "[]") or "[]"):
+                pb = rig.pose.bones.get(nm)
+                if pb is None:
+                    continue
+                try:
+                    pb.bone.hide = False
+                    if hasattr(pb, "hide"):
+                        pb.hide = False
+                    n += 1
+                except Exception:
+                    _quiet()
+        for k in (_OFF_OBS, _OFF_BONES):
+            if k in sc.keys():
+                del sc[k]
+    try:
+        for win in bpy.context.window_manager.windows:
+            for ar in win.screen.areas:
+                if ar.type == 'VIEW_3D':
+                    ar.tag_redraw()
+    except Exception:
+        _quiet()
+    return n
+
+
 def _split_draw(context):
     """화면을 실제로 한 번 그림 (그릴 수 없는 환경이면 계산만)."""
     try:
