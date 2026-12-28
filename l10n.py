@@ -3,6 +3,11 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('캔버스 가볍게 (뷰포트)', 'Light canvas (viewport)', 'キャンバスを軽く（ビューポート）', '轻量画布（视图）'),
+    ('뷰포트에서는 얼굴 캔버스가 진짜 얼굴 대신, 섭디비전을 한 단계 낮춘 숨은 사본을 따라가게 합니다. 리그를 움직이거나 재생할 때 가볍습니다. 렌더에서는 지금처럼 실제 얼굴 표면에 딱 맞습니다. 뷰포트에서는 파츠가 얼굴에서 뜬 높이가 아주 조금 달라질 수 있습니다',
+     'In the viewport the face canvas follows a hidden copy of the face one subdivision level lower instead of the real face. Lighter when moving the rig or playing back. Renders still fit the real face surface exactly. In the viewport the height of the parts above the face may differ very slightly',
+     'ビューポートでは顔キャンバスが本物の顔の代わりに、サブディビジョンを 1 段階下げた非表示のコピーに追従します。リグを動かしたり再生するときに軽くなります。レンダリングでは今までどおり実際の顔の表面にぴったり合います。ビューポートではパーツが顔から浮く高さがごくわずかに変わることがあります',
+     '在视图中，脸部画布跟随降低一级细分的隐藏副本，而不是真正的脸。移动绑定或播放时更轻。渲染时仍与实际脸部表面完全贴合。视图中部件离脸的高度可能有极小的差别'),
     ('보통', 'Normal', '標準', '普通'),
     ('뷰포트 그림자 속도', 'Viewport shadow speed', 'ビューポートの影の速さ', '视图阴影速度'),
     ('가장 빠름', 'Fastest', '最速', '最快'),

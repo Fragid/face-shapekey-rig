@@ -1176,6 +1176,71 @@ def run():
         except Exception as e9x:
             check("lipsync: neighbouring segments blend over the Blending "
                   "frames", False, str(e9x))
+        # ---- 캔버스 가볍게: 섭디비전을 한 단계 낮춘 얼굴 사본을 따라감 ----
+        try:
+            from face_shapekey_rig import eye as EY9c
+            from mathutils.bvhtree import BVHTree as BV9c
+            cv9c = None
+            for st9c in s.eyes:
+                o9c = bpy.data.objects.get(st9c.target)
+                if o9c is not None and o9c.modifiers.get("FSKR_Canvas_Follow") \
+                        and o9c.modifiers.get("FSKR_Canvas_Wrap"):
+                    cv9c = o9c
+                    break
+            fc9c = EY9c.canvas_face(cv9c) if cv9c is not None else None
+            lv9c = max([int(m.levels) for m in fc9c.modifiers
+                        if m.type == 'SUBSURF'] or [0]) if fc9c else 0
+            if cv9c is None or lv9c < 2 or bool(s.canvas_light):
+                print("  (light canvas check skipped)")
+            else:
+                def gap9c():
+                    dg = bpy.context.evaluated_depsgraph_get()
+                    bv = BV9c.FromObject(fc9c, dg)
+                    fe, ce = fc9c.evaluated_get(dg), cv9c.evaluated_get(dg)
+                    mi = fe.matrix_world.inverted()
+                    out = []
+                    for v in ce.data.vertices:
+                        pp = mi @ (ce.matrix_world @ v.co)
+                        loc, nor, _i, d = bv.find_nearest(pp)
+                        out.append(d if (pp - loc).dot(nor) >= 0 else -d)
+                    return min(out), max(out)
+
+                def st9():
+                    sd = cv9c.modifiers.get("FSKR_Canvas_Follow")
+                    sw = cv9c.modifiers.get("FSKR_Canvas_Wrap")
+                    vp = cv9c.modifiers.get("FSKR_Canvas_WrapVP")
+                    return (sd.target.name if sd and sd.target else "",
+                            bool(sd and sd.is_bound),
+                            sw.target.name if sw and sw.target else "",
+                            bool(sw.show_viewport), bool(sw.show_render),
+                            vp is not None)
+                b0, g0 = st9(), gap9c()
+                s.canvas_light = True
+                cg9 = [o for o in bpy.data.objects
+                       if o.name.startswith("FSKR_FaceCage_")]
+                cl9 = [(int(m.levels), int(m.render_levels))
+                       for o in cg9 for m in o.modifiers if m.type == 'SUBSURF']
+                b1, g1 = st9(), gap9c()
+                s.canvas_light = False
+                b2, g2 = st9(), gap9c()
+                n9 = len([o for o in bpy.data.objects
+                          if o.name.startswith("FSKR_FaceCage_")])
+                check("light canvas follows a one-level-lower face copy "
+                      "without sinking into the face, and turns off cleanly",
+                      len(cg9) >= 1 and cl9 == [(lv9c - 1, lv9c - 1)] * len(cl9)
+                      and len(cl9) >= 1
+                      and b1[0].startswith("FSKR_FaceCage_") and b1[1]
+                      and b1[2] == fc9c.name and not b1[3] and b1[4] and b1[5]
+                      and g1[0] > 0.0 and b2 == b0 and n9 == 0
+                      and abs(g2[0] - g0[0]) < 1e-4,
+                      "off %s %s | on %s %s cage %s | off again %s %s cages %d"
+                      % (b0, ["%.4f" % q for q in g0], b1,
+                         ["%.4f" % q for q in g1], cl9, b2,
+                         ["%.4f" % q for q in g2], n9))
+        except Exception as e9c:
+            check("light canvas follows a one-level-lower face copy without "
+                  "sinking into the face, and turns off cleanly", False,
+                  str(e9c))
         # ---- 앞머리 그림자: 뷰포트 '가장 빠름' = 섭디비전 없는 사본 (렌더는 그대로) ----
         try:
             from face_shapekey_rig import eye as EY9h

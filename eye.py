@@ -4051,11 +4051,11 @@ def _light_cb(self, context):
 
 FSKR_Settings.__annotations__["canvas_light"] = bpy.props.BoolProperty(
     name="뷰포트 가볍게", default=False, update=_light_cb,
-    description="캔버스가 얼굴의 서브디비전 없이 같은 변형(아마추어·셰이프 "
-                "키)만 따라가게 합니다. 리그를 움직이거나 재생할 때 훨씬 "
-                "가볍고(얼굴 GPU 서브디비전도 다시 켜짐), 렌더에서는 지금처럼 "
-                "실제 얼굴 표면에 딱 맞습니다. 뷰포트에서는 파츠가 얼굴에서 "
-                "아주 살짝 더 떠 보일 수 있습니다")
+    description="뷰포트에서는 얼굴 캔버스가 진짜 얼굴 대신, 섭디비전을 한 단계 "
+                "낮춘 숨은 사본을 따라가게 합니다. 리그를 움직이거나 재생할 때 "
+                "가볍습니다. 렌더에서는 지금처럼 실제 얼굴 표면에 딱 맞습니다. "
+                "뷰포트에서는 파츠가 얼굴에서 뜬 높이가 아주 조금 달라질 수 "
+                "있습니다")
 
 
 def _over_upgrade():
@@ -4065,8 +4065,10 @@ def _over_upgrade():
         # 1.0.183: '뷰포트 가볍게'(1.0.182)는 되돌림 — 켜져 있던 캔버스는
         # 원래대로 실제 얼굴에 다시 붙인다
         try:
-            if s.get("canvas_light", False) or any(
-                    o.name.startswith(_CAGE_PREFIX) for o in bpy.data.objects):
+            # (1.0.444 의 새 방식 케이지 = fskr_cage_v 2 는 그대로 둠)
+            if any(o.name.startswith(_CAGE_PREFIX)
+                   and int(o.get("fskr_cage_v", 1)) < 2
+                   for o in bpy.data.objects):
                 s["canvas_light"] = False
                 light_apply(bpy.context, s)
         except Exception as e:
@@ -7215,13 +7217,22 @@ def face_cage(context, face):
     for m in list(ob.modifiers):
         ob.modifiers.remove(m)
     for m in face.modifiers:
-        if m.type in _NO_CAGE:
+        if m.type == 'MULTIRES':
             continue
+        if m.type == 'SUBSURF' and int(m.levels) <= 1:
+            continue                    # (한 단계 낮추면 0 = 없는 것과 같음)
         try:
             n = ob.modifiers.new(m.name, m.type)
         except Exception:
             continue
         _copy_mod(m, n)
+        if m.type == 'SUBSURF':
+            # 섭디비전은 한 단계만 낮춤 (1.0.444). 아예 빼면(1.0.182) 캔버스가
+            # 얼굴 속으로 파고드는 곳이 생김. 렌더 단계도 같게: Surface Deform
+            # 은 바인드한 때와 점 수가 같아야 함
+            n.levels = int(m.levels) - 1
+            n.render_levels = n.levels
+    ob["fskr_cage_v"] = 2
     try:
         ob.show_only_shape_key = face.show_only_shape_key
     except Exception:

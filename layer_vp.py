@@ -1675,6 +1675,13 @@ def draw_vals(layout, s):
 
 def draw_perf(layout):
     """작업 방식 패널 아래: 성능 측정 버튼과 마지막 결과 요약."""
+    try:        # 얼굴 캔버스: 뷰포트에서는 가벼운 사본을 따라가기
+        s9 = bpy.context.scene.fskr
+        if len(s9.eyes):
+            layout.prop(s9, "canvas_light",
+                        text=_tr("캔버스 가볍게 (뷰포트)"))
+    except Exception:
+        _quiet()
     row = layout.row(align=True)
     row.scale_y = 0.9
     busy = _PROF.get("p") is not None

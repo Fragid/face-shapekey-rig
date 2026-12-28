@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.0.444
+
+- **Light canvas (viewport)** — new switch in the Mode panel (off by
+  default). In the viewport the face canvas follows a hidden copy of the
+  face one subdivision level lower (Surface Deform + viewport Shrinkwrap);
+  renders still shrinkwrap to the real face. This reuses the cage mechanism
+  from 1.0.182, which was reverted in 1.0.183: a cage with no subdivision
+  let the canvas sink into the face (measured -0.0024 on the test file).
+  With one level kept the canvas stays above the surface (0.0013 .. 0.0069
+  for an offset of 0.0046) and the frame step went 50.8 -> 32.1 ms on the
+  test file with the hair shadow off. New cages are marked `fskr_cage_v` 2
+  and are no longer reverted on load.
+- tests: light canvas (71 checks).
+
 ## v1.0.443
 
 - Hair shadow: new **Viewport shadow speed** setting under "Compute shadow
