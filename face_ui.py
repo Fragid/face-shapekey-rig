@@ -2441,8 +2441,8 @@ class FSKR_PT_f1_canvas(_SpritePanel, bpy.types.Panel):
                 bad = fm is None or not fm.is_bound or any(
                     m.type == 'ARMATURE' for m in ob9.modifiers) or (
                     sw9 is not None and not (
-                        (sw9.show_viewport or (vp9 is not None and
-                                               vp9.show_viewport))
+                        (sw9.show_viewport or EY.baked(ob9) or (
+                            vp9 is not None and vp9.show_viewport))
                         and sw9.show_render))
                 col.prop(st, "lift")
                 rs = col.column(align=True)

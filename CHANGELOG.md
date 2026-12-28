@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.0.445
+
+- **Light canvas (viewport)** now bakes instead of following a lower-level
+  face copy (1.0.444). The canvas shape after Follow -> Subdivision ->
+  Shrinkwrap is baked once in the rest pose into a hidden mesh; in the
+  viewport a Geometry Nodes modifier (`FSKR_Canvas_Baked`) swaps it in and a
+  Surface Deform (`FSKR_Canvas_FollowVP`) makes it follow an unsubdivided
+  face cage. The original modifiers stay for rendering only. No per-frame
+  shrinkwrap, canvas subdivision or forced CPU subdivision of the face.
+  Test file, hair shadow off: canvas cost 35.9 -> 1.9 ms per frame; canvas
+  height above the face unchanged in every pose tested; renders identical.
+- Re-bakes automatically (0.3 s timer, not during playback or rendering)
+  when the canvas mesh, the modifiers up to the wrap, the lift, or the face
+  mesh / modifiers change. Files saved with the 1.0.444 mode are converted
+  on load.
+- tests: light canvas (71 checks).
+
 ## v1.0.444
 
 - **Light canvas (viewport)** — new switch in the Mode panel (off by

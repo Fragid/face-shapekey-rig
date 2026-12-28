@@ -2790,13 +2790,15 @@ def _over_props_cb(self, context):
 
 def _wrap_on(cv):
     """캔버스를 얼굴에서 띄우는 모디파이어가 꺼져 있으면 켠다."""
+    bk = cv.modifiers.get(_BAKE_MOD) is not None    # 구운 모드: 렌더에서만
     for m in cv.modifiers:
         if m.name in ("FSKR_Canvas_Wrap", "FSKR_Canvas_Follow") or \
                 m.type == 'SUBSURF':
-            m.show_viewport = True
+            if not bk:
+                m.show_viewport = True
             m.show_render = True
     try:
-        wrap_modes(cv)      # 가벼운 모드면 뷰포트/렌더 띄우기를 나눔
+        wrap_modes(cv)
     except Exception:
         _quiet()
 
@@ -2807,10 +2809,7 @@ def _lift_cb(self, context):
     if sw is not None:
         sc = max(1e-6, sum(cv.matrix_world.to_scale()) / 3.0)
         sw.offset = self.lift / sc
-        vp = cv.modifiers.get(_WRAP_VP)
-        if vp is not None:
-            vp.offset = sw.offset
-        _wrap_on(cv)
+        _wrap_on(cv)        # (구운 모드면 잠시 뒤 bake_tick 이 다시 굽는다)
 
 
 def lift_init(st):
@@ -4008,7 +4007,7 @@ def _view_tick():
 
 
 def light_apply(context, s):
-    """가벼운 모드 켜기/끄기를 모든 캔버스에 적용 (다시 바인드)."""
+    """'캔버스 가볍게'를 모든 얼굴 캔버스에 적용 (굽기 / 걷어내기). 바꾼 개수."""
     n = 0
     for st in s.eyes:
         cv = bpy.data.objects.get(st.target)
@@ -4017,21 +4016,29 @@ def light_apply(context, s):
         sd = cv.modifiers.get(_FOLLOW_MOD)
         if sd is None:
             continue
-        on_cage = sd.target is not None and bool(sd.target.get("fskr_src"))
-        if on_cage == bool(s.canvas_light):
-            try:
-                wrap_modes(cv)
-            except Exception:
-                _quiet()
+        if s.canvas_light:
+            if cv.modifiers.get(_WRAP) is None or (
+                    baked(cv) and not bake_stale(cv)):
+                continue
+            err = bake_on(context, cv)
+            if err:
+                print("FSKR light mode:", err)
+            n += 1
             continue
-        face = canvas_face(cv)
-        if face is None:
-            continue
-        err = canvas_follow_face(context, cv, face)
-        if err:
-            print("FSKR light mode:", err)
-        n += 1
-    if not s.canvas_light:   # 안 쓰는 케이지 정리
+        ch = bake_off(cv)
+        if sd.target is not None and sd.target.get("fskr_src"):
+            face = canvas_face(cv)      # (예전 방식: 케이지 → 진짜 얼굴로)
+            if face is not None:
+                err = canvas_follow_face(context, cv, face)
+                if err:
+                    print("FSKR light mode:", err)
+                ch = True
+        try:
+            wrap_modes(cv)
+        except Exception:
+            _quiet()
+        n += 1 if ch else 0
+    if not s.canvas_light:   # 안 쓰는 케이지 · 구운 메시 정리
         used = {m.target.name for ob in bpy.data.objects
                 for m in getattr(ob, "modifiers", ())
                 if getattr(m, "target", None) is not None}
@@ -4051,11 +4058,11 @@ def _light_cb(self, context):
 
 FSKR_Settings.__annotations__["canvas_light"] = bpy.props.BoolProperty(
     name="뷰포트 가볍게", default=False, update=_light_cb,
-    description="뷰포트에서는 얼굴 캔버스가 진짜 얼굴 대신, 섭디비전을 한 단계 "
-                "낮춘 숨은 사본을 따라가게 합니다. 리그를 움직이거나 재생할 때 "
-                "가볍습니다. 렌더에서는 지금처럼 실제 얼굴 표면에 딱 맞습니다. "
-                "뷰포트에서는 파츠가 얼굴에서 뜬 높이가 아주 조금 달라질 수 "
-                "있습니다")
+    description="뷰포트에서는 얼굴 캔버스를 매번 얼굴에 다시 붙이지 않고, 기본 "
+                "자세에서 미리 구워 둔 모양이 얼굴을 따라가게 합니다. 리그를 "
+                "움직이거나 재생할 때 훨씬 가볍습니다. 렌더에서는 지금처럼 실제 "
+                "얼굴 표면에 딱 맞습니다. 캔버스나 띄우기 값을 바꾸면 잠시 뒤 "
+                "자동으로 다시 굽습니다")
 
 
 def _over_upgrade():
@@ -4065,12 +4072,18 @@ def _over_upgrade():
         # 1.0.183: '뷰포트 가볍게'(1.0.182)는 되돌림 — 켜져 있던 캔버스는
         # 원래대로 실제 얼굴에 다시 붙인다
         try:
-            # (1.0.444 의 새 방식 케이지 = fskr_cage_v 2 는 그대로 둠)
-            if any(o.name.startswith(_CAGE_PREFIX)
-                   and int(o.get("fskr_cage_v", 1)) < 2
-                   for o in bpy.data.objects):
+            # 1.0.444 (한 단계 낮춘 케이지, v2) 로 켜 둔 파일은 1.0.445 의
+            # 구운 방식으로 옮김. 1.0.445 의 케이지 (v3) 는 그대로 둠
+            old9 = [int(o.get("fskr_cage_v", 1)) for o in bpy.data.objects
+                    if o.name.startswith(_CAGE_PREFIX)
+                    and int(o.get("fskr_cage_v", 1)) < 3]
+            if old9:
+                keep9 = bool(s.get("canvas_light", False)) and min(old9) >= 2
                 s["canvas_light"] = False
                 light_apply(bpy.context, s)
+                if keep9:
+                    s["canvas_light"] = True
+                    light_apply(bpy.context, s)
         except Exception as e:
             print("FSKR light revert:", e)
         for st in s.eyes:
@@ -7217,22 +7230,14 @@ def face_cage(context, face):
     for m in list(ob.modifiers):
         ob.modifiers.remove(m)
     for m in face.modifiers:
-        if m.type == 'MULTIRES':
+        if m.type in _NO_CAGE:
             continue
-        if m.type == 'SUBSURF' and int(m.levels) <= 1:
-            continue                    # (한 단계 낮추면 0 = 없는 것과 같음)
         try:
             n = ob.modifiers.new(m.name, m.type)
         except Exception:
             continue
         _copy_mod(m, n)
-        if m.type == 'SUBSURF':
-            # 섭디비전은 한 단계만 낮춤 (1.0.444). 아예 빼면(1.0.182) 캔버스가
-            # 얼굴 속으로 파고드는 곳이 생김. 렌더 단계도 같게: Surface Deform
-            # 은 바인드한 때와 점 수가 같아야 함
-            n.levels = int(m.levels) - 1
-            n.render_levels = n.levels
-    ob["fskr_cage_v"] = 2
+    ob["fskr_cage_v"] = 3       # (1.0.445: 구운 캔버스가 따라가는 케이지)
     try:
         ob.show_only_shape_key = face.show_only_shape_key
     except Exception:
@@ -7245,34 +7250,290 @@ def face_cage(context, face):
 
 
 def wrap_modes(cv):
-    """띄우기(Shrinkwrap): 가벼운 모드면 뷰포트는 케이지에, 렌더는 실제
-    얼굴에. 아니면 실제 얼굴 하나로 둘 다."""
+    """띄우기(Shrinkwrap)의 표시: 구운 모드면 뷰포트에서는 끄고(구운 모양을
+    씀) 렌더에서만, 아니면 둘 다. 예전 방식의 뷰포트용 사본은 지운다."""
     sw = cv.modifiers.get(_WRAP)
     if sw is None:
         return
     vp = cv.modifiers.get(_WRAP_VP)
-    sd = cv.modifiers.get(_FOLLOW_MOD)
-    cage = sd.target if (sd is not None and sd.target is not None and
-                         sd.target.get("fskr_src")) else None
-    if cage is None:
-        if vp is not None:
-            cv.modifiers.remove(vp)
-        sw.show_viewport = True
-        sw.show_render = True
-        return
-    if vp is None:
-        vp = cv.modifiers.new(_WRAP_VP, 'SHRINKWRAP')
-    _copy_mod(sw, vp)
-    vp.target = cage
-    vp.show_viewport = True
-    vp.show_render = False
-    sw.show_viewport = False
+    if vp is not None:
+        cv.modifiers.remove(vp)
     sw.show_render = True
-    try:   # 원래 띄우기 바로 뒤로
-        i = next(k for k, m in enumerate(cv.modifiers) if m.name == sw.name)
-        j = next(k for k, m in enumerate(cv.modifiers) if m.name == vp.name)
-        if j != i + 1:
-            cv.modifiers.move(j, i + 1 if j > i else i)
+    sw.show_viewport = cv.modifiers.get(_BAKE_MOD) is None
+
+
+# ----- 캔버스 가볍게 (1.0.445): 뷰포트에서는 '구운 모양'을 씀 -----
+#   평소 캔버스는 프레임마다 [얼굴 따라가기 → 섭디비전 → 얼굴 표면에 붙이기]
+#   를 다시 한다. 붙이기는 얼굴(섭디비전 뒤 수만 점)의 탐색 구조를 매번 새로
+#   짓고, 얼굴 섭디비전도 CPU 로 계산하게 만든다.
+#   구운 모드: 기본 자세에서 그 결과(붙은 뒤의 모양)를 한 번 구워 두고,
+#   뷰포트에서는 그 모양이 섭디비전 없는 얼굴 사본(케이지)만 따라간다.
+#   렌더에서는 원래 순서 그대로 진짜 얼굴에 붙인다.
+_BAKE_MOD = "FSKR_Canvas_Baked"
+_FOLLOW_VP = "FSKR_Canvas_FollowVP"
+_BAKE_PREFIX = "FSKR_CanvasBake_"
+_BAKE_BUSY = {"on": False}
+
+
+def _bake_name(cv):
+    return (_BAKE_PREFIX + cv.name)[:63]
+
+
+def baked(cv):
+    return cv is not None and cv.modifiers.get(_BAKE_MOD) is not None
+
+
+def _bake_sig(cv, face):
+    """구운 모양이 낡았는지 가리는 서명: 캔버스 메시 · 붙이기까지의 모디파이어
+    · 얼굴 메시와 모디파이어."""
+    import json
+    import zlib
+    import numpy as np
+
+    def crc(me):
+        co = np.empty(len(me.vertices) * 3, dtype=np.float32)
+        me.vertices.foreach_get("co", co)
+        return int(zlib.crc32(np.round(co, 5).tobytes()))
+    mods = []
+    for m in cv.modifiers:
+        if m.name in (_BAKE_MOD, _FOLLOW_VP):
+            continue
+        mods.append([m.type, m.name, int(getattr(m, "levels", 0)),
+                     round(float(getattr(m, "offset", 0.0)), 7),
+                     str(getattr(m, "wrap_method", "")),
+                     str(getattr(m, "wrap_mode", "")),
+                     getattr(getattr(m, "target", None), "name", "")])
+        if m.name == _WRAP:
+            break
+    fm = [[m.type, m.name, int(getattr(m, "levels", 0)),
+           bool(m.show_viewport)] for m in face.modifiers]
+    return json.dumps([len(cv.data.vertices), len(cv.data.polygons),
+                       crc(cv.data), mods, face.data.name,
+                       len(face.data.vertices), crc(face.data), fm,
+                       [round(q, 5) for q in cv.scale]])
+
+
+class _RestPose:
+    """얼굴(과 케이지)을 기본 자세 · 기본 셰이프로 잠깐 돌려놓음."""
+
+    def __init__(self, context, face, extra=()):
+        self.c, self.face, self.extra = context, face, [e for e in extra if e]
+
+    def __enter__(self):
+        f = self.face
+        self.pose = [(a, a.data.pose_position) for a in _face_armatures(f)]
+        self.only, self.idx = f.show_only_shape_key, f.active_shape_key_index
+        for a, _p in self.pose:
+            a.data.pose_position = 'REST'
+        if f.data.shape_keys is not None:
+            for o in [f] + self.extra:
+                o.show_only_shape_key = True
+                o.active_shape_key_index = 0
+        self.c.view_layer.update()
+        return self
+
+    def __exit__(self, *a):
+        for arm, pp in self.pose:
+            arm.data.pose_position = pp
+        for o in [self.face] + self.extra:
+            try:
+                o.show_only_shape_key = self.only
+                o.active_shape_key_index = self.idx
+            except Exception:
+                _quiet()
+        self.c.view_layer.update()
+        return False
+
+
+def bake_off(cv):
+    """구운 모드를 걷어냄: 뷰포트에서도 원래 순서로 계산. 바꾼 게 있으면 True."""
+    if cv is None:
+        return False
+    ch = False
+    for nm in (_FOLLOW_VP, _BAKE_MOD):
+        m = cv.modifiers.get(nm)
+        if m is not None:
+            cv.modifiers.remove(m)
+            ch = True
+    try:
+        import json
+        for nm in json.loads(cv.get("fskr_bake_hid", "[]") or "[]"):
+            m = cv.modifiers.get(nm)
+            if m is not None:
+                m.show_viewport = True
+    except Exception:
+        _quiet()
+    for k in ("fskr_bake_hid", "fskr_bake_sig"):
+        if k in cv.keys():
+            del cv[k]
+    nm = _bake_name(cv)
+    ob = bpy.data.objects.get(nm)
+    if ob is not None:
+        me = ob.data
+        bpy.data.objects.remove(ob)
+        if me is not None and me.users == 0:
+            bpy.data.meshes.remove(me)
+        ch = True
+    ng = bpy.data.node_groups.get(nm)
+    if ng is not None and ng.users == 0:
+        bpy.data.node_groups.remove(ng)
+    return ch
+
+
+def bake_on(context, cv):
+    """캔버스의 '얼굴에 붙은 뒤 모양'을 기본 자세에서 구워, 뷰포트에서는 그
+    모양이 케이지를 따라가게 한다. 오류 문자열 반환 (성공이면 빈 글)."""
+    import json
+    sw = cv.modifiers.get(_WRAP)
+    sd0 = cv.modifiers.get(_FOLLOW_MOD)
+    if sw is None or sd0 is None:
+        return ""                       # (얼굴에 붙는 캔버스가 아님)
+    face = canvas_face(cv)
+    if face is None:
+        return _tr("얼굴 메시를 찾지 못했습니다")
+    if _BAKE_BUSY["on"]:
+        return ""
+    _BAKE_BUSY["on"] = True
+    err = ""
+    try:
+        bake_off(cv)
+        # (예전 방식: 따라가기가 케이지에 붙어 있으면 진짜 얼굴에 다시 붙임)
+        if sd0.target is not None and sd0.target.get("fskr_src"):
+            e0 = canvas_follow_face(context, cv, face)
+            if e0:
+                return e0
+            sw = cv.modifiers.get(_WRAP)
+        wrap_modes(cv)
+        names = [m.name for m in cv.modifiers]
+        iw = names.index(_WRAP)
+        cage = face_cage(context, face)
+        with _RestPose(context, face, extra=[cage]):
+            # 1) 붙이기까지만 계산한 모양을 굽는다 (그 뒤 모디파이어는 잠깐 끔)
+            later = [m for m in list(cv.modifiers)[iw + 1:] if m.show_viewport]
+            for m in later:
+                m.show_viewport = False
+            try:
+                context.view_layer.update()
+                dg = context.evaluated_depsgraph_get()
+                me = bpy.data.meshes.new_from_object(
+                    cv.evaluated_get(dg), preserve_all_data_layers=True,
+                    depsgraph=dg)
+            finally:
+                for m in later:
+                    m.show_viewport = True
+            nm = _bake_name(cv)
+            me.name = nm
+            bk = bpy.data.objects.new(nm, me)
+            (cv.users_collection[0] if cv.users_collection
+             else context.scene.collection).objects.link(bk)
+            bk.hide_select = True
+            bk.hide_render = True
+            bk.hide_viewport = True
+            bk["fskr_bake_of"] = cv.name
+            # 2) 그 모양으로 바꿔치기하는 노드 + 케이지를 따라가는 Surface Deform
+            ng = bpy.data.node_groups.get(nm)
+            if ng is None:
+                ng = bpy.data.node_groups.new(nm, 'GeometryNodeTree')
+            ng.nodes.clear()
+            ng.interface.clear()
+            ng.interface.new_socket("Geometry", in_out='INPUT',
+                                    socket_type='NodeSocketGeometry')
+            ng.interface.new_socket("Geometry", in_out='OUTPUT',
+                                    socket_type='NodeSocketGeometry')
+            try:
+                ng.is_modifier = True
+            except Exception:
+                _quiet()
+            oi = ng.nodes.new("GeometryNodeObjectInfo")
+            oi.transform_space = 'ORIGINAL'     # 구운 메시는 캔버스 로컬 좌표
+            oi.inputs[0].default_value = bk
+            go = ng.nodes.new("NodeGroupOutput")
+            go.location = (220, 0)
+            ng.links.new(oi.outputs["Geometry"], go.inputs[0])
+            hid = [m.name for m in list(cv.modifiers)[:iw + 1]
+                   if m.show_viewport or m.name == _WRAP]
+            gm = cv.modifiers.new(_BAKE_MOD, 'NODES')
+            gm.node_group = ng
+            sd = cv.modifiers.new(_FOLLOW_VP, 'SURFACE_DEFORM')
+            sd.target = cage
+            try:
+                sd.falloff = 4.0
+            except Exception:
+                _quiet()
+            for nm9, to in ((_BAKE_MOD, 0), (_FOLLOW_VP, 1)):
+                k = [m.name for m in cv.modifiers].index(nm9)
+                if k != to:
+                    cv.modifiers.move(k, to)
+            gm.show_render = False
+            sd.show_render = False
+            for n9 in hid:
+                cv.modifiers[n9].show_viewport = False
+            cv["fskr_bake_hid"] = json.dumps(hid)
+            context.view_layer.update()
+            with context.temp_override(object=cv, active_object=cv,
+                                       selected_objects=[cv]):
+                bpy.ops.object.surfacedeform_bind(modifier=sd.name)
+            context.view_layer.update()
+            if not sd.is_bound:
+                err = _tr("바인드에 실패했습니다 (얼굴 메시 모양을 확인하세요)")
+        if err:
+            bake_off(cv)
+            wrap_modes(cv)
+        else:
+            cv["fskr_bake_sig"] = _bake_sig(cv, face)
+    except Exception as e:
+        err = str(e)
+        try:
+            bake_off(cv)
+            wrap_modes(cv)
+        except Exception:
+            _quiet()
+    finally:
+        _BAKE_BUSY["on"] = False
+    return err
+
+
+def bake_stale(cv):
+    """구운 모양을 다시 구워야 하는가 (캔버스 · 띄우기 · 얼굴이 바뀜)."""
+    try:
+        if not baked(cv) or cv.mode == 'EDIT':
+            return False
+        face = canvas_face(cv)
+        if face is None or face.mode == 'EDIT':
+            return False
+        return cv.get("fskr_bake_sig", "") != _bake_sig(cv, face)
+    except Exception:
+        _quiet()
+        return False
+
+
+_BAKE_FAIL = {}
+
+
+def bake_tick():
+    """가끔: 구운 모양이 낡았으면 다시 굽는다 (재생 · 렌더 중에는 안 함)."""
+    try:
+        if bpy.app.is_job_running('RENDER') or _BAKE_BUSY["on"]:
+            return
+        scr = getattr(bpy.context, "screen", None)
+        if scr is not None and scr.is_animation_playing:
+            return
+        for sc in bpy.data.scenes:
+            s = getattr(sc, "fskr", None)
+            if s is None or not len(s.eyes) or not s.canvas_light:
+                continue
+            for st in s.eyes:
+                cv = bpy.data.objects.get(st.target)
+                if cv is None or cv.type != 'MESH' or not bake_stale(cv):
+                    continue
+                face = canvas_face(cv)
+                sig = _bake_sig(cv, face)
+                if _BAKE_FAIL.get(cv.name) == sig:
+                    continue            # (같은 상태에서 이미 실패: 되풀이 안 함)
+                err = bake_on(bpy.context, cv)
+                if err:
+                    _BAKE_FAIL[cv.name] = sig
+                    print("FSKR canvas bake:", err)
     except Exception:
         _quiet()
 
@@ -7285,6 +7546,8 @@ def _face_armatures(face):
 def canvas_follow_face(context, cv, face):
     """캔버스의 변형 모디파이어를 정리하고 얼굴에 Surface Deform으로 붙인다.
     얼굴이 기본 자세(레스트·기본 셰이프)일 때 바인드. 오류 문자열 반환."""
+    if not _BAKE_BUSY["on"]:
+        bake_off(cv)                    # (구운 모드는 끝에서 다시 굽는다)
     # 1) 따로 붙은 변형(아마추어 등) 제거 — 얼굴 변형을 그대로 받을 것이므로
     for m in list(cv.modifiers):
         if m.type in _DEFORM_TYPES:
@@ -7300,13 +7563,7 @@ def canvas_follow_face(context, cv, face):
             kb.value = 0.0
     # 3) Surface Deform (맨 앞). 가벼운 모드면 얼굴 대신 케이지를 따라감
     sd = cv.modifiers.new(_FOLLOW_MOD, 'SURFACE_DEFORM')
-    tgt = face
-    if light_on():
-        try:
-            tgt = face_cage(context, face)
-        except Exception as e:
-            print("FSKR face cage:", e)
-            tgt = face
+    tgt = face      # (1.0.445: 가벼운 모드도 렌더용 따라가기는 진짜 얼굴에)
     sd.target = tgt
     try:
         sd.falloff = 4.0
@@ -7357,6 +7614,10 @@ def canvas_follow_face(context, cv, face):
         wrap_modes(cv)
     except Exception as e:
         print("FSKR wrap modes:", e)
+    if not err and light_on() and not _BAKE_BUSY["on"]:
+        e9 = bake_on(context, cv)
+        if e9:
+            print("FSKR canvas bake:", e9)
     return err
 
 
@@ -9019,6 +9280,7 @@ def helpers_tidy(s):
     rig = s.rig
     obs = [o for o in bpy.data.objects
            if o.name.startswith(VALS_PREFIX) or o.name.startswith(HSH_SRC)
+           or o.name.startswith(_BAKE_PREFIX)
            or o.name == FLAT_VALS]
     if not obs or rig is None:
         return 0

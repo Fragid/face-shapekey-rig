@@ -3,6 +3,11 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('뷰포트에서는 얼굴 캔버스를 매번 얼굴에 다시 붙이지 않고, 기본 자세에서 미리 구워 둔 모양이 얼굴을 따라가게 합니다. 리그를 움직이거나 재생할 때 훨씬 가볍습니다. 렌더에서는 지금처럼 실제 얼굴 표면에 딱 맞습니다. 캔버스나 띄우기 값을 바꾸면 잠시 뒤 자동으로 다시 굽습니다',
+     'In the viewport the face canvas is not re-wrapped onto the face every frame; a shape baked once in the rest pose follows the face instead. Much lighter when moving the rig or playing back. Renders still fit the real face surface exactly. After the canvas or its lift changes, it is re-baked automatically a moment later',
+     'ビューポートでは顔キャンバスを毎フレーム顔に貼り直さず、レストポーズで一度ベイクした形が顔に追従します。リグを動かしたり再生するときにずっと軽くなります。レンダリングでは今までどおり実際の顔の表面にぴったり合います。キャンバスや浮かせる値を変えると、少しあとで自動的にベイクし直します',
+     '在视图中不再每帧把脸部画布重新贴到脸上，而是让在静止姿态下烘焙好的形状跟随脸部。移动绑定或播放时轻得多。渲染时仍与实际脸部表面完全贴合。修改画布或抬起值后，稍后会自动重新烘焙'),
+    ('얼굴 메시를 찾지 못했습니다', 'Face mesh not found', '顔メッシュが見つかりません', '未找到脸部网格'),
     ('캔버스 가볍게 (뷰포트)', 'Light canvas (viewport)', 'キャンバスを軽く（ビューポート）', '轻量画布（视图）'),
     ('뷰포트에서는 얼굴 캔버스가 진짜 얼굴 대신, 섭디비전을 한 단계 낮춘 숨은 사본을 따라가게 합니다. 리그를 움직이거나 재생할 때 가볍습니다. 렌더에서는 지금처럼 실제 얼굴 표면에 딱 맞습니다. 뷰포트에서는 파츠가 얼굴에서 뜬 높이가 아주 조금 달라질 수 있습니다',
      'In the viewport the face canvas follows a hidden copy of the face one subdivision level lower instead of the real face. Lighter when moving the rig or playing back. Renders still fit the real face surface exactly. In the viewport the height of the parts above the face may differ very slightly',

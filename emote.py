@@ -515,6 +515,7 @@ def _autohide_tick():
                 s = getattr(sc, "fskr", None)
                 if s is not None and len(s.eyes):
                     plane_autohide(s)
+            EY.bake_tick()      # '캔버스 가볍게': 구운 모양이 낡았으면 다시 굽기
     except Exception:
         _quiet()
     return 0.3
