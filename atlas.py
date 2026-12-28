@@ -4161,6 +4161,17 @@ class FSKR_PT_mode(bpy.types.Panel):
     def draw(self, context):
         s = context.scene.fskr
         col = self.layout.column()
+        try:        # 맨 위: '캔버스 가볍게' 켬 / 끔 (스프라이트 캔버스가 있을 때)
+            if len(s.eyes):
+                on9 = bool(s.canvas_light)
+                tg = col.row(align=True)
+                tg.scale_y = 1.4
+                tg.prop(s, "canvas_light", toggle=True,
+                        icon='CHECKBOX_HLT' if on9 else 'CHECKBOX_DEHLT',
+                        text=_tr("뷰포트 가볍게: 켜짐") if on9
+                        else _tr("뷰포트 가볍게: 꺼짐"))
+        except Exception:
+            _quiet()
         row = col.row(align=True)
         row.scale_y = 1.6
         row.prop(s, "ui_mode", expand=True)

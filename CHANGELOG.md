@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.446
+
+- The light canvas switch is now a large On/Off toggle at the very top of
+  the Face Rig tab ("Light viewport: On / Off"), above the mode buttons.
+  The checkbox above the performance buttons is gone. Same setting.
+
 ## v1.0.445
 
 - **Light canvas (viewport)** now bakes instead of following a lower-level

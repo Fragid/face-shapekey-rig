@@ -3,6 +3,8 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('뷰포트 가볍게: 켜짐', 'Light viewport: On', 'ビューポートを軽く: オン', '轻量视图：开'),
+    ('뷰포트 가볍게: 꺼짐', 'Light viewport: Off', 'ビューポートを軽く: オフ', '轻量视图：关'),
     ('뷰포트에서는 얼굴 캔버스를 매번 얼굴에 다시 붙이지 않고, 기본 자세에서 미리 구워 둔 모양이 얼굴을 따라가게 합니다. 리그를 움직이거나 재생할 때 훨씬 가볍습니다. 렌더에서는 지금처럼 실제 얼굴 표면에 딱 맞습니다. 캔버스나 띄우기 값을 바꾸면 잠시 뒤 자동으로 다시 굽습니다',
      'In the viewport the face canvas is not re-wrapped onto the face every frame; a shape baked once in the rest pose follows the face instead. Much lighter when moving the rig or playing back. Renders still fit the real face surface exactly. After the canvas or its lift changes, it is re-baked automatically a moment later',
      'ビューポートでは顔キャンバスを毎フレーム顔に貼り直さず、レストポーズで一度ベイクした形が顔に追従します。リグを動かしたり再生するときにずっと軽くなります。レンダリングでは今までどおり実際の顔の表面にぴったり合います。キャンバスや浮かせる値を変えると、少しあとで自動的にベイクし直します',
