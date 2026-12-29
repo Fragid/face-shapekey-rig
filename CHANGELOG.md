@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.449
+
+- **Emote mirror** — each emote slot can show a flipped copy on the other
+  side of the plane centre. Slot layers are now always built with the
+  symmetry-copy branch (`sym_built`, emote `MAT_VER` 4) and the existing
+  per-layer `_Mirror` rig value switches it, so it can be keyed.
+  - N panel: a **Symmetric** button on each slot row (`fskr.emote_sym`).
+  - Viewport grid: Ctrl+click a cell that is on.
+  - Shift+click copies inherit the state; a freshly turned-on slot starts
+    with it off.
+- tests: emote mirror (73 checks).
+
 ## v1.0.448
 
 - Fix (mesh parts): a pin placed while the part was moved by its parent

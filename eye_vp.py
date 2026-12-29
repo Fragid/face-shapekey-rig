@@ -1063,8 +1063,9 @@ def _msg_clear():
     return 0.5
 
 
-def cell_click(context, s, st, cell, dup=False):
+def cell_click(context, s, st, cell, dup=False, sym=False):
     """칸을 누름: 켜져 있으면 끄고, 꺼져 있으면 빈 슬롯에 넣어 켠다 (3개까지).
+    sym(Ctrl+클릭) = 켜진 칸의 좌우 대칭을 켜고 끈다.
     → "on" / "off" / "full" / ""."""
     from . import emote as EM
     rig = s.rig
@@ -1075,7 +1076,10 @@ def cell_click(context, s, st, cell, dup=False):
     est = EM.stack(s, g["est"])
     if est is None:
         return ""
-    act = EM.toggle(rig, est, cell, _autokey(), dup=dup)
+    if sym and EM.slots_of(rig, est, cell):
+        act = "on" if EM.sym_toggle_cell(rig, est, cell, _autokey()) else ""
+    else:
+        act = EM.toggle(rig, est, cell, _autokey(), dup=dup)
     if act == "full":       # 슬롯이 다 참: 아래 상태 줄에 잠깐 알림
         try:
             import time
@@ -1103,13 +1107,14 @@ class FSKR_GT_emote_grid(bpy.types.Gizmo):
     누르면 그 칸을 켜고 끈다. (칸마다 하나씩 만든다)"""
     bl_idname = "FSKR_GT_emote_grid"
 
-    __slots__ = ("uid", "cell", "shape", "dup")
+    __slots__ = ("uid", "cell", "shape", "dup", "sym")
 
     def setup(self):
         self.shape = self.new_custom_shape('TRIS', _QUAD)
         self.uid = ""
         self.cell = -1
         self.dup = False
+        self.sym = False
 
     def draw(self, context):
         if self.is_highlight:       # 마우스를 올린 칸만 살짝 밝아짐
@@ -1120,6 +1125,7 @@ class FSKR_GT_emote_grid(bpy.types.Gizmo):
 
     def invoke(self, context, event):
         self.dup = bool(event.shift)    # Shift + 클릭 = 같은 칸을 하나 더
+        self.sym = bool(event.ctrl)     # Ctrl + 클릭 = 좌우 대칭 켜고 끄기
         return {'RUNNING_MODAL'}
 
     def modal(self, context, event, tweak):
@@ -1134,7 +1140,8 @@ class FSKR_GT_emote_grid(bpy.types.Gizmo):
             if st is None:
                 return
             if cell_click(context, s, st, self.cell,
-                          getattr(self, "dup", False)) in ("on", "off"):
+                          getattr(self, "dup", False),
+                          getattr(self, "sym", False)) in ("on", "off"):
                 try:
                     bpy.ops.ed.undo_push(message="Emote")
                 except Exception:

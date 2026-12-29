@@ -3,6 +3,12 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('감정표현 좌우 대칭', 'Mirror emote', '感情表現の左右対称', '表情左右对称'),
+    ('뷰포트 격자: 켜진 칸을 Ctrl+클릭 = 좌우 대칭', 'Viewport grid: Ctrl+click a cell that is on = mirror', 'ビューポートのグリッド: オンのマスを Ctrl+クリック = 左右対称', '视图网格：Ctrl+点击已开启的格子 = 左右对称'),
+    ('이 슬롯의 감정표현을 얼굴 가운데 기준 반대쪽에도 뒤집어서 보여 줍니다 (양 볼의 홍조처럼). 뷰포트 격자에서는 켜진 칸을 Ctrl+클릭. 자동 키가 켜져 있으면 키가 찍힙니다',
+     'Also shows this slot\'s emote flipped on the other side of the face (like a blush on both cheeks). In the viewport grid, Ctrl+click a cell that is on. Inserts a key when Auto Keying is on',
+     'このスロットの感情表現を、顔の中央を基準に反対側にも反転して表示します（両頬の赤みのように）。ビューポートのグリッドではオンのマスを Ctrl+クリック。自動キーがオンならキーが打たれます',
+     '将此槽位的表情以脸部中线为准在另一侧也翻转显示（如两颊的红晕）。在视图网格中 Ctrl+点击已开启的格子。开启自动关键帧时会插入关键帧'),
     ('Face Rig 켜기', 'Face Rig on', 'Face Rig を有効', '启用 Face Rig'),
     ('Face Rig: 켜짐', 'Face Rig: On', 'Face Rig: オン', 'Face Rig：开'),
     ('Face Rig: 꺼짐 (뷰포트에서 숨김)', 'Face Rig: Off (hidden in viewport)', 'Face Rig: オフ（ビューポートで非表示）', 'Face Rig：关（视图中隐藏）'),

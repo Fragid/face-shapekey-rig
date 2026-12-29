@@ -17,7 +17,7 @@ from .core import PV, VT
 from .core import _EN, _JA, _ZH, _redraw_ui, _tr
 from .quiet import note as _quiet
 
-MAT_VER = 3         # 3: 끄는 중인 회전도 Plane 오브젝트 값으로
+MAT_VER = 4         # 4: 슬롯마다 좌우 대칭 복사본 (3: 끄는 중인 회전도 Plane 값으로)
 SLOTS = 3           # 동시에 띄울 수 있는 감정표현 수
 SLOT_COLORS = ((1.00, 0.82, 0.12), (0.25, 0.85, 1.00), (1.00, 0.45, 0.75))
 SIZE_MAX = 0.6      # 크기 슬라이더 오른쪽 끝 (캔버스 폭 대비)
@@ -422,6 +422,72 @@ def slot_set(rig, est, k, cell, key=False):
     return True
 
 
+def _sym_prop(est, L):
+    try:
+        ast, aL = EY._anim_source(bpy.context.scene.fskr, est, L)
+    except Exception:
+        ast, aL = est, L
+    return ast, aL, EY._p_sym(ast, aL)
+
+
+def sym(rig, est, k):
+    """슬롯 k의 좌우 대칭 (반대쪽에 거울 복사본) 이 켜져 있는가."""
+    L = slots(est)[k]
+    if L is None or rig is None:
+        return False
+    try:
+        return float(PV(rig).get(_sym_prop(est, L)[2], 0.0)) >= 0.5
+    except Exception:
+        return False
+
+
+def set_sym(rig, est, k, on, key=False):
+    """슬롯 k의 좌우 대칭을 켜거나 끔: Plane 가운데 기준 반대쪽에 뒤집힌 복사본.
+    리그 값이라 키 · 표정에 들어감 (Constant)."""
+    L = slots(est)[k]
+    if L is None or rig is None:
+        return False
+    if on and not L.get("sym_built"):
+        # 예전 파일: 대칭 복사본이 아직 재질에 없음 → 한 번 다시 만든다
+        try:
+            s9 = bpy.context.scene.fskr
+            g9 = grid(est)
+            sh9 = next((x for x in est.sheets
+                        if g9 and x.uid == g9["sheet"]), None)
+            if sh9 is not None:
+                register_sheet(s9, est, sh9)
+                L = slots(est)[k]
+        except Exception:
+            _quiet()
+    ast, aL, p = _sym_prop(est, L)
+    EY._ensure_anim_props(rig, ast, aL)
+    PV(rig)[p] = 1.0 if on else 0.0
+    PV(rig)[EY._p_side(ast, aL)] = 0.0      # 보일 쪽: 양쪽
+    L["sym"] = bool(on)
+    if key:
+        _key(rig, p, True)
+    VT(rig)
+    try:
+        ob = EY._canvas_ob(est)
+        if ob is not None:
+            ob.update_tag()
+    except Exception:
+        _quiet()
+    return True
+
+
+def sym_toggle_cell(rig, est, cell, key=False):
+    """이 칸을 보여 주는 슬롯들의 좌우 대칭을 한꺼번에 뒤집음.
+    → "on" / "off" / ""(켜져 있지 않은 칸)."""
+    ks = slots_of(rig, est, cell)
+    if not ks:
+        return ""
+    on = not all(sym(rig, est, k) for k in ks)
+    for k in ks:
+        set_sym(rig, est, k, on, key)
+    return "on" if on else "off"
+
+
 def slots_of(rig, est, cell):
     """이 칸을 보여 주고 있는 슬롯 번호들."""
     return [k for k in range(SLOTS) if slot_cell(rig, est, k) == cell]
@@ -604,6 +670,10 @@ def toggle(rig, est, cell, key=False, dup=False):
         if slots(est)[k] is not None and slot_cell(rig, est, k) < 0:
             slot_set(rig, est, k, cell, key)
             plane_show(est)     # 켰는데 Plane 이 숨겨져 있으면 안 보이니까
+            # 좌우 대칭: 새로 켠 슬롯은 꺼진 채로, 복사(Shift)면 원래 것과 같게
+            want9 = sym(rig, est, have[-1]) if have else False
+            if sym(rig, est, k) != want9:
+                set_sym(rig, est, k, want9, key)
             if have:            # 복사: 원래 것과 같은 크기, 조금 옆자리
                 src = have[-1]
                 Ls, Ld = slots(est)[src], slots(est)[k]
@@ -728,6 +798,9 @@ def register_sheet(s, est, sh):
                 new.append(k)
                 changed = True
             L = slots(est)[k]
+            if not L.get("sym_built"):  # 좌우 대칭 복사본을 늘 만들어 둠 (값으로 켜고 끔)
+                L["sym_built"] = True
+                changed = True
             if L.get("sheet") != sh.uid or L.image != sh.image or \
                     int(L.cols) != cols or int(L.rows) != rows:
                 L["sheet"] = sh.uid
@@ -879,6 +952,27 @@ class FSKR_OT_emote_toggle(bpy.types.Operator):
                         % SLOTS)
         _redraw_ui(context)
         return {'FINISHED'} if r in ("on", "off") else {'CANCELLED'}
+
+
+class FSKR_OT_emote_sym(bpy.types.Operator):
+    bl_idname = "fskr.emote_sym"
+    bl_label = "감정표현 좌우 대칭"
+    bl_description = ("이 슬롯의 감정표현을 얼굴 가운데 기준 반대쪽에도 뒤집어서 "
+                      "보여 줍니다 (양 볼의 홍조처럼). 뷰포트 격자에서는 켜진 칸을 "
+                      "Ctrl+클릭. 자동 키가 켜져 있으면 키가 찍힙니다")
+    bl_options = {'REGISTER', 'UNDO'}
+    uid: bpy.props.StringProperty(options={'SKIP_SAVE'})
+    slot: bpy.props.IntProperty(default=0, options={'SKIP_SAVE'})
+
+    def execute(self, context):
+        s = context.scene.fskr
+        est = stack(s, self.uid)
+        if est is None or s.rig is None or not (0 <= self.slot < SLOTS):
+            return {'CANCELLED'}
+        key = bool(context.scene.tool_settings.use_keyframe_insert_auto)
+        set_sym(s.rig, est, self.slot, not sym(s.rig, est, self.slot), key)
+        _redraw_ui(context)
+        return {'FINISHED'}
 
 
 class FSKR_OT_emote_clear(bpy.types.Operator):
@@ -1129,6 +1223,7 @@ def draw(lay, s):
     g.active = False
     g.scale_y = 0.8
     g.label(text=_tr("동시에 %d개까지 · ●번호 = 아래 슬롯 번호") % SLOTS)
+    g.label(text=_tr("뷰포트 격자: 켜진 칸을 Ctrl+클릭 = 좌우 대칭"))
     if rig is not None:
         col.separator(factor=0.5)
         for k, L in enumerate(slots(est)):
@@ -1141,6 +1236,9 @@ def draw(lay, s):
                 gd["cells"].index(c) + 1)) if c in gd["cells"] else _tr("꺼짐")))
             rr.prop(PV(rig), '["%s"]' % EY._p_sx(est, L), text=_tr("가로"))
             rr.prop(PV(rig), '["%s"]' % EY._p_sy(est, L), text=_tr("세로"))
+            op9 = rr.operator("fskr.emote_sym", text=_tr("대칭"),
+                              icon='MOD_MIRROR', depress=sym(rig, est, k))
+            op9.uid, op9.slot = est.uid, k
             rr = col.row(align=True)
             rr.active = c >= 0
             rr.prop(PV(rig), '["%s"]' % EY._p_px(est, L), text="X")
@@ -1201,7 +1299,7 @@ def draw_prepare(lay, s):
     _draw_sheets(col, est, est.uid, (s, est))
 
 
-classes = (FSKR_OT_emote_show, FSKR_OT_emote_use_sheet, FSKR_OT_emote_fix_gaze, FSKR_OT_emote_vp, FSKR_OT_emote_sheet, FSKR_OT_emote_setup, FSKR_OT_emote_toggle,
+classes = (FSKR_OT_emote_show, FSKR_OT_emote_use_sheet, FSKR_OT_emote_fix_gaze, FSKR_OT_emote_vp, FSKR_OT_emote_sheet, FSKR_OT_emote_setup, FSKR_OT_emote_toggle, FSKR_OT_emote_sym,
            FSKR_OT_emote_clear)
 
 _T = (

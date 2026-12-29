@@ -1399,6 +1399,49 @@ def run():
         except Exception as e9h:
             check("hair shadow: Fastest computes from unsubdivided copies in "
                   "the viewport only", False, str(e9h))
+        # ---- 감정표현 좌우 대칭: 슬롯마다 켜고 끔 ----
+        try:
+            from face_shapekey_rig import emote as EM9s, eye as EY9s
+            fx9s = EM9s.fx_stacks(s)
+            est9s = fx9s[0] if fx9s else None
+            gd9s = EM9s.grid(est9s) if est9s is not None else None
+            if not gd9s or len(gd9s["cells"]) < 2 or \
+                    any(q is None for q in EM9s.slots(est9s)):
+                print("  (emote mirror check skipped)")
+            else:
+                keep9s = [(EM9s.slot_cell(rig, est9s, k), EM9s.sym(rig, est9s, k),
+                           EM9s.pos(rig, est9s, k), EM9s.size(rig, est9s, k))
+                          for k in range(EM9s.SLOTS)]
+                for k in range(EM9s.SLOTS):
+                    EM9s.slot_set(rig, est9s, k, -1)
+                c0, c1 = gd9s["cells"][0], gd9s["cells"][1]
+                r9s = [EM9s.toggle(rig, est9s, c0), EM9s.sym(rig, est9s, 0)]
+                r9s.append(EM9s.sym_toggle_cell(rig, est9s, c0))
+                r9s.append(EM9s.sym(rig, est9s, 0))
+                r9s.append(all(bool(q.get("sym_built"))
+                               for q in EM9s.slots(est9s)))
+                mat9s = EY9s._canvas_ob(est9s).material_slots[0].material
+                L9s = EM9s.slots(est9s)[0]
+                r9s.append(any(n.name.startswith("EYSD_%s_%s_1" % (
+                    est9s.uid, L9s.lid)) for n in mat9s.node_tree.nodes))
+                r9s.append(EM9s.toggle(rig, est9s, c0, dup=True))
+                r9s.append(EM9s.sym(rig, est9s, 1))         # 복사는 물려받음
+                for k in range(EM9s.SLOTS):
+                    EM9s.slot_set(rig, est9s, k, -1)
+                r9s.append(EM9s.toggle(rig, est9s, c1))
+                r9s.append(EM9s.sym(rig, est9s, 0))         # 새로 켠 것은 꺼짐
+                r9s.append(EM9s.sym_toggle_cell(rig, est9s, c0))    # 꺼진 칸
+                for k, (c9, sy9, p9, z9) in enumerate(keep9s):
+                    EM9s.slot_set(rig, est9s, k, c9)
+                    EM9s.set_sym(rig, est9s, k, sy9)
+                    EM9s.set_pos(rig, est9s, k, p9[0], p9[1])
+                check("emote mirror: per-slot switch, copied by Shift, off for "
+                      "a freshly turned-on slot",
+                      r9s == ["on", False, "on", True, True, True, "on", True,
+                              "on", False, ""], str(r9s))
+        except Exception as e9s:
+            check("emote mirror: per-slot switch, copied by Shift, off for a "
+                  "freshly turned-on slot", False, str(e9s))
         # ---- 감정표현 Plane: Solid 모드에서 얼굴을 가리지 않음 ----
         try:
             from face_shapekey_rig import emote as EM9g, eye as EY9g
