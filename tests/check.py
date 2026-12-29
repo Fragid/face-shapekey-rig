@@ -1442,6 +1442,49 @@ def run():
         except Exception as e9s:
             check("emote mirror: per-slot switch, copied by Shift, off for a "
                   "freshly turned-on slot", False, str(e9s))
+        # ---- 컨트롤러 격자의 가림판: 메시가 아니라 이미지 엠프티 (1.0.454) ----
+        try:
+            from face_shapekey_rig import atlas_vp as AV9c, eye_vp as EV9c
+            AV9c.cover_upgrade(bpy.context)      # 옛 파일의 메시 판을 바꿈
+            fx9c = [e for e in s.eyes if e.get("fx")]
+            if fx9c and bpy.data.objects.get(EV9c._img_name(fx9c[0])):
+                EV9c.build(bpy.context, s, fx9c[0])     # 새로 만들 때도
+            cv9c = [o for o in bpy.data.objects
+                    if o.name.startswith("FPSPR_") and o.name.endswith("_cv")]
+            bad9c = [o.name for o in cv9c if not (
+                o.type == 'EMPTY' and o.empty_display_type == 'IMAGE'
+                and o.data is not None and o.data.packed_file is not None
+                and o.hide_render)]
+            # 가림판은 시트 그림 바로 위, 같은 가운데에 있어야 함
+            off9c = []
+            for o in cv9c:
+                sh9c = bpy.data.objects.get(o.name[:-3])
+                if sh9c is None or o.name in bad9c:
+                    continue
+                S9 = float(sh9c.empty_display_size)
+                iw9, ih9 = sh9c.data.size[:]
+                W9, H9 = (S9, S9 * ih9 / iw9) if iw9 >= ih9 else (
+                    S9 * iw9 / ih9, S9)
+                ox9, oy9 = sh9c.empty_image_offset
+                d9 = (sh9c.matrix_world.inverted() @ o.matrix_world).translation
+                off9c.append((round(d9.x - (ox9 * W9 + W9 / 2), 5),
+                              round(d9.y - (oy9 * H9 + H9 / 2), 5),
+                              round(d9.z, 5),
+                              round(float(o.empty_display_size) - S9, 5)))
+            if not cv9c:
+                print("  (controller cover check skipped: no covers)")
+            else:
+                check("controller grid covers are image empties (hidden with "
+                      "overlays), centred on the sheet",
+                      not bad9c and all(
+                          abs(q[0]) < 1e-4 and abs(q[1]) < 1e-4
+                          and 0 < q[2] < 0.01 and abs(q[3]) < 1e-4
+                          for q in off9c),
+                      "%d covers, bad %s, offsets %s" % (len(cv9c), bad9c,
+                                                         off9c))
+        except Exception as e9c:
+            check("controller grid covers are image empties (hidden with "
+                  "overlays), centred on the sheet", False, repr(e9c))
         # ---- 감정표현 자유 변형 (Ctrl+T): 슬롯의 값을 그대로 고침 ----
         try:
             from face_shapekey_rig import emote as EM9x, face_ui as FU9x

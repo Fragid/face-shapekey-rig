@@ -429,6 +429,171 @@ def _cover_mat():
     return m
 
 
+def _cover_from_mask(context, name, mask, size):
+    """mask (세로 × 가로, 0행 = 아래) 가 True 인 곳이 어두운 이미지 엠프티.
+    원점 = 그림 한가운데, size = 긴 변의 길이."""
+    import numpy as np
+    hpx, wpx = mask.shape
+    old = bpy.data.images.get(name)
+    if old is not None:
+        try:
+            bpy.data.images.remove(old)
+        except Exception:
+            _quiet()
+    img = bpy.data.images.new(name, wpx, hpx, alpha=True)
+    px = np.zeros((hpx, wpx, 4), dtype=np.float32)
+    px[mask] = (0.13, 0.13, 0.13, 1.0)
+    img.pixels.foreach_set(px.ravel())
+    try:
+        img.alpha_mode = 'STRAIGHT'
+        img.pack()          # 파일을 다시 열어도 남게
+    except Exception:
+        _quiet()
+    emp = bpy.data.objects.new(name, None)
+    emp.empty_display_type = 'IMAGE'
+    emp.data = img
+    emp.empty_display_size = size
+    emp.empty_image_offset = (-0.5, -0.5)
+    emp.use_empty_image_alpha = True
+    emp.color = (1.0, 1.0, 1.0, 1.0)
+    emp.hide_render = True
+    emp.hide_select = True
+    context.scene.collection.objects.link(emp)
+    return emp
+
+
+def _cover_px(Wg, Hg, cols=1, rows=1):
+    m9 = max(Wg, Hg, 1e-9)
+    return (max(cols * 4, int(round(256 * Wg / m9))),
+            max(rows * 4, int(round(256 * Hg / m9))))
+
+
+def cover_empty(context, name, cols, rows, okset, Wg, Hg):
+    """격자에서 못 고르는 칸을 가리는 어두운 판 (이미지 엠프티).
+
+    1.0.453 까지는 메시였다. 메시는 실제 오브젝트라 오버레이를 끈 뷰포트에도
+    회색 상자로 남았다 (다른 뷰포트에 오버레이가 켜져 있으면 숨길 수도 없음).
+    이미지 엠프티는 시트 그림과 같은 종류라 뷰포트마다 오버레이와 같이 꺼진다.
+    원점 = 격자 한가운데. 가릴 칸이 없으면 None."""
+    okset = set(okset)
+    if cols < 1 or rows < 1 or len(okset) >= cols * rows:
+        return None
+    import numpy as np
+    wpx, hpx = _cover_px(Wg, Hg, cols, rows)
+    cx = np.minimum((np.arange(wpx) * cols) // wpx, cols - 1)
+    ry = rows - 1 - np.minimum((np.arange(hpx) * rows) // hpx, rows - 1)
+    cell = ry[:, None] * cols + cx[None, :]
+    mask = ~np.isin(cell, list(okset))
+    return _cover_from_mask(context, name, mask, max(Wg, Hg))
+
+
+def cover_upgrade(context=None):
+    """옛 파일의 메시 가림판(FPSPR_…_cv)을 이미지 엠프티로 바꿈. 바꾼 개수.
+    가린 자리 · 켜고 끄는 드라이버는 그대로 옮긴다."""
+    import numpy as np
+    context = context or bpy.context
+    n = 0
+    for ob in list(bpy.data.objects):
+        try:
+            nm = ob.name
+            if not (ob.type == 'MESH' and nm.startswith("FPSPR_")
+                    and nm.endswith("_cv")):
+                continue
+            sheet = bpy.data.objects.get(nm[:-3])
+            if sheet is None or sheet.type != 'EMPTY' or sheet.data is None:
+                continue
+            iw, ih = sheet.data.size[:]
+            if iw <= 0 or ih <= 0:
+                continue
+            S = float(sheet.empty_display_size)
+            Wg, Hg = (S, S * ih / iw) if iw >= ih else (S * iw / ih, S)
+            ox, oy = sheet.empty_image_offset
+            # 시트 그림의 네모를 가림판 메시의 좌표로
+            M = ob.matrix_world.inverted() @ sheet.matrix_world
+            a = M @ Vector((ox * Wg, oy * Hg, 0.0))
+            b = M @ Vector((ox * Wg + Wg, oy * Hg + Hg, 0.0))
+            x0, x1 = min(a.x, b.x), max(a.x, b.x)
+            y0, y1 = min(a.y, b.y), max(a.y, b.y)
+            if x1 - x0 < 1e-9 or y1 - y0 < 1e-9:
+                continue
+            wpx, hpx = _cover_px(Wg, Hg)
+            mask = np.zeros((hpx, wpx), dtype=bool)
+            for pl in ob.data.polygons:
+                xs = [ob.data.vertices[i].co.x for i in pl.vertices]
+                ys = [ob.data.vertices[i].co.y for i in pl.vertices]
+                c0 = int(round((min(xs) - x0) / (x1 - x0) * wpx))
+                c1 = int(round((max(xs) - x0) / (x1 - x0) * wpx))
+                r0 = int(round((min(ys) - y0) / (y1 - y0) * hpx))
+                r1 = int(round((max(ys) - y0) / (y1 - y0) * hpx))
+                mask[max(0, r0):max(0, min(hpx, r1)),
+                     max(0, c0):max(0, min(wpx, c1))] = True
+            drv = None
+            ad = ob.animation_data
+            fc = next((f for f in (ad.drivers if ad else ())
+                       if f.data_path == "hide_viewport"), None)
+            if fc is not None:
+                drv = (fc.driver.expression,
+                       [(v.name, v.targets[0].id, v.targets[0].data_path)
+                        for v in fc.driver.variables])
+            par, pt, pb = ob.parent, ob.parent_type, ob.parent_bone
+            hid = bool(ob.hide_viewport) and drv is None and \
+                not ob.get("fskr_ovl_hidden")
+            cen = sheet.matrix_world @ Matrix.Translation(
+                (ox * Wg + Wg / 2.0, oy * Hg + Hg / 2.0, 0.0))
+            # 시트보다 살짝 앞 (옛 판과 같은 높이)
+            dz = (sheet.matrix_world.inverted() @ ob.matrix_world).translation.z
+            me9 = ob.data
+            bpy.data.objects.remove(ob)
+            if me9 is not None and me9.users == 0:
+                bpy.data.meshes.remove(me9)
+            emp = _cover_from_mask(context, nm, mask, max(Wg, Hg))
+            if par is not None:
+                emp.parent = par
+                emp.parent_type = pt
+                if pt == 'BONE':
+                    emp.parent_bone = pb
+                try:
+                    context.view_layer.update()
+                except Exception:
+                    _quiet()
+            emp.matrix_world = cen @ Matrix.Translation(
+                (0.0, 0.0, dz if abs(dz) > 1e-9 else 0.001))
+            if drv is not None:
+                f2 = emp.driver_add("hide_viewport")
+                d = f2.driver
+                d.type = 'SCRIPTED'
+                for vn, idv, dp in drv[1]:
+                    if vn == "oh":      # 오버레이 꺼서 숨기기: 이제 필요 없음
+                        continue
+                    var = d.variables.new()
+                    var.name = vn
+                    var.type = 'SINGLE_PROP'
+                    var.targets[0].id_type = idv.id_type if idv is not None \
+                        else 'OBJECT'
+                    var.targets[0].id = idv
+                    var.targets[0].data_path = dp
+                ex = drv[0]
+                if " or (oh>0.5)" in ex:
+                    ex = ex.replace(" or (oh>0.5)", "")
+                    if ex.startswith("(") and ex.endswith(")"):
+                        ex = ex[1:-1]
+                d.expression = ex
+            else:
+                emp.hide_viewport = hid
+            n += 1
+        except Exception as e:
+            print("FSKR cover upgrade:", e)
+    return n
+
+
+def _cover_upgrade_timer():
+    try:
+        cover_upgrade()
+    except Exception as e:
+        print("FSKR cover upgrade:", e)
+    return None
+
+
 def _exgrid_widget(coll, name, cols, rows, cw, ch, ok):
     """추가 입 격자: 원점 = 왼쪽 위 칸 중심. 못 고르는 칸(입 세트에 쓴 칸·빈 칸)
     에는 X, 왼쪽에 '없음' 칸."""
@@ -1422,40 +1587,15 @@ def vp_build(context, s, it):
                 if tgl:
                     _drv(emp, "hide_viewport", "t>%s" % TH, tv)
                 # 못 고르는 칸(입 세트에 쓴 칸·빈 칸)은 어두운 판으로 가림
-                okset = set(d["ok"])
-                cv, cf = [], []
-                for r9 in range(gr):
-                    for c9 in range(gc):
-                        if r9 * gc + c9 in okset:
-                            continue
-                        x9, y9 = sx + c9 * gw, sy - r9 * gh
-                        b9 = len(cv)
-                        cv += [(x9 - gw / 2, y9 - gh / 2, 0.0),
-                               (x9 + gw / 2, y9 - gh / 2, 0.0),
-                               (x9 + gw / 2, y9 + gh / 2, 0.0),
-                               (x9 - gw / 2, y9 + gh / 2, 0.0)]
-                        cf.append((b9, b9 + 1, b9 + 2, b9 + 3))
-                if cf:
-                    cme = bpy.data.meshes.new(nm["img"] + "_cv")
-                    cme.from_pydata(cv, [], cf)
-                    cme.materials.append(_cover_mat())
-                    cob = bpy.data.objects.new(nm["img"] + "_cv", cme)
-                    cob.hide_render = True
-                    cob.hide_select = True
-                    cob.color = (0.13, 0.13, 0.13, 1.0)
-                    for a9 in ("visible_shadow", "visible_camera"):
-                        try:
-                            setattr(cob, a9, False if a9 == "visible_shadow"
-                                    else True)
-                        except Exception:
-                            _quiet()
-                    context.scene.collection.objects.link(cob)
+                cob = cover_empty(context, nm["img"] + "_cv", gc, gr,
+                                  d["ok"], Wg, Hg)
+                if cob is not None:
                     cob.parent = rig
                     cob.parent_type = 'BONE'
                     cob.parent_bone = nm["f"]
                     context.view_layer.update()
                     cob.matrix_world = fmw @ Matrix.Translation(
-                        (0.0, 0.0, -0.001))
+                        (c_loc.x, c_loc.y, -0.001))
                     if tgl:
                         _drv(cob, "hide_viewport", "t>%s" % TH, tv)
         elif d["kind"] == "pad":
@@ -2527,6 +2667,10 @@ def _navy_tick():
 @bpy.app.handlers.persistent
 def _on_load(*_args):
     _LAST.clear()
+    try:      # 옛 메시 가림판 → 이미지 엠프티
+        bpy.app.timers.register(_cover_upgrade_timer, first_interval=0.6)
+    except Exception:
+        _quiet()
     try:
         bpy.app.timers.register(_navy_tick, first_interval=0.5)
     except Exception:
@@ -2637,6 +2781,7 @@ def vp_register():
     app_handler_add(h.frame_change_post, _on_frame)
     app_handler_add(h.load_post, _on_load)
     try:      # 애드온을 갈아 끼운 직후에도 열려 있는 파일의 남색을 걷어 냄
+        bpy.app.timers.register(_cover_upgrade_timer, first_interval=1.2)
         bpy.app.timers.register(_navy_tick, first_interval=1.0)
     except Exception:
         _quiet()

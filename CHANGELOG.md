@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.454
+
+- Fix: gray boxes left in a viewport with overlays off. The covers over
+  unselectable cells of the mouth and emote controller grids were mesh
+  objects (`FPSPR_*_cv`), so they stayed when overlays hid the controllers
+  and sheet images; the earlier global hide only worked when no 3D viewport
+  at all had overlays on. Covers are now image empties with a packed mask
+  image (`atlas_vp.cover_empty`), which follow each viewport's overlays.
+- Old files: `atlas_vp.cover_upgrade` converts existing mesh covers on load
+  and after install (same cells, position, parent bone and toggle driver).
+
 ## v1.0.453
 
 - Emote panel: per-slot Key button and a key-all button (`fskr.emote_key`,

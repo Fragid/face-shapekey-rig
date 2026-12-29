@@ -666,31 +666,16 @@ def build(context, s, st):
                 (g["xg0"] + Wg / 2.0, -Hg / 2.0, -0.002))
             if tv is not None:
                 _drv(emp, "hide_viewport", "t>%s" % (TGL / 2), tv)
-            ok = set(g["cells"])
-            cvs, cfs = [], []
-            for r9 in range(g["rows"]):
-                for c9 in range(g["cols"]):
-                    if r9 * g["cols"] + c9 in ok:
-                        continue
-                    xa, ya = g["xg0"] + c9 * cw, -r9 * ch
-                    b9 = len(cvs)
-                    cvs += [(xa, ya - ch, 0.0), (xa + cw, ya - ch, 0.0),
-                            (xa + cw, ya, 0.0), (xa, ya, 0.0)]
-                    cfs.append((b9, b9 + 1, b9 + 2, b9 + 3))
-            if cfs:
-                cme = bpy.data.meshes.new(_img_name(st) + "_cv")
-                cme.from_pydata(cvs, [], cfs)
-                cme.materials.append(_cover_mat())
-                cob = bpy.data.objects.new(_img_name(st) + "_cv", cme)
-                cob.hide_render = True
-                cob.hide_select = True
-                cob.color = (0.13, 0.13, 0.13, 1.0)
-                context.scene.collection.objects.link(cob)
+            from .atlas_vp import cover_empty
+            cob = cover_empty(context, _img_name(st) + "_cv", g["cols"],
+                              g["rows"], g["cells"], Wg, Hg)
+            if cob is not None:
                 cob.parent = rig
                 cob.parent_type = 'BONE'
                 cob.parent_bone = fname
                 context.view_layer.update()
-                cob.matrix_world = fmw @ Matrix.Translation((0, 0, -0.001))
+                cob.matrix_world = fmw @ Matrix.Translation(
+                    (g["xg0"] + Wg / 2.0, -Hg / 2.0, -0.001))
                 if tv is not None:
                     _drv(cob, "hide_viewport", "t>%s" % (TGL / 2), tv)
     # 왼쪽 글자 열: 레일의 위 끝 · 아래 끝이 무엇인지 (모두 같은 열에 맞춤)
