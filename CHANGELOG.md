@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.450
+
+- **Emote free transform** — the Ctrl+T style transform box now works on
+  emote slots. `fskr.emote_transform_key` (Ctrl+T in Object and Pose mode)
+  picks the emote under the mouse (`face_ui.emote_pick`) and starts
+  `fskr.part_transform` on its slot layer; it passes through when the mouse
+  is not over the emote plane. `fskr.emote_transform` is the per-slot
+  button in the N panel.
+- The transform treats emote slot layers as plain layers (no per-cell
+  placement table, no scale lock) so it edits the same position / size /
+  rotation values as the sliders.
+- tests: emote free transform values (74 checks on files with emotes).
+
 ## v1.0.449
 
 - **Emote mirror** — each emote slot can show a flipped copy on the other

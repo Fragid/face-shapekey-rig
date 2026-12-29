@@ -292,9 +292,18 @@ def register():
         # 캔버스를 고른 오브젝트 모드에서 Ctrl+T = 파츠 자유 변형
         # (캔버스가 아니면 poll이 막혀 원래 Ctrl+T로 넘어감)
         km3 = kc.keymaps.new(name='Object Mode', space_type='EMPTY')
+        # 먼저: 마우스 아래에 켜진 감정표현이 있으면 그것을 자유 변형
+        # (없으면 PASS_THROUGH 로 아래 항목 · 원래 Ctrl+T 에 넘김)
+        kmi = km3.keymap_items.new("fskr.emote_transform_key", 'T', 'PRESS',
+                                   ctrl=True)
+        addon_keymaps.append((km3, kmi))
         kmi = km3.keymap_items.new("fskr.part_transform_key", 'T', 'PRESS',
                                    ctrl=True)
         addon_keymaps.append((km3, kmi))
+        km4 = kc.keymaps.new(name='Pose', space_type='EMPTY')
+        kmi = km4.keymap_items.new("fskr.emote_transform_key", 'T', 'PRESS',
+                                   ctrl=True)
+        addon_keymaps.append((km4, kmi))
     atlas_register()
     vp_register()
     over_register()

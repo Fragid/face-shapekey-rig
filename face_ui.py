@@ -4514,12 +4514,15 @@ class _PartTransformBase:
         if self.cell:
             return [L.cell_px, L.cell_py, L.cell_sx, L.cell_sy, L.cell_rot]
         sx = float(PV(rig).get(P[3], 1.0))
-        sy = float(L.size_y_lk) if L.scale_lock else float(PV(rig).get(P[4], 1.0))
+        sy = float(L.size_y_lk) if (L.scale_lock and not getattr(
+            self, "emo", False)) else float(PV(rig).get(P[4], 1.0))
         return [float(PV(rig).get(P[1], 0.0)), float(PV(rig).get(P[2], 0.0)), sx, sy,
                 float(PV(rig).get(P[5], 0.0))]
 
     def _locked(self):
         L = self._L()
+        if getattr(self, "emo", False):
+            return False
         if self.cell:
             return bool(L.cell_lock)
         return bool(L.scale_lock)
@@ -4562,7 +4565,7 @@ class _PartTransformBase:
         else:
             PV(rig)[P[1]], PV(rig)[P[2]], PV(rig)[P[5]] = px, py, rot
             PV(rig)[P[3]] = sx
-            if not L.scale_lock:
+            if not L.scale_lock or getattr(self, "emo", False):
                 PV(rig)[P[4]] = sy
             VT(rig)
         self.cur = list(v)
@@ -5048,6 +5051,11 @@ class _PartTransformBase:
         ast, aL = EY._anim_source(s, st, L)
         self.P = EY._anim_props(ast, aL)
         self.cell = EY.cell_table(s, st, L) is not None
+        # 감정표현 슬롯: 칸별 배치가 아니라 슬롯의 값(위치 · 크기 · 회전)을 그대로
+        # 고친다 (N 패널 · 뷰포트 슬라이더와 같은 값)
+        self.emo = L.get("emo_slot") is not None
+        if self.emo:
+            self.cell = False
         self.c = Vector(EY._pivot_eff(L))
         # 고정 이동분 (마커·부모·시선): -(move 노드 위치) - 리그 위치
         mat = ob.active_material
@@ -5292,6 +5300,141 @@ class FSKR_OT_part_transform_key(_PartTransformBase, bpy.types.Operator):
         return (s.rig is not None and ob is not None
                 and context.mode == 'OBJECT'
                 and any(ob.name == e.target for e in s.eyes))
+
+
+def emote_pick(context, s, mp):
+    """마우스(영역 좌표) 아래의 켜진 감정표현 슬롯 → (스택, 레이어, 슬롯 번호).
+    상자 안이면 그 슬롯(겹치면 작은 것), 아니면 감정표현 Plane 위에 있을 때
+    가장 가까운 슬롯. Plane 밖이거나 켜진 게 없으면 None."""
+    from bpy_extras import view3d_utils as V
+    from . import emote as EM
+    area, reg = _xf_region(context)
+    if reg is None or s.rig is None:
+        return None
+    rv3d = area.spaces.active.region_3d
+    mpv = Vector(mp)
+    best = None
+    for est in EM.fx_stacks(s):
+        ob = EY._canvas_ob(est)
+        if ob is None or ob.hide_viewport or not ob.visible_get():
+            continue
+        um = _UVMap(context, ob, est.uv_map)
+
+        def scr(u, v):
+            w = um.world(u, v)
+            return V.location_3d_to_region_2d(reg, rv3d, w) \
+                if w is not None else None
+        pl = [scr(u, v) for u, v in ((0.02, 0.02), (0.98, 0.02),
+                                     (0.98, 0.98), (0.02, 0.98))]
+        if any(p is None for p in pl):
+            continue
+        inside = (min(p.x for p in pl) <= mpv.x <= max(p.x for p in pl)
+                  and min(p.y for p in pl) <= mpv.y <= max(p.y for p in pl))
+        for k, L in enumerate(EM.slots(est)):
+            if L is None or EM.slot_cell(s.rig, est, k) < 0:
+                continue
+            o = part_space(context, s, est, L)
+            if o is None:
+                continue
+            bq = o._box_q()
+            uvs = [o._q2uv((u, v)) for u in (bq[0], bq[1])
+                   for v in (bq[2], bq[3])]
+            sets = [uvs]
+            if EM.sym(s.rig, est, k):       # 좌우 대칭 복사본도 잡힘
+                sets.append([Vector((1.0 - q.x, q.y)) for q in uvs])
+            for us in sets:
+                ps = [scr(q.x, q.y) for q in us]
+                if any(p is None for p in ps):
+                    continue
+                x0, x1 = min(p.x for p in ps) - 10, max(p.x for p in ps) + 10
+                y0, y1 = min(p.y for p in ps) - 10, max(p.y for p in ps) + 10
+                c = Vector(((x0 + x1) / 2, (y0 + y1) / 2))
+                hit = x0 <= mpv.x <= x1 and y0 <= mpv.y <= y1
+                if not hit and not inside:
+                    continue
+                # 상자 안이 먼저 (작은 상자 우선), 그다음 가까운 순
+                rank = (0, (x1 - x0) * (y1 - y0)) if hit \
+                    else (1, (c - mpv).length)
+                if best is None or rank < best[0]:
+                    best = (rank, est, L, k)
+    return best[1:] if best else None
+
+
+class FSKR_OT_emote_transform(bpy.types.Operator):
+    bl_idname = "fskr.emote_transform"
+    bl_label = "감정표현 자유 변형"
+    bl_description = ("포토샵 Ctrl+T처럼 뷰포트에서 이 감정표현을 옮기고, 크기를 "
+                      "바꾸고, 돌립니다. Enter 확정 · Esc 취소. 뷰포트에서는 "
+                      "켜진 감정표현 위에 마우스를 두고 Ctrl+T")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    slot: bpy.props.IntProperty(default=-1, options={'HIDDEN', 'SKIP_SAVE'})
+
+    @classmethod
+    def poll(cls, context):
+        s = context.scene.fskr
+        return s.rig is not None and len(s.eyes) > 0 and _XF.get("op") is None
+
+    def invoke(self, context, event):
+        from . import emote as EM
+        s = context.scene.fskr
+        est = EY._find(s, self.uid)
+        L = EM.slots(est)[self.slot] if est is not None and \
+            0 <= self.slot < EM.SLOTS else None
+        if L is None or EM.slot_cell(s.rig, est, self.slot) < 0:
+            self.report({'WARNING'}, _tr("먼저 감정표현을 켜세요"))
+            return {'CANCELLED'}
+        ob = EY._canvas_ob(est)
+        if ob is None or ob.hide_viewport or not ob.visible_get():
+            self.report({'WARNING'}, _tr(
+                "감정표현 Plane 이 숨겨져 있습니다 (Material Preview 나 "
+                "Rendered 로 바꾸세요)"))
+            return {'CANCELLED'}
+        return bpy.ops.fskr.part_transform('INVOKE_DEFAULT', uid=est.uid,
+                                           lid=L.lid)
+
+    def execute(self, context):
+        return {'CANCELLED'}
+
+
+class FSKR_OT_emote_transform_key(bpy.types.Operator):
+    """Ctrl+T: 마우스 아래에 켜진 감정표현이 있으면 그것을 자유 변형
+    (없으면 원래 Ctrl+T로 넘어감)."""
+    bl_idname = "fskr.emote_transform_key"
+    bl_label = "감정표현 자유 변형 (Ctrl+T)"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        try:
+            s = context.scene.fskr
+            if s.rig is None or not s.addon_on or _XF.get("op") is not None:
+                return False
+            if context.area is None or context.area.type != 'VIEW_3D':
+                return False
+            from . import emote as EM
+            return any(EM.slot_cell(s.rig, est, k) >= 0
+                       for est in EM.fx_stacks(s) for k in range(EM.SLOTS))
+        except Exception:
+            return False
+
+    def invoke(self, context, event):
+        try:
+            s = context.scene.fskr
+            hit = emote_pick(context, s, (event.mouse_region_x,
+                                          event.mouse_region_y))
+        except Exception as e:
+            print("FSKR emote pick:", e)
+            hit = None
+        if hit is None:
+            return {'PASS_THROUGH'}
+        est, L, _k = hit
+        return bpy.ops.fskr.part_transform('INVOKE_DEFAULT', uid=est.uid,
+                                           lid=L.lid)
+
+    def execute(self, context):
+        return {'PASS_THROUGH'}
 
 
 class _QSpace(_PartTransformBase):
@@ -5806,6 +5949,8 @@ class FSKR_OT_pin_tool(_PartTransformBase, bpy.types.Operator):
 
 face_classes = face_classes + (FSKR_OT_part_transform,
                                FSKR_OT_part_transform_key,
+                               FSKR_OT_emote_transform,
+                               FSKR_OT_emote_transform_key,
                                FSKR_OT_pin_reset, FSKR_OT_pin_key,
                                FSKR_OT_pin_tool)
 

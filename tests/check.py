@@ -1442,6 +1442,50 @@ def run():
         except Exception as e9s:
             check("emote mirror: per-slot switch, copied by Shift, off for a "
                   "freshly turned-on slot", False, str(e9s))
+        # ---- 감정표현 자유 변형 (Ctrl+T): 슬롯의 값을 그대로 고침 ----
+        try:
+            from face_shapekey_rig import emote as EM9x, face_ui as FU9x
+            from face_shapekey_rig import eye as EY9x, core as CO9x
+            fx9x = EM9x.fx_stacks(s)
+            est9x = fx9x[0] if fx9x else None
+            gd9x = EM9x.grid(est9x) if est9x is not None else None
+            L9x = EM9x.slots(est9x)[0] if gd9x else None
+            if L9x is None:
+                print("  (emote free transform check skipped)")
+            else:
+                k9x = (EM9x.slot_cell(rig, est9x, 0), EM9x.pos(rig, est9x, 0),
+                       float(CO9x.PV(rig).get(EY9x._p_sx(est9x, L9x), 0.15)),
+                       float(CO9x.PV(rig).get(EY9x._p_sy(est9x, L9x), 0.15)),
+                       EM9x.rot(rig, est9x, 0))
+                EM9x.slot_set(rig, est9x, 0, gd9x["cells"][0])
+                o9x = FU9x.part_space(bpy.context, s, est9x, L9x)
+                c9x = o9x._get()
+                o9x.cur = c9x
+                o9x._set([c9x[0] - 0.1, c9x[1] + 0.05, c9x[2] * 1.5,
+                          c9x[3] * 2.0, 30.0])
+                g9x = (EM9x.pos(rig, est9x, 0),
+                       float(CO9x.PV(rig).get(EY9x._p_sx(est9x, L9x))),
+                       float(CO9x.PV(rig).get(EY9x._p_sy(est9x, L9x))),
+                       EM9x.rot(rig, est9x, 0))
+                ok9x = (o9x.emo and not o9x.cell and not o9x._locked()
+                        and abs(g9x[0][0] - (c9x[0] - 0.1)) < 1e-5
+                        and abs(g9x[0][1] - (c9x[1] + 0.05)) < 1e-5
+                        and abs(g9x[1] - c9x[2] * 1.5) < 1e-5
+                        and abs(g9x[2] - c9x[3] * 2.0) < 1e-5
+                        and abs(g9x[3] - 30.0) < 1e-4)
+                EM9x.set_pos(rig, est9x, 0, k9x[1][0], k9x[1][1])
+                CO9x.PV(rig)[EY9x._p_sx(est9x, L9x)] = k9x[2]
+                CO9x.PV(rig)[EY9x._p_sy(est9x, L9x)] = k9x[3]
+                EM9x.set_rot(rig, est9x, 0, k9x[4])
+                EM9x.slot_set(rig, est9x, 0, k9x[0])
+                check("emote free transform edits the slot's own position, "
+                      "size and rotation",
+                      ok9x and hasattr(bpy.types, "FSKR_OT_emote_transform_key")
+                      and hasattr(bpy.types, "FSKR_OT_emote_transform"),
+                      "start %s -> %s" % ([round(q, 4) for q in c9x], g9x))
+        except Exception as e9x:
+            check("emote free transform edits the slot's own position, size "
+                  "and rotation", False, str(e9x))
         # ---- 감정표현 Plane: Solid 모드에서 얼굴을 가리지 않음 ----
         try:
             from face_shapekey_rig import emote as EM9g, eye as EY9g

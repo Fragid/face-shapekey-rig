@@ -3,6 +3,15 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('감정표현 자유 변형', 'Free transform emote', '感情表現の自由変形', '表情自由变换'),
+    ('감정표현 자유 변형 (Ctrl+T)', 'Free transform emote (Ctrl+T)', '感情表現の自由変形 (Ctrl+T)', '表情自由变换 (Ctrl+T)'),
+    ('먼저 감정표현을 켜세요', 'Turn the emote on first', '先に感情表現をオンにしてください', '请先开启表情'),
+    ('감정표현 Plane 이 숨겨져 있습니다 (Material Preview 나 Rendered 로 바꾸세요)', 'The emote plane is hidden (switch to Material Preview or Rendered)', '感情表現 Plane が非表示です（マテリアルプレビューかレンダーに切り替えてください）', '表情 Plane 已隐藏（请切换到材质预览或渲染视图）'),
+    ('뷰포트: 켜진 감정표현 위에서 Ctrl+T = 자유 변형', 'Viewport: Ctrl+T over an emote that is on = free transform', 'ビューポート: オンの感情表現の上で Ctrl+T = 自由変形', '视图：在已开启的表情上按 Ctrl+T = 自由变换'),
+    ('포토샵 Ctrl+T처럼 뷰포트에서 이 감정표현을 옮기고, 크기를 바꾸고, 돌립니다. Enter 확정 · Esc 취소. 뷰포트에서는 켜진 감정표현 위에 마우스를 두고 Ctrl+T',
+     'Move, scale and rotate this emote in the viewport like Photoshop\'s Ctrl+T. Enter = confirm · Esc = cancel. In the viewport, hover an emote that is on and press Ctrl+T',
+     'Photoshop の Ctrl+T のように、ビューポートでこの感情表現を移動 · 拡大縮小 · 回転します。Enter で確定 · Esc でキャンセル。ビューポートではオンの感情表現の上にマウスを置いて Ctrl+T',
+     '像 Photoshop 的 Ctrl+T 一样在视图中移动、缩放和旋转此表情。Enter 确认 · Esc 取消。在视图中将鼠标放在已开启的表情上按 Ctrl+T'),
     ('감정표현 좌우 대칭', 'Mirror emote', '感情表現の左右対称', '表情左右对称'),
     ('뷰포트 격자: 켜진 칸을 Ctrl+클릭 = 좌우 대칭', 'Viewport grid: Ctrl+click a cell that is on = mirror', 'ビューポートのグリッド: オンのマスを Ctrl+クリック = 左右対称', '视图网格：Ctrl+点击已开启的格子 = 左右对称'),
     ('이 슬롯의 감정표현을 얼굴 가운데 기준 반대쪽에도 뒤집어서 보여 줍니다 (양 볼의 홍조처럼). 뷰포트 격자에서는 켜진 칸을 Ctrl+클릭. 자동 키가 켜져 있으면 키가 찍힙니다',

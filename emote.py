@@ -1224,6 +1224,7 @@ def draw(lay, s):
     g.scale_y = 0.8
     g.label(text=_tr("동시에 %d개까지 · ●번호 = 아래 슬롯 번호") % SLOTS)
     g.label(text=_tr("뷰포트 격자: 켜진 칸을 Ctrl+클릭 = 좌우 대칭"))
+    g.label(text=_tr("뷰포트: 켜진 감정표현 위에서 Ctrl+T = 자유 변형"))
     if rig is not None:
         col.separator(factor=0.5)
         for k, L in enumerate(slots(est)):
@@ -1244,6 +1245,9 @@ def draw(lay, s):
             rr.prop(PV(rig), '["%s"]' % EY._p_px(est, L), text="X")
             rr.prop(PV(rig), '["%s"]' % EY._p_py(est, L), text="Y")
             rr.prop(PV(rig), '["%s"]' % EY._p_rot(est, L), text=_tr("회전"))
+            op9 = rr.operator("fskr.emote_transform", text="",
+                              icon='FULLSCREEN_ENTER')
+            op9.uid, op9.slot = est.uid, k
     if rig is not None:
         try:
             from . import emote_plate as EP
