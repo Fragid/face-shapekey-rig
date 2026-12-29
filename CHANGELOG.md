@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.453
+
+- Emote panel: per-slot Key button and a key-all button (`fskr.emote_key`,
+  slot -1 = all three). Keys on/off and cell as Constant plus position,
+  size, rotation, opacity and mirror through `eye.key_layer`. Before this,
+  emotes were only keyed with auto-key on.
+- Emote panel: Opacity slider per slot (the value already existed and
+  drives the shader; it just had no control here).
+- Hint line on how to show an emote only in a frame range.
+
 ## v1.0.452
 
 - Emote slots: the ratio lock can be turned off. Slot layers were always

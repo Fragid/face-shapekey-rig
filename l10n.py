@@ -3,6 +3,20 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('감정표현 키 넣기', 'Key emote', '感情表現にキーを挿入', '插入表情关键帧'),
+    ('키', 'Key', 'キー', '关键帧'),
+    ("이 감정표현 슬롯의 지금 상태 전부(켜짐/꺼짐 · 칸 · 위치 · 크기 · 회전 · 불투명도 · 대칭)를 현재 프레임에 키로 넣습니다. 꺼진 슬롯에 누르면 '꺼짐' 키가 들어갑니다",
+     "Keys everything about this emote slot (on/off · cell · position · size · rotation · opacity · mirror) on the current frame. On a slot that is off, it inserts an 'off' key",
+     'この感情表現スロットの現在の状態すべて（オン/オフ・セル・位置・サイズ・回転・不透明度・対称）を現在のフレームにキーとして挿入します。オフのスロットでは「オフ」のキーが入ります',
+     '把这个表情槽当前的全部状态（开/关 · 格 · 位置 · 大小 · 旋转 · 不透明度 · 对称）在当前帧插入关键帧。对关闭的槽会插入"关闭"关键帧'),
+    ("슬롯 3개의 지금 상태 전부를 현재 프레임에 키로 넣습니다 (꺼진 슬롯은 '꺼짐' 키)",
+     "Keys the current state of all 3 slots on the current frame (slots that are off get an 'off' key)",
+     'スロット3つの現在の状態すべてを現在のフレームにキーとして挿入します（オフのスロットは「オフ」のキー）',
+     '把 3 个槽当前的全部状态在当前帧插入关键帧（关闭的槽插入"关闭"关键帧）'),
+    ('구간에만 쓰기: 시작 전 프레임에서 끄고 키 → 시작에서 켜고 키 → 끝에서 끄고 키',
+     'Only for a range: off + key before the start → on + key at the start → off + key at the end',
+     '区間だけ使う: 開始前のフレームでオフにしてキー → 開始でオンにしてキー → 終了でオフにしてキー',
+     '只在一段内使用: 开始前一帧关闭并打帧 → 开始处开启并打帧 → 结束处关闭并打帧'),
     ('비율 고정: 켬 (L)', 'Keep ratio: on (L)', '比率固定: オン (L)', '锁定比例: 开 (L)'),
     ('비율 고정: 끔 (L)', 'Keep ratio: off (L)', '比率固定: オフ (L)', '锁定比例: 关 (L)'),
     ('기준점 ⊕ 드래그 = 기준점 옮기기   ·   Ctrl+Z 한 단계 되돌리기   ·   L 비율 고정 켜고 끄기   ·   Enter 확정   ·   Esc 취소',

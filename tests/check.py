@@ -1523,6 +1523,55 @@ def run():
                     check("emote ratio lock can be turned off (transform L, "
                           "panel height slider) and cancel restores it",
                           False, repr(e9k))
+                # 키 버튼 · 불투명도 (1.0.453): 구간에서만 보이게 키 잡기
+                try:
+                    H9y = CO9x.PV(rig)
+                    sc9y = bpy.context.scene
+                    f9y = sc9y.frame_current
+                    po9y = EY9x._p_op(est9x, L9x)
+                    pv9y = EY9x._p_vis(est9x, L9x)
+                    op9y = float(H9y[po9y])
+                    had9y = {fc.data_path for fc in CO9x._action_fcurves(
+                        H9y.animation_data)} if H9y.animation_data else set()
+                    EM9x.slot_set(rig, est9x, 0, -1)
+                    sc9y.frame_set(f9y + 1)
+                    r9y = [bpy.ops.fskr.emote_key(uid=est9x.uid, slot=0)]
+                    sc9y.frame_set(f9y + 2)
+                    EM9x.slot_set(rig, est9x, 0, gd9x["cells"][0])
+                    H9y[po9y] = 1.0
+                    bpy.ops.fskr.emote_key(uid=est9x.uid, slot=0)
+                    sc9y.frame_set(f9y + 6)
+                    H9y[po9y] = 0.5
+                    EM9x.slot_set(rig, est9x, 0, -1)
+                    bpy.ops.fskr.emote_key(uid=est9x.uid, slot=0)
+                    got9y = []
+                    for q in (1, 2, 4, 5, 6):
+                        sc9y.frame_set(f9y + q)
+                        got9y.append((EM9x.slot_cell(rig, est9x, 0) >= 0,
+                                      round(float(H9y[po9y]), 2)))
+                    ok9y = (r9y[0] == {'FINISHED'}
+                            and [g[0] for g in got9y] == [False, True, True,
+                                                          True, False]
+                            and got9y[1][1] == 1.0 and got9y[4][1] == 0.5
+                            and 0.5 < got9y[2][1] < 1.0)
+                    # 정리: 이 검사가 만든 F커브만 지움
+                    ad9y = H9y.animation_data
+                    for fc in list(CO9x._action_fcurves(ad9y)):
+                        if fc.data_path not in had9y:
+                            try:
+                                fc.id_data.fcurves.remove(fc)
+                            except Exception:
+                                for kp in reversed(list(fc.keyframe_points)):
+                                    fc.keyframe_points.remove(kp)
+                    sc9y.frame_set(f9y)
+                    H9y[po9y] = op9y
+                    check("emote key button keys on/off (constant), placement "
+                          "and opacity so an emote shows only in a range",
+                          ok9y, str(got9y))
+                except Exception as e9y:
+                    check("emote key button keys on/off (constant), placement "
+                          "and opacity so an emote shows only in a range",
+                          False, repr(e9y))
                 EM9x.set_pos(rig, est9x, 0, k9x[1][0], k9x[1][1])
                 CO9x.PV(rig)[EY9x._p_sx(est9x, L9x)] = k9x[2]
                 CO9x.PV(rig)[EY9x._p_sy(est9x, L9x)] = k9x[3]

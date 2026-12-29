@@ -985,6 +985,49 @@ class FSKR_OT_emote_sym(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def key_slot(s, est, k):
+    """슬롯 k의 지금 상태 전부(켜짐/꺼짐 · 칸 · 위치 · 크기 · 회전 · 불투명도 ·
+    대칭)를 현재 프레임에 키로 넣음. 넣은 키 수."""
+    L = slots(est)[k]
+    if L is None or s.rig is None:
+        return 0
+    n = EY.key_layer(s, est, L)
+    # 켜짐/꺼짐 · 칸은 딱딱 바뀌게 (Constant)
+    _key(s.rig, EY._prop_cell(est, L), True)
+    _key(s.rig, EY._p_vis(est, L), True)
+    return n
+
+
+class FSKR_OT_emote_key(bpy.types.Operator):
+    bl_idname = "fskr.emote_key"
+    bl_label = "감정표현 키 넣기"
+    bl_description = ("이 감정표현 슬롯의 지금 상태 전부(켜짐/꺼짐 · 칸 · 위치 · "
+                      "크기 · 회전 · 불투명도 · 대칭)를 현재 프레임에 키로 넣습니다. "
+                      "꺼진 슬롯에 누르면 '꺼짐' 키가 들어갑니다")
+    bl_options = {'REGISTER', 'UNDO'}
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    slot: bpy.props.IntProperty(default=-1, options={'HIDDEN', 'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, props):
+        if int(getattr(props, "slot", -1)) < 0:
+            return _tr("슬롯 3개의 지금 상태 전부를 현재 프레임에 키로 넣습니다 "
+                       "(꺼진 슬롯은 '꺼짐' 키)")
+        return _tr(cls.bl_description)
+
+    def execute(self, context):
+        s = context.scene.fskr
+        est = stack(s, self.uid)
+        if est is None or s.rig is None:
+            return {'CANCELLED'}
+        ks = range(SLOTS) if self.slot < 0 else [self.slot]
+        n = sum(key_slot(s, est, k) for k in ks if 0 <= k < SLOTS)
+        VT(s.rig)
+        self.report({'INFO'}, _tr("키 삽입: ") + "%d" % n)
+        _redraw_ui(context)
+        return {'FINISHED'} if n else {'CANCELLED'}
+
+
 class FSKR_OT_emote_clear(bpy.types.Operator):
     bl_idname = "fskr.emote_clear"
     bl_label = "감정표현 전부 끄기"
@@ -1204,6 +1247,8 @@ def draw(lay, s):
     col.separator(factor=0.5)
     hr = col.row(align=True)
     hr.label(text=_tr("눌러서 켜고 끄기 (여러 개 동시에)"))
+    ok9 = hr.operator("fskr.emote_key", text="", icon='KEY_HLT')
+    ok9.uid, ok9.slot = est.uid, -1
     hr.operator("fskr.emote_clear", text="", icon='X').uid = est.uid
     icons = {}
     try:        # 준비 탭과 같은 칸 미리보기
@@ -1235,6 +1280,8 @@ def draw(lay, s):
     g.label(text=_tr("동시에 %d개까지 · ●번호 = 아래 슬롯 번호") % SLOTS)
     g.label(text=_tr("뷰포트 격자: 켜진 칸을 Ctrl+클릭 = 좌우 대칭"))
     g.label(text=_tr("뷰포트: 켜진 감정표현 위에서 Ctrl+T = 자유 변형"))
+    g.label(text=_tr("구간에만 쓰기: 시작 전 프레임에서 끄고 키 → 시작에서 켜고 키 "
+                     "→ 끝에서 끄고 키"))
     if rig is not None:
         col.separator(factor=0.5)
         for k, L in enumerate(slots(est)):
@@ -1261,6 +1308,17 @@ def draw(lay, s):
             op9 = rr.operator("fskr.emote_transform", text="",
                               icon='FULLSCREEN_ENTER')
             op9.uid, op9.slot = est.uid, k
+            rr = col.row(align=True)
+            pop9 = EY._p_op(est, L)
+            if pop9 in PV(rig).keys():
+                r9 = rr.row(align=True)
+                r9.active = c >= 0
+                r9.prop(PV(rig), '["%s"]' % pop9, text=_tr("불투명도"),
+                        slider=True)
+            op9 = rr.operator("fskr.emote_key", text=_tr("키"),
+                              icon='KEY_HLT')
+            op9.uid, op9.slot = est.uid, k
+            col.separator(factor=0.3)
     if rig is not None:
         try:
             from . import emote_plate as EP
@@ -1317,7 +1375,7 @@ def draw_prepare(lay, s):
 
 
 classes = (FSKR_OT_emote_show, FSKR_OT_emote_use_sheet, FSKR_OT_emote_fix_gaze, FSKR_OT_emote_vp, FSKR_OT_emote_sheet, FSKR_OT_emote_setup, FSKR_OT_emote_toggle, FSKR_OT_emote_sym,
-           FSKR_OT_emote_clear)
+           FSKR_OT_emote_clear, FSKR_OT_emote_key)
 
 _T = (
     ("감정", "Emote", "感情"),
