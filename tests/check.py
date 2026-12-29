@@ -1467,12 +1467,18 @@ def run():
                        float(CO9x.PV(rig).get(EY9x._p_sx(est9x, L9x))),
                        float(CO9x.PV(rig).get(EY9x._p_sy(est9x, L9x))),
                        EM9x.rot(rig, est9x, 0))
-                ok9x = (o9x.emo and not o9x.cell and not o9x._locked()
+                # 감정표현 슬롯은 비율 고정: 세로 = 가로 × 비율 (세로 값은 표시용)
+                ok9x = (o9x.emo and not o9x.cell and o9x._locked()
                         and abs(g9x[0][0] - (c9x[0] - 0.1)) < 1e-5
                         and abs(g9x[0][1] - (c9x[1] + 0.05)) < 1e-5
                         and abs(g9x[1] - c9x[2] * 1.5) < 1e-5
-                        and abs(g9x[2] - c9x[3] * 2.0) < 1e-5
-                        and abs(g9x[3] - 30.0) < 1e-4)
+                        and abs(g9x[2] - float(L9x.size_y_lk)) < 1e-5
+                        and abs(o9x._get()[3] - float(L9x.size_y_lk)) < 1e-5
+                        and abs(g9x[3] - 30.0) < 1e-4
+                        and issubclass(bpy.types.FSKR_OT_emote_transform_key,
+                                       FU9x._PartTransformBase)
+                        and issubclass(bpy.types.FSKR_OT_emote_transform,
+                                       FU9x._PartTransformBase))
                 EM9x.set_pos(rig, est9x, 0, k9x[1][0], k9x[1][1])
                 CO9x.PV(rig)[EY9x._p_sx(est9x, L9x)] = k9x[2]
                 CO9x.PV(rig)[EY9x._p_sy(est9x, L9x)] = k9x[3]

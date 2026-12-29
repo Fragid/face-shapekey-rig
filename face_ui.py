@@ -4514,15 +4514,12 @@ class _PartTransformBase:
         if self.cell:
             return [L.cell_px, L.cell_py, L.cell_sx, L.cell_sy, L.cell_rot]
         sx = float(PV(rig).get(P[3], 1.0))
-        sy = float(L.size_y_lk) if (L.scale_lock and not getattr(
-            self, "emo", False)) else float(PV(rig).get(P[4], 1.0))
+        sy = float(L.size_y_lk) if L.scale_lock else float(PV(rig).get(P[4], 1.0))
         return [float(PV(rig).get(P[1], 0.0)), float(PV(rig).get(P[2], 0.0)), sx, sy,
                 float(PV(rig).get(P[5], 0.0))]
 
     def _locked(self):
         L = self._L()
-        if getattr(self, "emo", False):
-            return False
         if self.cell:
             return bool(L.cell_lock)
         return bool(L.scale_lock)
@@ -4565,8 +4562,15 @@ class _PartTransformBase:
         else:
             PV(rig)[P[1]], PV(rig)[P[2]], PV(rig)[P[5]] = px, py, rot
             PV(rig)[P[3]] = sx
-            if not L.scale_lock or getattr(self, "emo", False):
+            if not L.scale_lock:
                 PV(rig)[P[4]] = sy
+            elif getattr(self, "emo", False):
+                # 감정표현 슬롯: 화면의 세로는 가로 × 비율 (세로 값은 안 씀).
+                # N 패널의 '세로' 숫자만 그에 맞춰 둔다
+                try:
+                    PV(rig)[P[4]] = float(L.size_y_lk)
+                except Exception:
+                    _quiet()
             VT(rig)
         self.cur = list(v)
 
@@ -5052,7 +5056,7 @@ class _PartTransformBase:
         self.P = EY._anim_props(ast, aL)
         self.cell = EY.cell_table(s, st, L) is not None
         # 감정표현 슬롯: 칸별 배치가 아니라 슬롯의 값(위치 · 크기 · 회전)을 그대로
-        # 고친다 (N 패널 · 뷰포트 슬라이더와 같은 값)
+        # 고친다 (N 패널 · 뷰포트 슬라이더와 같은 값). 크기는 비율 고정
         self.emo = L.get("emo_slot") is not None
         if self.emo:
             self.cell = False
@@ -5360,7 +5364,10 @@ def emote_pick(context, s, mp):
     return best[1:] if best else None
 
 
-class FSKR_OT_emote_transform(bpy.types.Operator):
+class FSKR_OT_emote_transform(_PartTransformBase, bpy.types.Operator):
+    """N 패널의 슬롯 줄 버튼: 그 슬롯을 자유 변형.
+    (1.0.450 은 여기서 fskr.part_transform 을 다시 불렀는데, 그렇게 겹쳐 부르면
+    변형 상자만 그려지고 키 · 마우스를 못 받았음 → 이 오퍼레이터가 직접 변형)"""
     bl_idname = "fskr.emote_transform"
     bl_label = "감정표현 자유 변형"
     bl_description = ("포토샵 Ctrl+T처럼 뷰포트에서 이 감정표현을 옮기고, 크기를 "
@@ -5369,6 +5376,7 @@ class FSKR_OT_emote_transform(bpy.types.Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    lid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
     slot: bpy.props.IntProperty(default=-1, options={'HIDDEN', 'SKIP_SAVE'})
 
     @classmethod
@@ -5391,19 +5399,19 @@ class FSKR_OT_emote_transform(bpy.types.Operator):
                 "감정표현 Plane 이 숨겨져 있습니다 (Material Preview 나 "
                 "Rendered 로 바꾸세요)"))
             return {'CANCELLED'}
-        return bpy.ops.fskr.part_transform('INVOKE_DEFAULT', uid=est.uid,
-                                           lid=L.lid)
-
-    def execute(self, context):
-        return {'CANCELLED'}
+        self.lid = L.lid
+        return _PartTransformBase.invoke(self, context, event)
 
 
-class FSKR_OT_emote_transform_key(bpy.types.Operator):
+class FSKR_OT_emote_transform_key(_PartTransformBase, bpy.types.Operator):
     """Ctrl+T: 마우스 아래에 켜진 감정표현이 있으면 그것을 자유 변형
     (없으면 원래 Ctrl+T로 넘어감)."""
     bl_idname = "fskr.emote_transform_key"
     bl_label = "감정표현 자유 변형 (Ctrl+T)"
     bl_options = {'REGISTER', 'UNDO'}
+
+    uid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    lid: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
 
     @classmethod
     def poll(cls, context):
@@ -5430,11 +5438,8 @@ class FSKR_OT_emote_transform_key(bpy.types.Operator):
         if hit is None:
             return {'PASS_THROUGH'}
         est, L, _k = hit
-        return bpy.ops.fskr.part_transform('INVOKE_DEFAULT', uid=est.uid,
-                                           lid=L.lid)
-
-    def execute(self, context):
-        return {'PASS_THROUGH'}
+        self.uid, self.lid = est.uid, L.lid
+        return _PartTransformBase.invoke(self, context, event)
 
 
 class _QSpace(_PartTransformBase):

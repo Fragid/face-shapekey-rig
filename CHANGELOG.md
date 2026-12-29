@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.451
+
+- Fix (emote free transform, 1.0.450): the box was drawn as a flat line
+  away from the emote. Emote slots are ratio-locked layers (shader height =
+  width x aspect; the Size_Y value is unused) but the transform read
+  Size_Y. It now uses the locked size again and only skips the per-cell
+  placement table; Size_Y is kept in step for display.
+- Fix: the two emote operators started `fskr.part_transform` from inside
+  their own `invoke`. The box was drawn but the nested modal got no input,
+  and Ctrl+Z fell through to Blender's undo, which closed it. Both
+  operators are now transform operators themselves (subclasses of
+  `_PartTransformBase`).
+
 ## v1.0.450
 
 - **Emote free transform** — the Ctrl+T style transform box now works on
