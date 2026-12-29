@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>H Face Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg0:#15161a; --bg1:#1c1d23; --bg2:#24262e; --bg3:#2e313b; --line:#343743;
+  --tx:#e8e9ee; --tx2:#a4a8b6; --tx3:#70758a; --ac:#7c9cff; --ac2:#5b7df0; --key:#ffcf5c; --ok:#58d6a3; --no:#ff7a8a;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg0);color:var(--tx);font-family:"Noto Sans KR","Malgun Gothic",system-ui,sans-serif;font-size:13px;overflow:hidden;user-select:none}
+#app{display:grid;height:100vh;grid-template-rows:46px 1fr 190px;grid-template-columns:250px 1fr 320px;
+  grid-template-areas:"top top top" "left stage right" "time time time"}
+#top{grid-area:top;display:flex;align-items:center;gap:14px;padding:0 16px;background:var(--bg1);border-bottom:1px solid var(--line)}
+#top .logo{font-weight:700;font-size:15px;letter-spacing:.2px}
+#top .logo b{color:var(--ac)}
+#top .file{color:var(--tx2)}
+#top .sp{flex:1}
+.pill{display:flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;background:var(--bg2);color:var(--tx2);font-size:12px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--tx3)}
+.dot.on{background:var(--ok)}
+.btn{border:1px solid var(--line);background:var(--bg2);color:var(--tx);border-radius:8px;padding:6px 12px;font:inherit;cursor:pointer}
+.btn:hover{background:var(--bg3)}
+.btn.pri{background:var(--ac2);border-color:var(--ac2);color:#fff;font-weight:500}
+.btn.pri:hover{background:var(--ac)}
+.btn.sm{padding:4px 9px;font-size:12px;border-radius:7px}
+.btn.on{background:rgba(124,156,255,.18);border-color:var(--ac);color:var(--ac)}
+.btn.key{color:var(--key);border-color:rgba(255,207,92,.45)}
+#left{grid-area:left;background:var(--bg1);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#right{grid-area:right;background:var(--bg1);border-left:1px solid var(--line);overflow:auto}
+.hd{padding:12px 14px 8px;font-size:11px;font-weight:700;letter-spacing:.8px;color:var(--tx3)}
+#parts{overflow:auto;padding:0 8px 10px;flex:1}
+.grp{margin:6px 6px 4px;color:var(--tx3);font-size:11px;display:flex;align-items:center;gap:8px}
+.grp:after{content:"";flex:1;height:1px;background:var(--line)}
+.part{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:8px;cursor:pointer;color:var(--tx2)}
+.part:hover{background:var(--bg2)}
+.part.sel{background:rgba(124,156,255,.16);color:var(--tx)}
+.part canvas{width:30px;height:30px;border-radius:6px;background:#3a3d49;flex:none}
+.part .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.part .tag{font-size:10px;color:var(--tx3)}
+.eye{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:var(--tx2)}
+.eye:hover{background:var(--bg3)}
+.eye.off{color:var(--tx3);opacity:.45}
+#stage{grid-area:stage;position:relative;min-width:0;min-height:0;
+  background:radial-gradient(circle at 50% 40%,#2a2c36 0,#1a1b20 70%)}
+#view{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+#hud{position:absolute;left:14px;top:12px;display:flex;gap:8px}
+#hud2{position:absolute;right:14px;top:12px;display:flex;gap:8px;align-items:center;color:var(--tx3);font-size:12px}
+#hint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:14px;padding:7px 14px;border-radius:10px;background:rgba(20,21,26,.82);color:var(--tx2);font-size:12px;white-space:nowrap}
+kbd{display:inline-block;min-width:20px;padding:1px 6px;margin-right:5px;border-radius:5px;border:1px solid #4a4e5e;border-bottom-width:2px;background:#2b2e38;color:var(--tx);font:inherit;font-size:11px;text-align:center}
+.sec{padding:4px 14px 12px;border-bottom:1px solid var(--line)}
+.sec h3{margin:10px 0 8px;font-size:12px;font-weight:700;color:var(--tx)}
+.title{display:flex;align-items:center;gap:10px;padding:14px 14px 6px}
+.title canvas{width:44px;height:44px;border-radius:9px;background:#3a3d49}
+.title .n{font-size:15px;font-weight:700}
+.title .s{color:var(--tx3);font-size:11px;margin-top:2px}
+.row{display:grid;grid-template-columns:62px 1fr 58px;align-items:center;gap:10px;margin:7px 0}
+.row label{color:var(--tx2)}
+.row output{font-variant-numeric:tabular-nums;text-align:right;color:var(--tx);background:var(--bg2);border-radius:6px;padding:3px 7px}
+.row.keyed output{color:var(--key)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:4px;border-radius:4px;background:var(--bg3);outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--tx);border:3px solid var(--ac2);cursor:pointer}
+.tog{display:flex;gap:8px;flex-wrap:wrap}
+#cells{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+#cells canvas{width:100%;aspect-ratio:1;border-radius:7px;background:#3a3d49;cursor:pointer;border:2px solid transparent}
+#cells canvas:hover{border-color:#565b70}
+#cells canvas.sel{border-color:var(--ac)}
+#time{grid-area:time;background:var(--bg1);border-top:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#tbar{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line)}
+#tbar .fr{font-variant-numeric:tabular-nums;background:var(--bg2);border-radius:7px;padding:5px 10px;min-width:92px;text-align:center}
+#tl{flex:1;width:100%;min-height:0;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="top">
+    <div class="logo"><b>H</b> Face Studio</div>
+    <div class="file" id="fname"></div>
+    <div class="sp"></div>
+    <div class="pill"><span class="dot" id="lk"></span><span id="lkt">Blender 연결 안 됨</span></div>
+    <button class="btn" id="bReset">처음 값으로</button>
+    <button class="btn pri" id="bExport">얼굴 그림 내보내기</button>
+  </div>
+  <div id="left"><div class="hd">파츠</div><div id="parts"></div></div>
+  <div id="stage">
+    <canvas id="view"></canvas>
+    <div id="hud">
+      <button class="btn sm on" id="bBg">머리 보기</button>
+      <button class="btn sm on" id="bBox">선택 상자</button>
+      <button class="btn sm" id="bFit">화면 맞춤</button>
+    </div>
+    <div id="hud2"><span id="zoomt">100%</span></div>
+    <div id="hint"><span><kbd>드래그</kbd>파츠 옮기기</span><span><kbd>휠</kbd>확대</span><span><kbd>가운데 드래그</kbd>화면 이동</span><span><kbd>K</kbd>키 넣기</span><span><kbd>Space</kbd>재생</span></div>
+  </div>
+  <div id="right"></div>
+  <div id="time">
+    <div id="tbar">
+      <button class="btn sm" id="bPlay">▶ 재생</button>
+      <div class="fr"><span id="frt">1</span> / <span id="frn">120</span></div>
+      <button class="btn sm key" id="bKey">◆ 키 넣기</button>
+      <button class="btn sm" id="bDel">키 지우기</button>
+      <div class="sp" style="flex:1"></div>
+      <span style="color:var(--tx3);font-size:12px" id="tinfo"></span>
+    </div>
+    <canvas id="tl"></canvas>
+  </div>
+</div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const FW=1024;                      // 얼굴 캔버스 (UV 0~1) 한 변 픽셀
+const PAR=[['px','위치 X',-0.6,0.6,3],['py','위치 Y',-0.6,0.6,3],['sx','가로',0.01,1.2,3],['sy','세로',0.01,1.2,3],['rot','회전',-180,180,1],['op','불투명도',0,1,2]];
+const S={data:null,imgs:{},sel:null,frame:1,nfr:120,fps:24,play:false,zoom:1,pan:[0,0],bg:true,box:true,keys:{},init:{},A:null};
+const face={};                      // uid → 캔버스
+const all=()=>S.data.stacks.flatMap(st=>st.layers.map(L=>[st,L]));
+const id=(st,L)=>st.uid+'/'+L.lid;
+
+function load(src){return new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=src;});}
+async function boot(){
+  S.data=await (await fetch('face.json')).json();
+  for(const [n,f] of Object.entries(S.data.images)) S.imgs[n]=await load(f);
+  S.bgimg=await load('bg.png');S.mask=await load('mask.png');
+  const pts=await (await fetch('uvpts.json')).json();
+  S.A=fitAffine(pts);
+  for(const st of S.data.stacks){const c=document.createElement('canvas');c.width=c.height=FW;face[st.uid]=c;}
+  for(const [st,L] of all()) S.init[id(st,L)]=JSON.parse(JSON.stringify(L));
+  S.sel=all().find(([st,L])=>L.name==='eyebrow')||all()[0];
+  $('fname').textContent=S.data.file||'ryuka.blend';
+  buildParts();buildPanel();resize();fit();
+  requestAnimationFrame(loop);
+}
+// 캔버스 UV → 머리 그림 위의 자리 (아핀, 최소제곱)
+function fitAffine(pts){
+  let n=0,su=0,sv=0,sx=0,sy=0,suu=0,svv=0,suv=0,sux=0,svx=0,suy=0,svy=0;
+  for(const [k,p] of Object.entries(pts)){const [u,v]=k.split(',').map(Number);n++;su+=u;sv+=v;sx+=p[0];sy+=p[1];suu+=u*u;svv+=v*v;suv+=u*v;sux+=u*p[0];svx+=v*p[0];suy+=u*p[1];svy+=v*p[1];}
+  const mu=su/n,mv=sv/n,mx=sx/n,my=sy/n,a=suu-n*mu*mu,b=suv-n*mu*mv,d=svv-n*mv*mv,det=a*d-b*b;
+  const f=(pu,pv,m)=>{const e=pu-n*mu*m,g=pv-n*mv*m;const c0=(e*d-g*b)/det,c1=(a*g-b*e)/det;return [c0,c1,m-c0*mu-c1*mv];};
+  return {x:f(sux,svx,mx),y:f(suy,svy,my)};
+}
+// ---------------------------------------------------------------- 그리기
+function cellRect(L,cell){const img=S.imgs[L.image];const cw=img.width/L.cols,ch=img.height/L.rows;const i=cell==null?L.cell:cell;return [(i%L.cols)*cw,Math.floor(i/L.cols)*ch,cw,ch];}
+function mat(L,mir){            // 칸 (0~1, y 아래) → 얼굴 캔버스 픽셀
+  const a=L.rot*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a),W=FW;
+  const sy=L.lock?L.sx*L.aspect:L.sy;
+  const bx=L.rest[0]+L.px,by=L.rest[1]+L.py;
+  const dx=(0-L.c[0])*L.sx,dy=(1-L.c[1])*sy;
+  const u0=bx+ca*dx-sa*dy,v0=by+sa*dx+ca*dy;
+  let m=[W*ca*L.sx,-W*sa*L.sx,W*sa*sy,W*ca*sy,u0*W,(1-v0)*W];
+  if(mir) m=[-m[0],m[1],-m[2],m[3],W-m[4],m[5]];
+  return m;
+}
+function drawCopy(ctx,L,mir){
+  const img=S.imgs[L.image];if(!img)return;
+  const [x,y,w,h]=cellRect(L);const m=mat(L,mir);
+  ctx.setTransform(...m);
+  if(L.flip){ctx.transform(-1,0,0,1,1,0);}
+  ctx.drawImage(img,x,y,w,h,0,0,1,1);
+}
+const tmp=document.createElement('canvas');tmp.width=tmp.height=FW;
+const ov=document.createElement('canvas');
+function renderFace(st){
+  const cv=face[st.uid],ctx=cv.getContext('2d');
+  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,FW,FW);
+  const by=Object.fromEntries(st.layers.map(L=>[L.lid,L]));
+  for(let i=st.layers.length-1;i>=0;i--){          // 목록의 아래 → 위
+    const L=st.layers[i];
+    if(L.vis<0.5||L.op<=0.001||!L.image)continue;
+    const cp=L.symv>=0.5?[false,true]:[false];
+    const clip=L.clip&&by[L.clip]&&by[L.clip].vis>=0.5?by[L.clip]:null;
+    if(!clip){ctx.globalAlpha=L.op;for(const mir of cp)drawCopy(ctx,L,mir);ctx.globalAlpha=1;continue;}
+    const t=tmp.getContext('2d');
+    for(const mir of cp){                              // 다른 파츠 안에서만 보이기
+      t.setTransform(1,0,0,1,0,0);t.globalCompositeOperation='source-over';t.clearRect(0,0,FW,FW);
+      drawCopy(t,L,mir);
+      t.globalCompositeOperation='destination-in';
+      drawCopy(t,clip,clip.symv>=0.5?mir:false);
+      ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=L.op;ctx.drawImage(tmp,0,0);ctx.globalAlpha=1;
+    }
+  }
+  ctx.setTransform(1,0,0,1,0,0);
+}
+function viewXf(){                // 머리 그림 (0~1, y 위) → 화면
+  const v=$('view'),k=Math.min(v.clientWidth,v.clientHeight)*S.zoom;
+  return {k,ox:v.clientWidth/2-k/2+S.pan[0],oy:v.clientHeight/2-k/2+S.pan[1]};
+}
+function uv2scr(u,v){const A=S.A,x=A.x[0]*u+A.x[1]*v+A.x[2],y=A.y[0]*u+A.y[1]*v+A.y[2],X=viewXf();return [X.ox+x*X.k,X.oy+(1-y)*X.k];}
+function scr2uv(px,py){const X=viewXf(),A=S.A,x=(px-X.ox)/X.k,y=1-(py-X.oy)/X.k;
+  const a=A.x[0],b=A.x[1],c=A.y[0],d=A.y[1],det=a*d-b*c,rx=x-A.x[2],ry=y-A.y[2];return [(rx*d-b*ry)/det,(a*ry-c*rx)/det];}
+function draw(){
+  const v=$('view'),ctx=v.getContext('2d'),dpr=devicePixelRatio||1;
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,v.clientWidth,v.clientHeight);
+  const X=viewXf();
+  if(S.bg&&S.bgimg){ctx.drawImage(S.bgimg,X.ox,X.oy,X.k,X.k);}
+  for(const st of S.data.stacks){
+    renderFace(st);
+    // 얼굴은 머리카락 뒤 (가려지는 곳은 머리 그림의 마스크로 잘라 냄), 감정표현은 앞
+    const useMask=S.bg&&S.mask&&!st.fx;
+    if(ov.width!==v.width||ov.height!==v.height){ov.width=v.width;ov.height=v.height;}
+    const o=useMask?ov.getContext('2d'):ctx;
+    if(useMask){o.setTransform(1,0,0,1,0,0);o.globalCompositeOperation='source-over';o.clearRect(0,0,ov.width,ov.height);}
+    o.imageSmoothingQuality='high';
+    const p0=uv2scr(0,1),p1=uv2scr(1,1),p2=uv2scr(0,0);
+    o.setTransform(dpr*(p1[0]-p0[0])/FW,dpr*(p1[1]-p0[1])/FW,dpr*(p2[0]-p0[0])/FW,dpr*(p2[1]-p0[1])/FW,dpr*p0[0],dpr*p0[1]);
+    o.drawImage(face[st.uid],0,0);
+    if(useMask){o.setTransform(dpr,0,0,dpr,0,0);o.globalCompositeOperation='destination-in';o.drawImage(S.mask,X.ox,X.oy,X.k,X.k);
+      ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(ov,0,0);}
+  }
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  if(S.box&&S.sel){
+    const [st,L]=S.sel;
+    for(const mir of (L.symv>=0.5?[false,true]:[false])){
+      const m=mat(L,mir),q=(a,b)=>{const X0=m[0]*a+m[2]*b+m[4],Y0=m[1]*a+m[3]*b+m[5];return uv2scr(X0/FW,1-Y0/FW);};
+      const P=[q(0,0),q(1,0),q(1,1),q(0,1)];
+      ctx.beginPath();P.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();
+      ctx.lineWidth=mir?1:1.5;ctx.strokeStyle=mir?'rgba(124,156,255,.45)':'#7c9cff';ctx.setLineDash(mir?[5,4]:[]);ctx.stroke();ctx.setLineDash([]);
+      if(!mir)for(const p of P){ctx.fillStyle='#15161a';ctx.strokeStyle='#7c9cff';ctx.beginPath();ctx.rect(p[0]-4,p[1]-4,8,8);ctx.fill();ctx.stroke();}
+    }
+  }
+  $('zoomt').textContent=Math.round(S.zoom*100)+'%';
+}
+// ---------------------------------------------------------------- 키 · 타임라인
+function kget(k,p){return (S.keys[k]||{})[p]||null;}
+function applyKeys(){
+  for(const [st,L] of all()){
+    const K=S.keys[id(st,L)];if(!K)continue;
+    for(const [p,arr] of Object.entries(K)){
+      if(!arr.length)continue;
+      const f=S.frame;let a=arr[0],b=arr[arr.length-1];
+      if(f<=a[0]){L[p]=a[1];continue;} if(f>=b[0]){L[p]=b[1];continue;}
+      for(let i=0;i<arr.length-1;i++)if(arr[i][0]<=f&&f<=arr[i+1][0]){a=arr[i];b=arr[i+1];break;}
+      if(p==='cell'||p==='vis'||p==='symv'){L[p]=a[1];continue;}       // 딱 바뀌는 값
+      let t=(f-a[0])/(b[0]-a[0]);t=t*t*(3-2*t);L[p]=a[1]+(b[1]-a[1])*t;
+    }
+  }
+}
+function keySel(){
+  if(!S.sel)return;const [st,L]=S.sel,k=id(st,L);S.keys[k]=S.keys[k]||{};
+  for(const p of ['px','py','sx','sy','rot','op','cell','vis','symv']){
+    const arr=S.keys[k][p]=S.keys[k][p]||[];const i=arr.findIndex(e=>e[0]===S.frame);
+    if(i>=0)arr[i][1]=L[p];else{arr.push([S.frame,L[p]]);arr.sort((a,b)=>a[0]-b[0]);}
+  }
+  syncPanel();
+}
+function delKey(){if(!S.sel)return;const K=S.keys[id(...S.sel)];if(!K)return;for(const p in K)K[p]=K[p].filter(e=>e[0]!==S.frame);syncPanel();}
+function drawTL(){
+  const c=$('tl'),dpr=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
+  if(c.width!==w*dpr){c.width=w*dpr;c.height=h*dpr;}
+  const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,w,h);
+  const L0=150,fx=f=>L0+(f-1)/(S.nfr-1)*(w-L0-20);
+  x.font='11px "Noto Sans KR",sans-serif';x.textBaseline='middle';
+  for(let f=1;f<=S.nfr;f++){const big=(f-1)%10===0||f===1;if(!big&&(f-1)%2)continue;x.fillStyle=big?'#565b70':'#343743';x.fillRect(fx(f),big?4:12,1,big?14:6);if(big){x.fillStyle='#70758a';x.fillText(f===1?1:f-1,fx(f)+4,10);}}
+  const rows=all().filter(([st,L])=>S.keys[id(st,L)]&&Object.values(S.keys[id(st,L)]).some(a=>a.length));
+  const sel=S.sel?id(...S.sel):'';
+  if(S.sel&&!rows.some(r=>id(...r)===sel))rows.unshift(S.sel);
+  rows.slice(0,6).forEach(([st,L],i)=>{
+    const y=34+i*20,k=id(st,L);
+    x.fillStyle=k===sel?'rgba(124,156,255,.10)':'rgba(255,255,255,.025)';x.fillRect(8,y-9,w-16,18);
+    x.fillStyle=k===sel?'#e8e9ee':'#a4a8b6';x.fillText(L.name,16,y);
+    const fr=new Set();for(const a of Object.values(S.keys[k]||{}))for(const e of a)fr.add(e[0]);
+    for(const f of fr){x.save();x.translate(fx(f),y);x.rotate(Math.PI/4);x.fillStyle='#ffcf5c';x.fillRect(-4,-4,8,8);x.restore();}
+  });
+  x.fillStyle='#7c9cff';x.fillRect(fx(S.frame)-1,0,2,h);
+  x.beginPath();x.moveTo(fx(S.frame)-6,0);x.lineTo(fx(S.frame)+6,0);x.lineTo(fx(S.frame),8);x.fill();
+  $('frt').textContent=S.frame;$('frn').textContent=S.nfr;
+  S.fx=fx;S.L0=L0;
+}
+// ---------------------------------------------------------------- 패널
+function thumb(cv,L,cell,size){cv.width=cv.height=size;const img=S.imgs[L.image];if(!img)return;const [x,y,w,h]=cellRect(L,cell);cv.getContext('2d').drawImage(img,x,y,w,h,0,0,size,size);}
+function buildParts(){
+  const el=$('parts');el.innerHTML='';
+  for(const st of S.data.stacks){
+    const g=document.createElement('div');g.className='grp';g.textContent=st.name;el.appendChild(g);
+    for(const L of st.layers){
+      const d=document.createElement('div');d.className='part'+(S.sel&&S.sel[1]===L?' sel':'');
+      const c=document.createElement('canvas');thumb(c,L,null,60);
+      const n=document.createElement('div');n.className='nm';n.textContent=L.name;
+      const e=document.createElement('div');e.className='eye'+(L.vis>=0.5?'':' off');e.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+      e.onclick=ev=>{ev.stopPropagation();L.vis=L.vis>=0.5?0:1;buildParts();syncPanel();};
+      d.append(c,n);if(L.symv>=0.5){const t=document.createElement('span');t.className='tag';t.textContent='대칭';d.append(t);}d.append(e);
+      d.onclick=()=>{S.sel=[st,L];buildParts();buildPanel();};
+      el.appendChild(d);
+    }
+  }
+}
+function buildPanel(){
+  const el=$('right');el.innerHTML='';if(!S.sel)return;const [st,L]=S.sel;
+  const t=document.createElement('div');t.className='title';const tc=document.createElement('canvas');thumb(tc,L,null,88);
+  t.append(tc);const tn=document.createElement('div');tn.innerHTML='<div class="n"></div><div class="s"></div>';tn.children[0].textContent=L.name;tn.children[1].textContent=st.name+' · '+L.image;t.append(tn);el.append(t);
+  const s1=document.createElement('div');s1.className='sec';s1.innerHTML='<h3>배치</h3>';
+  for(const [p,lab,mn,mx,dg] of PAR){
+    const r=document.createElement('div');r.className='row';r.dataset.p=p;
+    r.innerHTML='<label></label><input type="range"><output></output>';r.children[0].textContent=lab;
+    const inp=r.children[1];inp.min=mn;inp.max=mx;inp.step=dg===1?0.5:0.001;
+    inp.oninput=()=>{const v=+inp.value;if(p==='sx'&&L.lock){L.sx=v;}else if(p==='sy'&&L.lock){L.sx=v/(L.aspect||1);}else L[p]=v;syncPanel();};
+    s1.append(r);
+  }
+  const tg=document.createElement('div');tg.className='tog';tg.style.marginTop='10px';
+  const mk=(txt,get,set)=>{const b=document.createElement('button');b.className='btn sm';b.textContent=txt;b.onclick=()=>{set();buildParts();syncPanel();};b._get=get;tg.append(b);return b;};
+  mk('비율 고정',()=>L.lock,()=>{if(L.lock){L.sy=L.sx*L.aspect;L.lock=false;}else{L.aspect=L.sy/L.sx;L.lock=true;}});
+  mk('좌우 대칭',()=>L.symv>=0.5,()=>{L.symv=L.symv>=0.5?0:1;});
+  mk('좌우 반전',()=>L.flip,()=>{L.flip=!L.flip;});
+  mk('보이기',()=>L.vis>=0.5,()=>{L.vis=L.vis>=0.5?0:1;});
+  s1.append(tg);el.append(s1);
+  const s2=document.createElement('div');s2.className='sec';s2.innerHTML='<h3>그림 칸</h3><div id="cells"></div>';el.append(s2);
+  const cg=s2.querySelector('#cells');
+  const img=S.imgs[L.image];
+  if(img){const off=document.createElement('canvas');off.width=img.width;off.height=img.height;const ox=off.getContext('2d',{willReadFrequently:true});ox.drawImage(img,0,0);
+    for(let i=0;i<L.ncells;i++){const [x,y,w,h]=cellRect(L,i);const d=ox.getImageData(x+w*.1|0,y+h*.1|0,w*.8|0,h*.8|0).data;let any=false;for(let j=3;j<d.length;j+=64)if(d[j]>20){any=true;break;}
+      if(!any)continue;const c=document.createElement('canvas');thumb(c,L,i,64);c.dataset.i=i;c.onclick=()=>{L.cell=i;buildParts();syncPanel();const tc2=el.querySelector('.title canvas');thumb(tc2,L,null,88);};cg.append(c);}}
+  syncPanel();
+}
+function syncPanel(){
+  if(!S.sel)return;const [st,L]=S.sel,K=S.keys[id(st,L)]||{};
+  document.querySelectorAll('#right .row').forEach(r=>{const p=r.dataset.p,d=PAR.find(e=>e[0]===p)[4];
+    const v=p==='sy'&&L.lock?L.sx*L.aspect:L[p];r.children[1].value=v;r.children[2].value=(+v).toFixed(d);
+    r.classList.toggle('keyed',!!(K[p]&&K[p].some(e=>e[0]===S.frame)));});
+  document.querySelectorAll('#right .tog .btn').forEach(b=>b.classList.toggle('on',!!b._get()));
+  document.querySelectorAll('#cells canvas').forEach(c=>c.classList.toggle('sel',+c.dataset.i===L.cell));
+  const n=Object.values(S.keys).reduce((a,K2)=>a+new Set(Object.values(K2).flatMap(x=>x.map(e=>e[0]))).size,0);
+  $('tinfo').textContent=n?('키 '+n+'개'):'키 없음 · 파츠를 고르고 ◆ 키 넣기';
+}
+// ---------------------------------------------------------------- 조작
+function resize(){const v=$('view'),dpr=devicePixelRatio||1;v.width=v.clientWidth*dpr;v.height=v.clientHeight*dpr;}
+function fit(){   // 얼굴 캔버스가 화면에 꽉 차게
+  S.zoom=1;S.pan=[0,0];const a=uv2scr(0,0),b=uv2scr(1,1),v=$('view');
+  const w=Math.abs(b[0]-a[0]),h=Math.abs(b[1]-a[1]);S.zoom=Math.min(v.clientWidth/w,v.clientHeight/h)*0.62;
+  const c=uv2scr(.5,.5);S.pan=[v.clientWidth/2-c[0],v.clientHeight/2-c[1]+10];
+}
+function pick(px,py){
+  const [u,v]=scr2uv(px,py),X=u*FW,Y=(1-v)*FW;
+  for(const [st,L] of all()){if(L.vis<0.5||!L.image)continue;
+    for(const mir of (L.symv>=0.5?[false,true]:[false])){const m=mat(L,mir),det=m[0]*m[3]-m[1]*m[2],dx=X-m[4],dy=Y-m[5];
+      let a=(dx*m[3]-m[2]*dy)/det,b=(m[0]*dy-m[1]*dx)/det;if(a<0||a>1||b<0||b>1)continue;if(L.flip)a=1-a;
+      const img=S.imgs[L.image],[x,y,w,h]=cellRect(L);pk.clearRect(0,0,1,1);pk.drawImage(img,x+a*w,y+b*h,1,1,0,0,1,1);
+      if(pk.getImageData(0,0,1,1).data[3]>30)return [st,L,mir];}}
+  return null;
+}
+const pkc=document.createElement('canvas');pkc.width=pkc.height=1;const pk=pkc.getContext('2d',{willReadFrequently:true});
+let drag=null;
+$('view').addEventListener('pointerdown',e=>{
+  const r=$('view').getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;$('view').setPointerCapture(e.pointerId);
+  if(e.button===1||e.altKey){drag={pan:[...S.pan],x,y};return;}
+  const h=pick(x,y);if(h){S.sel=[h[0],h[1]];buildParts();buildPanel();drag={L:h[1],mir:h[2],uv:scr2uv(x,y),p:[h[1].px,h[1].py]};}
+});
+$('view').addEventListener('pointermove',e=>{if(!drag)return;const r=$('view').getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  if(drag.pan){S.pan=[drag.pan[0]+x-drag.x,drag.pan[1]+y-drag.y];return;}
+  const uv=scr2uv(x,y),s=drag.mir?-1:1;drag.L.px=drag.p[0]+s*(uv[0]-drag.uv[0]);drag.L.py=drag.p[1]+(uv[1]-drag.uv[1]);syncPanel();});
+$('view').addEventListener('pointerup',()=>drag=null);
+$('view').addEventListener('wheel',e=>{e.preventDefault();const r=$('view').getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  const k=Math.exp(-e.deltaY*0.0012),z=Math.max(.3,Math.min(12,S.zoom*k)),f=z/S.zoom,v=$('view');
+  const cx=v.clientWidth/2,cy=v.clientHeight/2;S.pan=[(x-cx)-(x-cx-S.pan[0])*f,(y-cy)-(y-cy-S.pan[1])*f];S.zoom=z;},{passive:false});
+const seek=e=>{const r=$('tl').getBoundingClientRect(),x=e.clientX-r.left;const t=(x-S.L0)/(r.width-S.L0-20);S.frame=Math.max(1,Math.min(S.nfr,Math.round(1+t*(S.nfr-1))));applyKeys();syncPanel();};
+let tdrag=false;$('tl').addEventListener('pointerdown',e=>{tdrag=true;$('tl').setPointerCapture(e.pointerId);seek(e);});
+$('tl').addEventListener('pointermove',e=>{if(tdrag)seek(e);});$('tl').addEventListener('pointerup',()=>tdrag=false);
+$('bBg').onclick=()=>{S.bg=!S.bg;$('bBg').classList.toggle('on',S.bg);};
+$('bBox').onclick=()=>{S.box=!S.box;$('bBox').classList.toggle('on',S.box);};
+$('bFit').onclick=fit;
+$('bKey').onclick=keySel;$('bDel').onclick=delKey;
+const play=()=>{S.play=!S.play;$('bPlay').textContent=S.play?'■ 정지':'▶ 재생';S.t0=performance.now()-(S.frame-1)/S.fps*1000;};
+$('bPlay').onclick=play;
+$('bReset').onclick=()=>{for(const [st,L] of all())Object.assign(L,JSON.parse(JSON.stringify(S.init[id(st,L)])));S.keys={};buildParts();buildPanel();};
+$('bExport').onclick=()=>{renderFace(S.data.stacks[0]);const a=document.createElement('a');a.download='face_'+String(S.frame).padStart(4,'0')+'.png';a.href=face[S.data.stacks[0].uid].toDataURL('image/png');a.click();};
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'&&e.target.type!=='range')return;
+  if(e.code==='Space'){e.preventDefault();play();}else if(e.key==='k'||e.key==='K')keySel();
+  else if(e.key==='ArrowRight'){S.frame=Math.min(S.nfr,S.frame+1);applyKeys();syncPanel();}else if(e.key==='ArrowLeft'){S.frame=Math.max(1,S.frame-1);applyKeys();syncPanel();}});
+addEventListener('resize',()=>{resize();});
+function loop(now){
+  if(S.play){const f=1+Math.floor((now-S.t0)/1000*S.fps)%S.nfr;if(f!==S.frame){S.frame=f;applyKeys();syncPanel();}}
+  draw();drawTL();requestAnimationFrame(loop);
+}
+boot();
+</script>
+</body>
+</html>
