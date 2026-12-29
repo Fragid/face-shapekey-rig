@@ -5366,8 +5366,9 @@ def emote_pick(context, s, mp):
 
 class FSKR_OT_emote_transform(_PartTransformBase, bpy.types.Operator):
     """N 패널의 슬롯 줄 버튼: 그 슬롯을 자유 변형.
-    (1.0.450 은 여기서 fskr.part_transform 을 다시 불렀는데, 그렇게 겹쳐 부르면
-    변형 상자만 그려지고 키 · 마우스를 못 받았음 → 이 오퍼레이터가 직접 변형)"""
+    (1.0.450 은 여기서 fskr.part_transform 을 다시 불렀음. 변형 중 Ctrl+Z 에
+    상자가 꺼진다는 보고가 있어, 얼굴 파츠처럼 이 오퍼레이터가 직접 변형하게 함.
+    겹쳐 부른 것이 원인인지는 뷰포트 없는 환경이라 확인하지 못함)"""
     bl_idname = "fskr.emote_transform"
     bl_label = "감정표현 자유 변형"
     bl_description = ("포토샵 Ctrl+T처럼 뷰포트에서 이 감정표현을 옮기고, 크기를 "
