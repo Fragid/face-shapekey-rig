@@ -677,8 +677,18 @@ def toggle(rig, est, cell, key=False, dup=False):
             if have:            # 복사: 원래 것과 같은 크기, 조금 옆자리
                 src = have[-1]
                 Ls, Ld = slots(est)[src], slots(est)[k]
-                for f in (EY._p_sx, EY._p_sy):
-                    PV(rig)[f(est, Ld)] = float(PV(rig).get(f(est, Ls), 0.15))
+                # 크기 · 비율 고정까지 원래 것과 같게 (세로는 실제 보이는 값)
+                sx9 = float(PV(rig).get(EY._p_sx(est, Ls), 0.15))
+                sy9 = float(Ls.size_y_lk)
+                same9 = bool(Ld.scale_lock) == bool(Ls.scale_lock) and (
+                    not Ls.scale_lock or
+                    abs(float(Ld.aspect) - float(Ls.aspect)) < 1e-6)
+                if not same9 and Ld.scale_lock:
+                    Ld.scale_lock = False
+                PV(rig)[EY._p_sx(est, Ld)] = sx9
+                PV(rig)[EY._p_sy(est, Ld)] = sy9
+                if not same9 and Ls.scale_lock:
+                    Ld.scale_lock = True     # 지금 가로 · 세로로 비율을 기억
                 PV(rig)[EY._p_rot(est, Ld)] = float(
                     PV(rig).get(EY._p_rot(est, Ls), 0.0))
                 px, py = pos(rig, est, src)
@@ -1236,7 +1246,10 @@ def draw(lay, s):
             rr.label(text="●%d %s" % (k + 1, (_tr("칸 %d") % (
                 gd["cells"].index(c) + 1)) if c in gd["cells"] else _tr("꺼짐")))
             rr.prop(PV(rig), '["%s"]' % EY._p_sx(est, L), text=_tr("가로"))
-            rr.prop(PV(rig), '["%s"]' % EY._p_sy(est, L), text=_tr("세로"))
+            # 세로: 비율 고정이면 가로 × 비율 (바꾸면 가로도 같이), 아니면 따로
+            rr.prop(L, "size_y_lk", text=_tr("세로"))
+            rr.prop(L, "scale_lock", text="",
+                    icon='LINKED' if L.scale_lock else 'UNLINKED')
             op9 = rr.operator("fskr.emote_sym", text=_tr("대칭"),
                               icon='MOD_MIRROR', depress=sym(rig, est, k))
             op9.uid, op9.slot = est.uid, k

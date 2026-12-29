@@ -4524,6 +4524,20 @@ class _PartTransformBase:
             return bool(L.cell_lock)
         return bool(L.scale_lock)
 
+    def _lock_set(self, on):
+        """종횡비 고정을 켜고 끔 (N 패널의 고리 버튼과 같은 것). 모양은 그대로."""
+        L = self._L()
+        if L is None or bool(on) == self._locked():
+            return
+        if self.cell:
+            L.cell_lock = bool(on)
+        else:
+            L.scale_lock = bool(on)   # 지금 모양을 지키며 머티리얼을 다시 만듦
+        try:
+            self.cur = list(self._get())
+        except Exception:
+            _quiet()
+
     def _set(self, v):
         L, rig, P = self._L(), self._s().rig, self.P
         px, py, sx, sy, rot = v
@@ -4733,22 +4747,33 @@ class _PartTransformBase:
         except Exception:
             ui9 = 1.0
         by = max(bot + 112 * ui9, lo.y - 26)   # 아래 도움말과 겹치지 않게
-        cx = min(max(cx, 120), self.reg.width - 120)
-        self.btns = {"ok": (cx - 110, by - 32, cx - 4, by),
-                     "no": (cx + 4, by - 32, cx + 110, by)}
+        cx = min(max(cx, 200), self.reg.width - 200)
+        self.btns = {"ok": (cx - 190, by - 32, cx - 84, by),
+                     "no": (cx - 76, by - 32, cx + 30, by),
+                     "lk": (cx + 38, by - 32, cx + 190, by)}
+        try:
+            lk9 = self._locked()
+        except Exception:
+            lk9 = False
         for k, (x0, y0, x1, y1) in self.btns.items():
             hot = self.hover == k
             bb = batch_for_shader(sh, 'TRIS', {"pos": [
                 (x0, y0), (x1, y0), (x1, y1), (x0, y0), (x1, y1), (x0, y1)]})
-            sh.uniform_float("color", (0.35, 0.35, 0.38, 0.95) if hot
-                             else (0.2, 0.2, 0.22, 0.9))
+            if k == "lk" and lk9:     # 켜진 고정 = 파란 버튼
+                sh.uniform_float("color", (0.30, 0.50, 0.85, 0.98) if hot
+                                 else (0.22, 0.40, 0.72, 0.95))
+            else:
+                sh.uniform_float("color", (0.35, 0.35, 0.38, 0.95) if hot
+                                 else (0.2, 0.2, 0.22, 0.9))
             bb.draw(sh)
         gpu.state.line_width_set(1.0)
         gpu.state.blend_set('NONE')
         fid = 0
         blf.size(fid, 13)
         blf.color(fid, 1, 1, 1, 1)
-        for k, lab in (("ok", _tr("✓ 확정")), ("no", _tr("✕ 취소"))):
+        for k, lab in (("ok", _tr("✓ 확정")), ("no", _tr("✕ 취소")),
+                       ("lk", _tr("비율 고정: 켬 (L)") if lk9
+                        else _tr("비율 고정: 끔 (L)"))):
             x0, y0, x1, y1 = self.btns[k]
             w, h = blf.dimensions(fid, lab)
             blf.position(fid, (x0 + x1 - w) / 2, (y0 + y1 - h) / 2 + 2, 0)
@@ -4757,7 +4782,7 @@ class _PartTransformBase:
         tips = (_tr("안쪽 드래그 = 이동 (Shift 45°)   ·   방향키 (Shift ×10)   ·   모서리/변 = 크기 "
                     "(Shift 비율, Alt 기준점)   ·   바깥/○ = 회전 (Shift 15°)"),
                 _tr("기준점 ⊕ 드래그 = 기준점 옮기기   ·   Ctrl+Z 한 단계 되돌리기"
-                    "   ·   Enter 확정   ·   Esc 취소   ·   원근 뷰가 되면 확정"))
+                    "   ·   L 비율 고정 켜고 끄기   ·   Enter 확정   ·   Esc 취소"))
         try:
             ui = float(context.preferences.system.ui_scale)
         except Exception:
@@ -5015,6 +5040,7 @@ class _PartTransformBase:
         cur = self._setup_space(context, s, st, L, ob)
         self.cur = cur
         self.orig = list(cur)
+        self.orig_lock = self._locked()
         self.hist = []
         self.redo = []
         self.orig_c = Vector(self.c)
@@ -5117,8 +5143,26 @@ class _PartTransformBase:
     def _mp(self, ev):
         return Vector((ev.mouse_x - self.reg.x, ev.mouse_y - self.reg.y))
 
+    def _lock_toggle(self):
+        try:
+            self.lock_touched = True
+            self._lock_set(not self._locked())
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            self.report({'WARNING'}, repr(e))
+
     def _end(self, context, ok):
         if not ok and self._L() is not None:
+            if getattr(self, "lock_touched", False):
+                # 취소: 변형 중에 바꾼 비율 고정도 되돌림. 고정을 켤 때 그때의
+                # 모양을 비율로 기억하므로, 풀고 → 처음 값 → 처음 상태 순서로
+                try:
+                    self._lock_set(False)
+                    self._set(self.orig)
+                    self._lock_set(bool(self.orig_lock))
+                except Exception:
+                    _quiet()
             if self.pivot_moved:
                 try:
                     self._move_pivot(context, self.orig_c)
@@ -5188,6 +5232,10 @@ class _PartTransformBase:
             return self._end(context, False)
         if ev.type in ('RET', 'NUMPAD_ENTER') and ev.value == 'PRESS':
             return self._end(context, True)
+        if ev.type == 'L' and ev.value == 'PRESS' and not self.mode and \
+                not (ev.ctrl or ev.alt or ev.oskey):
+            self._lock_toggle()
+            return {'RUNNING_MODAL'}
         if ev.type == 'MOUSEMOVE':
             if self.mode:
                 self._drag(mp, ev)
@@ -5202,6 +5250,9 @@ class _PartTransformBase:
                     return self._end(context, True)
                 if k == "btn_no":
                     return self._end(context, False)
+                if k == "btn_lk":
+                    self._lock_toggle()
+                    return {'RUNNING_MODAL'}
                 if k is None:
                     return {'PASS_THROUGH'}
                 self.mode = k

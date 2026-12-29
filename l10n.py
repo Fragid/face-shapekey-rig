@@ -3,6 +3,12 @@
 from .core import _EN, _JA, _ZH
 
 _T = (
+    ('비율 고정: 켬 (L)', 'Keep ratio: on (L)', '比率固定: オン (L)', '锁定比例: 开 (L)'),
+    ('비율 고정: 끔 (L)', 'Keep ratio: off (L)', '比率固定: オフ (L)', '锁定比例: 关 (L)'),
+    ('기준점 ⊕ 드래그 = 기준점 옮기기   ·   Ctrl+Z 한 단계 되돌리기   ·   L 비율 고정 켜고 끄기   ·   Enter 확정   ·   Esc 취소',
+     'Drag pivot ⊕ = move pivot   ·   Ctrl+Z = step back   ·   L = keep ratio on/off   ·   Enter apply   ·   Esc cancel',
+     '基準点⊕ドラッグ＝基準点を移動   ·   Ctrl+Z 一段階戻す   ·   L 比率固定の切替   ·   Enter 確定   ·   Esc キャンセル',
+     '拖动轴心点⊕＝移动轴心   ·   Ctrl+Z 撤销一步   ·   L 切换锁定比例   ·   Enter 确定   ·   Esc 取消'),
     ('감정표현 자유 변형', 'Free transform emote', '感情表現の自由変形', '表情自由变换'),
     ('감정표현 자유 변형 (Ctrl+T)', 'Free transform emote (Ctrl+T)', '感情表現の自由変形 (Ctrl+T)', '表情自由变换 (Ctrl+T)'),
     ('먼저 감정표현을 켜세요', 'Turn the emote on first', '先に感情表現をオンにしてください', '请先开启表情'),

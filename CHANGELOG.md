@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.0.452
+
+- Emote slots: the ratio lock can be turned off. Slot layers were always
+  ratio-locked and the panel's Height field showed the unused Size_Y value,
+  so it did nothing. The slot row now uses the same controls as face parts
+  (Width, `size_y_lk` Height, link toggle `scale_lock`).
+- Free transform (all parts): "Keep ratio: on/off" button next to
+  Apply/Cancel and the L key. Cancel restores the lock state and shape
+  (unlock -> original values -> original lock, because locking stores the
+  current shape as the ratio).
+- Shift-copied emotes inherit the lock state and ratio of the source.
+- Not reproduced: a report that the Width slider has no effect. In the test
+  files the width value drives the shader with and without mirroring.
+
 ## v1.0.451
 
 - Fix (emote free transform, 1.0.450): the box was drawn as a flat line

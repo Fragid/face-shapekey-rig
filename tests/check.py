@@ -1479,6 +1479,50 @@ def run():
                                        FU9x._PartTransformBase)
                         and issubclass(bpy.types.FSKR_OT_emote_transform,
                                        FU9x._PartTransformBase))
+                # 비율 고정 끄기 (1.0.452): 자유 변형의 L · N 패널 고리 버튼
+                r9k = []
+                try:
+                    if not L9x.scale_lock:
+                        L9x.scale_lock = True
+                    H9k = CO9x.PV(rig)
+                    px9k, py9k = (EY9x._p_sx(est9x, L9x),
+                                  EY9x._p_sy(est9x, L9x))
+                    w9k = float(H9k[px9k])
+                    h9k = float(L9x.size_y_lk)
+                    o9k = FU9x.part_space(bpy.context, s, est9x, L9x)
+                    o9k.cur = o9k._get()
+                    o9k.orig = list(o9k.cur)
+                    o9k.orig_lock = o9k._locked()
+                    o9k.pivot_moved = False
+                    o9k._cleanup = lambda: None
+                    o9k._lock_toggle()
+                    r9k.append(not o9k._locked() and not L9x.scale_lock)
+                    r9k.append(abs(float(L9x.size_y_lk) - h9k) < 1e-5)
+                    v9k = list(o9k.cur)
+                    v9k[3] *= 0.5
+                    o9k._set(v9k)        # 세로만 반으로
+                    r9k.append(abs(float(H9k[px9k]) - w9k) < 1e-5 and
+                               abs(float(H9k[py9k]) - h9k * 0.5) < 1e-5)
+                    L9x.size_y_lk = h9k * 0.25      # N 패널의 세로 슬라이더
+                    r9k.append(abs(float(H9k[px9k]) - w9k) < 1e-5 and
+                               abs(float(H9k[py9k]) - h9k * 0.25) < 1e-5)
+                    mat9k = EY9x._canvas_ob(est9x).material_slots[0].material
+                    ex9k = [fc.driver.expression
+                            for fc in mat9k.node_tree.animation_data.drivers
+                            if ('nodes["EYSZ_%s_%s_' % (est9x.uid, L9x.lid))
+                            in fc.data_path and fc.array_index == 1]
+                    r9k.append(bool(ex9k) and all("sy" in q for q in ex9k))
+                    o9k._end(bpy.context, False)     # 취소: 고정 · 모양 복원
+                    r9k.append(bool(L9x.scale_lock) and
+                               abs(float(H9k[px9k]) - w9k) < 1e-5 and
+                               abs(float(L9x.size_y_lk) - h9k) < 1e-5)
+                    check("emote ratio lock can be turned off (transform L, "
+                          "panel height slider) and cancel restores it",
+                          all(r9k) and len(r9k) == 6, str(r9k))
+                except Exception as e9k:
+                    check("emote ratio lock can be turned off (transform L, "
+                          "panel height slider) and cancel restores it",
+                          False, repr(e9k))
                 EM9x.set_pos(rig, est9x, 0, k9x[1][0], k9x[1][1])
                 CO9x.PV(rig)[EY9x._p_sx(est9x, L9x)] = k9x[2]
                 CO9x.PV(rig)[EY9x._p_sy(est9x, L9x)] = k9x[3]
